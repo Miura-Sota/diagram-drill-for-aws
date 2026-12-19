@@ -1,0 +1,12 @@
+{
+  "name": "aws-diagram-dojo",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*", "infra"],
+  "scripts": {
+    "dev": "npm run dev -w @dojo/web",
+    "build": "npm run build -w @dojo/web",
+    "test": "npm test -w @dojo/shared",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/web --noEmit && tsc -p apps/api --noEmit && tsc -p infra --noEmit",
+    "synth": "npm run synth -w @dojo/infra"
+  }
+}

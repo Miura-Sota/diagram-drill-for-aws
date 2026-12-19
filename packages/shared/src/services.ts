@@ -1,0 +1,30 @@
+import type { ServiceDef } from './types';
+
+export const SERVICES: ServiceDef[] = [
+  { id: 'user', name: 'ユーザー', short: 'User', category: 'client', roles: ['client'], options: [] },
+  { id: 'route53', name: 'Amazon Route 53', short: 'Route 53', category: 'network', roles: ['dns'], options: [] },
+  { id: 'cloudfront', name: 'Amazon CloudFront', short: 'CloudFront', category: 'network', roles: ['cdn', 'cache'], options: [] },
+  { id: 'waf', name: 'AWS WAF', short: 'WAF', category: 'security', roles: ['waf'], options: [] },
+  { id: 'alb', name: 'Application Load Balancer', short: 'ALB', category: 'network', roles: ['load-balancer'], options: [{ id: 'multiAz', label: 'マルチAZ配置' }] },
+  { id: 'apigw', name: 'Amazon API Gateway', short: 'API GW', category: 'network', roles: ['api'], options: [{ id: 'throttling', label: 'スロットリング' }] },
+  { id: 'ec2', name: 'Amazon EC2', short: 'EC2', category: 'compute', roles: ['compute'], options: [{ id: 'autoScaling', label: 'Auto Scaling' }, { id: 'multiAz', label: 'マルチAZ配置' }] },
+  { id: 'ecs', name: 'Amazon ECS (Fargate)', short: 'ECS', category: 'compute', roles: ['compute', 'container'], options: [{ id: 'autoScaling', label: 'Auto Scaling' }, { id: 'multiAz', label: 'マルチAZ配置' }] },
+  { id: 'lambda', name: 'AWS Lambda', short: 'Lambda', category: 'compute', roles: ['compute', 'serverless'], options: [] },
+  { id: 'rds', name: 'Amazon RDS', short: 'RDS', category: 'database', roles: ['database', 'rdb'], options: [{ id: 'multiAz', label: 'マルチAZ' }, { id: 'readReplica', label: 'リードレプリカ' }, { id: 'backup', label: '自動バックアップ' }] },
+  { id: 'aurora', name: 'Amazon Aurora', short: 'Aurora', category: 'database', roles: ['database', 'rdb'], options: [{ id: 'multiAz', label: 'マルチAZ' }, { id: 'readReplica', label: 'リードレプリカ' }, { id: 'backup', label: '自動バックアップ' }] },
+  { id: 'dynamodb', name: 'Amazon DynamoDB', short: 'DynamoDB', category: 'database', roles: ['database', 'nosql'], options: [{ id: 'pitr', label: 'ポイントインタイムリカバリ' }, { id: 'globalTables', label: 'グローバルテーブル' }] },
+  { id: 'elasticache', name: 'Amazon ElastiCache', short: 'ElastiCache', category: 'database', roles: ['cache'], options: [{ id: 'multiAz', label: 'マルチAZ' }] },
+  { id: 's3', name: 'Amazon S3', short: 'S3', category: 'storage', roles: ['object-storage', 'static-hosting'], options: [{ id: 'versioning', label: 'バージョニング' }, { id: 'lifecycle', label: 'ライフサイクルルール' }, { id: 'encryption', label: '暗号化' }] },
+  { id: 'cognito', name: 'Amazon Cognito', short: 'Cognito', category: 'security', roles: ['auth'], options: [{ id: 'mfa', label: 'MFA' }] },
+  { id: 'sqs', name: 'Amazon SQS', short: 'SQS', category: 'integration', roles: ['queue'], options: [{ id: 'dlq', label: 'デッドレターキュー' }] },
+  { id: 'sns', name: 'Amazon SNS', short: 'SNS', category: 'integration', roles: ['pubsub'], options: [] },
+  { id: 'cloudwatch', name: 'Amazon CloudWatch', short: 'CloudWatch', category: 'management', roles: ['monitoring'], options: [{ id: 'alarm', label: 'アラーム' }] },
+];
+
+export const SERVICE_MAP: Record<string, ServiceDef> = Object.fromEntries(SERVICES.map((s) => [s.id, s]));
+
+export function getService(id: string): ServiceDef {
+  const s = SERVICE_MAP[id];
+  if (!s) throw new Error(`Unknown service: ${id}`);
+  return s;
+}

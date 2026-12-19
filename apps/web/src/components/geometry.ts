@@ -1,0 +1,18 @@
+import type { DiagramNode } from '@dojo/shared';
+
+export const center = (n: DiagramNode) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+
+/** 中心から target 方向へ伸ばした線が矩形の辺と交わる点 */
+export function boundaryPoint(n: DiagramNode, target: { x: number; y: number }) {
+  const c = center(n);
+  const dx = target.x - c.x;
+  const dy = target.y - c.y;
+  if (dx === 0 && dy === 0) return c;
+  const sx = dx !== 0 ? n.w / 2 / Math.abs(dx) : Infinity;
+  const sy = dy !== 0 ? n.h / 2 / Math.abs(dy) : Infinity;
+  const s = Math.min(sx, sy);
+  return { x: c.x + dx * s, y: c.y + dy * s };
+}
+
+export const hit = (n: DiagramNode, p: { x: number; y: number }) =>
+  p.x >= n.x && p.x <= n.x + n.w && p.y >= n.y && p.y <= n.y + n.h;

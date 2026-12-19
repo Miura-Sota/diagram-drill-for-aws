@@ -1,0 +1,12 @@
+{
+  "name": "@dojo/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@dojo/shared": "*",
+    "@aws-sdk/client-dynamodb": "^3.800.0",
+    "@aws-sdk/lib-dynamodb": "^3.800.0"
+  },
+  "devDependencies": { "@types/aws-lambda": "^8.10.150", "@types/node": "^22.0.0", "typescript": "^5.8.0" }
+}

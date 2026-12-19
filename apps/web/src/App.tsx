@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react';
+import { PROBLEMS, PROBLEM_MAP } from '@dojo/shared';
+import { Practice } from './components/Practice';
+
+function useHash() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = () => setHash(location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return hash;
+}
+
+export function App() {
+  const hash = useHash();
+  const problem = PROBLEM_MAP[hash.replace(/^#\/p\//, '')];
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a href="#/" className="brand">AWSダイアグラム道場</a>
+      </header>
+      {problem ? (
+        <Practice key={problem.id} problem={problem} />
+      ) : (
+        <main className="list">
+          <h1>お題を選ぶ</h1>
+          <p className="muted">要件を読んで構成図を描き、チェック項目で採点します。</p>
+          <ul className="problem-list">
+            {PROBLEMS.map((p) => (
+              <li key={p.id}>
+                <a href={`#/p/${p.id}`} className="problem-card">
+                  <span className="stars">{'★'.repeat(p.difficulty)}{'☆'.repeat(3 - p.difficulty)}</span>
+                  <strong>{p.title}</strong>
+                  <span className="muted">{p.scenario}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </main>
+      )}
+    </div>
+  );
+}
