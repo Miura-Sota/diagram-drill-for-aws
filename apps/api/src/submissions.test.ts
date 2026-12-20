@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { findProblem } from '@dojo/shared';
+import { MAX_BODY_BYTES, createHandler } from './submissions';
+
+const event = (method: string, body?: unknown, qs?: Record<string, string>, sub: string | null = 'user-1') =>
+  ({
+    body: typeof body === 'string' ? body : body === undefined ? undefined : JSON.stringify(body),
+    isBase64Encoded: false,
+    queryStringParameters: qs,
+    requestContext: { http: { method }, authorizer: { jwt: { claims: sub ? { sub } : {} } } },
+  }) as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
+
+const setup = () => {
+  const send = vi.fn(async (_cmd: unknown) => ({ Items: [], LastEvaluatedKey: undefined }) as never);
+  const handler = createHandler(send, 'T', () => new Date('2026-12-20T00:00:00Z'));
+  return { send, handler };
+};
+const call = async (h: ReturnType<typeof setup>['handler'], e: APIGatewayProxyEventV2WithJWTAuthorizer) => {
+  const r = (await h(e)) as { statusCode: number; body: string };
+  return { status: r.statusCode, body: JSON.parse(r.body) };
+};
+
+const model = findProblem('static-site')!.modelAnswer;
+
+describe('POST /submissions', () => {
+  it('正しい提出は採点して保存する', async () => {
+    const { send, handler } = setup();
+    const r = await call(handler, event('POST', { problemId: 'static-site', diagram: model }));
+    expect(r.status).toBe(201);
+    expect(r.body.score).toBe(100);
+    const cmd = send.mock.calls[0][0] as PutCommand;
+    expect(cmd).toBeInstanceOf(PutCommand);
+    expect(cmd.input.Item?.pk).toBe('USER#user-1');
+    expect(cmd.input.Item?.sk).toBe('SUB#static-site#2026-12-20T00:00:00.000Z');
+  });
+
+  it.each([
+    ['不正なJSON', '{oops'],
+    ['未知のproblemId', { problemId: 'nope', diagram: model }],
+    ['プロトタイプのキー constructor', { problemId: 'constructor', diagram: model }],
+    ['プロトタイプのキー __proto__', { problemId: '__proto__', diagram: model }],
+    ['diagram無し', { problemId: 'static-site' }],
+    ['存在しないノードへの矢印', { problemId: 'static-site', diagram: { nodes: model.nodes, edges: [{ id: 'x', from: 'u', to: 'zzz' }] } }],
+    ['未知のserviceId', { problemId: 'static-site', diagram: { nodes: [{ ...model.nodes[0], serviceId: 'constructor' }], edges: [] } }],
+    ['座標が文字列', { problemId: 'static-site', diagram: { nodes: [{ ...model.nodes[0], x: '1' }], edges: [] } }],
+    ['ノードが配列でない', { problemId: 'static-site', diagram: { nodes: {}, edges: [] } }],
+  ])('%s は 400 で保存しない', async (_, body) => {
+    const { send, handler } = setup();
+    const r = await call(handler, event('POST', body));
+    expect(r.status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('optionsが無いノードでも落ちない', async () => {
+    const { handler } = setup();
+    const nodes = model.nodes.map(({ options: _o, ...n }) => n);
+    const r = await call(handler, event('POST', { problemId: 'static-site', diagram: { nodes, edges: model.edges } }));
+    expect(r.status).toBe(201);
+  });
+
+  it('大きすぎる本文は 413', async () => {
+    const { send, handler } = setup();
+    const r = await call(handler, event('POST', 'x'.repeat(MAX_BODY_BYTES + 1)));
+    expect(r.status).toBe(413);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('未定義のオプションは保存しない', async () => {
+    const { send, handler } = setup();
+    const nodes = model.nodes.map((n) => ({ ...n, options: { ...n.options, evil: true, versioning: 'yes' } }));
+    await call(handler, event('POST', { problemId: 'static-site', diagram: { nodes, edges: model.edges } }));
+    const saved = (send.mock.calls[0][0] as PutCommand).input.Item!.diagram;
+    for (const n of saved.nodes) expect(Object.keys(n.options)).not.toContain('evil');
+  });
+
+  it('subが無ければ 401', async () => {
+    const { handler } = setup();
+    expect((await call(handler, event('POST', { problemId: 'static-site', diagram: model }, undefined, null))).status).toBe(401);
+  });
+});
+
+describe('GET /submissions', () => {
+  it('自分のパーティションだけを問い合わせ、nextTokenを返す', async () => {
+    const { send, handler } = setup();
+    send.mockResolvedValueOnce({ Items: [{ pk: 'USER#user-1', sk: 's', score: 80 }], LastEvaluatedKey: { pk: 'USER#user-1', sk: 's' } } as never);
+    const r = await call(handler, event('GET', undefined, { problemId: 'static-site' }));
+    expect(r.status).toBe(200);
+    expect(r.body.items).toEqual([{ score: 80 }]);
+    const q = send.mock.calls[0][0] as QueryCommand;
+    expect(q.input.ExpressionAttributeValues?.[':pk']).toBe('USER#user-1');
+
+    await call(handler, event('GET', undefined, { nextToken: r.body.nextToken }));
+    expect((send.mock.calls[1][0] as QueryCommand).input.ExclusiveStartKey).toEqual({ pk: 'USER#user-1', sk: 's' });
+  });
+
+  it('他人のパーティションを指すnextTokenは 400', async () => {
+    const { send, handler } = setup();
+    const token = Buffer.from(JSON.stringify({ pk: 'USER#other', sk: 's' })).toString('base64url');
+    expect((await call(handler, event('GET', undefined, { nextToken: token }))).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+});

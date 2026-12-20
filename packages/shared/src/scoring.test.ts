@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { graphOf } from './build';
+import { evaluateRule, hasPath } from './scoring';
+import { normalizeDiagram } from './normalize';
+import { findService } from './services';
+
+describe('hasPath', () => {
+  const d = graphOf(
+    [['u', 'user'], ['cf', 'cloudfront'], ['alb', 'alb'], ['ec2', 'ec2'], ['db', 'rds']],
+    [['u', 'cf'], ['cf', 'alb'], ['alb', 'ec2'], ['ec2', 'db']],
+  );
+
+  it('間に何が挟まっても到達できればOK', () => {
+    expect(hasPath(d, { role: 'client' }, { role: 'rdb' })).toBe(true);
+    expect(hasPath(d, { role: 'client' }, { role: 'rdb' }, [{ role: 'load-balancer' }])).toBe(true);
+  });
+
+  it('via は順序どおりに経由する', () => {
+    expect(hasPath(d, { role: 'client' }, { role: 'rdb' }, [{ role: 'cdn' }, { role: 'load-balancer' }])).toBe(true);
+    expect(hasPath(d, { role: 'client' }, { role: 'rdb' }, [{ role: 'load-balancer' }, { role: 'cdn' }])).toBe(false);
+  });
+
+  it('1つのノードで複数の via を満たさない（CloudFront は cdn と cache を兼ねない）', () => {
+    expect(hasPath(d, { role: 'client' }, { role: 'rdb' }, [{ role: 'cdn' }, { role: 'cache' }])).toBe(false);
+  });
+
+  it('終点は via に数えない', () => {
+    const d2 = graphOf([['u', 'user'], ['cf', 'cloudfront']], [['u', 'cf']]);
+    expect(hasPath(d2, { role: 'client' }, { role: 'cache' }, [{ role: 'cdn' }])).toBe(false);
+  });
+
+  it('矢印の向きを考慮する', () => {
+    const d2 = graphOf([['u', 'user'], ['alb', 'alb']], [['alb', 'u']]);
+    expect(hasPath(d2, { role: 'client' }, { role: 'load-balancer' })).toBe(false);
+  });
+
+  it('自己ループ（始点に戻る）は経路とみなさない', () => {
+    const loop = graphOf([['fn', 'lambda'], ['q', 'sqs']], [['fn', 'q'], ['q', 'fn']]);
+    expect(hasPath(loop, { role: 'compute' }, { role: 'compute' }, [{ role: 'queue' }])).toBe(false);
+  });
+
+  it('閉路があっても止まる', () => {
+    const cyc = graphOf([['a', 'ec2'], ['b', 'alb'], ['c', 'rds']], [['a', 'b'], ['b', 'a']]);
+    expect(hasPath(cyc, { role: 'compute' }, { role: 'rdb' })).toBe(false);
+  });
+
+  it('存在しないノードへの矢印や未知のサービスでも落ちない', () => {
+    const broken = {
+      nodes: [...graphOf([['u', 'user']], []).nodes, { id: 'x', serviceId: 'constructor', x: 0, y: 0, w: 1, h: 1, options: {} }],
+      edges: [{ id: 'e', from: 'u', to: 'zzz' }, { id: 'f', from: 'u', to: 'x' }],
+    };
+    expect(hasPath(broken, { role: 'client' }, { role: 'compute' })).toBe(false);
+  });
+});
+
+describe('ルール', () => {
+  it('option は経路につながったノードのものだけ数える', () => {
+    const d = graphOf([['u', 'user'], ['ec2', 'ec2'], ['ecs', 'ecs', ['autoScaling']]], [['u', 'ec2']]);
+    expect(evaluateRule(d, { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } })).toBe(false);
+  });
+
+  it('mustPass は迂回路があると不合格', () => {
+    const rule = { type: 'mustPass', from: { role: 'client' }, to: { role: 'compute' }, through: { role: 'waf' } } as const;
+    const ok = graphOf([['u', 'user'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2']], [['u', 'w'], ['w', 'alb'], ['alb', 'ec2']]);
+    const bypass = graphOf([['u', 'user'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2']], [['u', 'w'], ['w', 'ec2'], ['u', 'alb'], ['alb', 'ec2']]);
+    expect(evaluateRule(ok, rule)).toBe(true);
+    expect(evaluateRule(bypass, rule)).toBe(false);
+  });
+
+  it('reachableCount は到達できるノードだけ数える', () => {
+    const rule = { type: 'reachableCount', from: { role: 'pubsub' }, target: { role: 'queue' }, min: 2 } as const;
+    const one = graphOf([['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs']], [['sns', 'q1']]);
+    const two = graphOf([['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs']], [['sns', 'q1'], ['sns', 'q2']]);
+    expect(evaluateRule(one, rule)).toBe(false);
+    expect(evaluateRule(two, rule)).toBe(true);
+  });
+
+  it('プロトタイプ上の名前のサービスは存在しない扱い', () => {
+    expect(findService('constructor')).toBeUndefined();
+    expect(findService('__proto__')).toBeUndefined();
+    expect(findService('toString')).toBeUndefined();
+  });
+});
+
+describe('normalizeDiagram', () => {
+  const ok = graphOf([['u', 'user'], ['s3', 's3', ['versioning']]], [['u', 's3']]);
+
+  it('正しい図はそのまま通る', () => {
+    expect(normalizeDiagram(ok)).toEqual(ok);
+  });
+
+  it.each([
+    ['null', null],
+    ['nodesが配列でない', { nodes: {}, edges: [] }],
+    ['未知のサービス', { nodes: [{ ...ok.nodes[0], serviceId: 'constructor' }], edges: [] }],
+    ['存在しないノードへの矢印', { nodes: ok.nodes, edges: [{ id: 'e', from: 'u', to: 'zzz' }] }],
+    ['ID重複', { nodes: [ok.nodes[0], ok.nodes[0]], edges: [] }],
+    ['座標が数値でない', { nodes: [{ ...ok.nodes[0], x: '1' }], edges: [] }],
+    ['ノード数超過', { nodes: Array.from({ length: 101 }, (_, i) => ({ ...ok.nodes[0], id: `n${i}` })), edges: [] }],
+  ])('%s は null', (_, input) => {
+    expect(normalizeDiagram(input)).toBeNull();
+  });
+
+  it('未定義のオプション・true以外の値・重複矢印・自己ループは落とす', () => {
+    const n = normalizeDiagram({
+      nodes: [{ ...ok.nodes[0], options: undefined }, { ...ok.nodes[1], options: { versioning: 'yes', evil: true, lifecycle: true } }],
+      edges: [...ok.edges, { id: 'dup', from: 'u', to: 's3' }, { id: 'self', from: 'u', to: 'u' }],
+    })!;
+    expect(n.nodes[0].options).toEqual({});
+    expect(n.nodes[1].options).toEqual({ lifecycle: true });
+    expect(n.edges).toHaveLength(1);
+  });
+});

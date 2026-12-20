@@ -1,0 +1,8 @@
+{
+  "name": "@dojo/infra",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": { "synth": "cdk synth", "deploy": "cdk deploy" },
+  "dependencies": { "aws-cdk-lib": "^2.200.0", "constructs": "^10.4.0" },
+  "devDependencies": { "aws-cdk": "^2.1018.0", "esbuild": "^0.25.0", "tsx": "^4.20.0", "typescript": "^5.8.0", "@types/node": "^22.0.0" }
+}
