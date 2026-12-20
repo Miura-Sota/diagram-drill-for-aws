@@ -13,9 +13,18 @@ function useHash() {
   return hash;
 }
 
+/** 不正な %xx を含むURLでも落ちないようにする */
+function safeDecode(s: string) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return '';
+  }
+}
+
 export function App() {
   const hash = useHash();
-  const problem = hash.startsWith('#/p/') ? findProblem(decodeURIComponent(hash.slice(4))) : undefined;
+  const problem = hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
 
   return (
     <div className="app">

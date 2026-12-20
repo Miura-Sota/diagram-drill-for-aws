@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Diagram, Problem, ScoreResult } from '@dojo/shared';
 import { scoreProblem } from '@dojo/shared';
 import { loadDraft, saveDraft } from '../storage';
@@ -10,10 +10,21 @@ export function Practice({ problem }: { problem: Problem }) {
   const [showAnswer, setShowAnswer] = useState(false);
 
   // ドラッグ中は毎フレーム変わるので、止まってから保存する
+  const latest = useRef(diagram);
+  latest.current = diagram;
   useEffect(() => {
     const t = setTimeout(() => saveDraft(problem.id, diagram), 300);
     return () => clearTimeout(t);
   }, [problem.id, diagram]);
+  // 間引いている間に画面を離れても最後の変更を失わないよう、離れるときにも保存する
+  useEffect(() => {
+    const flush = () => saveDraft(problem.id, latest.current);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [problem.id]);
 
   const onChange = (d: Diagram) => {
     setDiagram(d);
