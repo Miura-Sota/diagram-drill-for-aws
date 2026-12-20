@@ -65,11 +65,19 @@ export class DojoStack extends Stack {
     });
 
     const httpApi = new apigw.HttpApi(this, 'HttpApi', {
+      // スロットリングを付けるため、既定ステージは自前で作る
+      createDefaultStage: false,
       corsPreflight: {
         allowOrigins: [`https://${distribution.distributionDomainName}`, 'http://localhost:5173'],
         allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST],
         allowHeaders: ['Authorization', 'Content-Type'],
       },
+    });
+    // セルフサインアップ可能なので、乱用やコスト増を防ぐためAPI全体の流量を絞る（値は運用で調整）
+    httpApi.addStage('DefaultStage', {
+      stageName: '$default',
+      autoDeploy: true,
+      throttle: { rateLimit: 20, burstLimit: 40 },
     });
     const authorizer = new HttpJwtAuthorizer('CognitoAuthorizer', userPool.userPoolProviderUrl, {
       jwtAudience: [client.userPoolClientId],

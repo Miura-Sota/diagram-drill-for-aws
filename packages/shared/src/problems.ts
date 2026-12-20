@@ -1,18 +1,5 @@
-import type { Diagram, Problem } from './types';
-
-/** 模範解答を簡潔に書くためのヘルパー: [id, serviceId, x, y, options?] と [from, to] */
-function diagram(
-  nodes: [string, string, number, number, string[]?][],
-  edges: [string, string][],
-): Diagram {
-  return {
-    nodes: nodes.map(([id, serviceId, x, y, opts = []]) => ({
-      id, serviceId, x, y, w: 120, h: 64,
-      options: Object.fromEntries(opts.map((o) => [o, true])),
-    })),
-    edges: edges.map(([from, to], i) => ({ id: `e${i}`, from, to })),
-  };
-}
+import { buildDiagram as diagram } from './build';
+import type { Problem } from './types';
 
 export const PROBLEMS: Problem[] = [
   {
@@ -32,7 +19,7 @@ export const PROBLEMS: Problem[] = [
       { id: 'hosting', label: '静的ファイルをサーバーレスに配信している', hint: '静的ホスティングできるストレージまで経路がつながっていません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' } } },
       { id: 'cdn', label: 'CDNを経由して配信している（海外からも高速）', hint: 'ユーザーとストレージの間にCDNがありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' }, via: [{ role: 'cdn' }] } },
       { id: 'no-direct', label: 'ストレージを直接公開していない', hint: 'ユーザーからストレージへ直接アクセスしています。CDN経由にしましょう', rule: { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'object-storage' } } },
-      { id: 'versioning', label: '誤削除・上書きから復旧できる', hint: 'ストレージのバージョニングが有効になっていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'versioning' } },
+      { id: 'versioning', label: '誤削除・上書きから復旧できる', hint: 'ストレージのバージョニングが有効になっていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'versioning', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
       [
@@ -60,11 +47,22 @@ export const PROBLEMS: Problem[] = [
     palette: ['user', 'route53', 'cloudfront', 'alb', 'ec2', 'ecs', 'lambda', 'rds', 'aurora', 'dynamodb', 'elasticache', 's3'],
     checks: [
       { id: 'lb', label: 'ロードバランサー経由でWebサーバーへ振り分けている', hint: 'ユーザー→ロードバランサー→コンピュートの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] } },
-      { id: 'autoscaling', label: 'アクセス増に合わせて自動スケールする', hint: 'コンピュートにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling' } },
-      { id: 'compute-az', label: 'Webサーバーを複数AZに配置している', hint: 'コンピュートがマルチAZ配置になっていません', rule: { type: 'option', target: { role: 'compute' }, option: 'multiAz' } },
+      { id: 'autoscaling', label: 'アクセス増に合わせて自動スケールする', hint: 'コンピュートにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
+      { id: 'compute-az', label: 'Webサーバーを複数AZに配置している', hint: 'コンピュートがマルチAZ配置になっていません', rule: { type: 'option', target: { role: 'compute' }, option: 'multiAz', from: { role: 'client' } } },
       { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: 'コンピュートからRDBへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'rdb' } } },
-      { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz' } },
-      { id: 'cache', label: 'キャッシュ層で応答を速くしている', hint: 'キャッシュ層（CDNやインメモリキャッシュ）が経路上にありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'cache' } } },
+      { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
+      {
+        id: 'cache',
+        label: 'キャッシュ層で応答を速くしている',
+        hint: 'キャッシュ層が経路上にありません（ユーザーとアプリの間のCDN、またはアプリから使うインメモリキャッシュ）',
+        rule: {
+          type: 'anyOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'cache' }] },
+            { type: 'path', from: { role: 'compute' }, to: { role: 'in-memory-cache' } },
+          ],
+        },
+      },
       { id: 'db-private', label: 'DBにユーザーから直接アクセスさせていない', hint: 'ユーザーからDBへ直接矢印が引かれています', rule: { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'database' } } },
     ],
     modelAnswer: diagram(
@@ -99,7 +97,7 @@ export const PROBLEMS: Problem[] = [
       { id: 'api', label: 'APIの入口をマネージドなAPIサービスにしている', hint: 'ユーザー→APIサービス→サーバーレスの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ role: 'api' }] } },
       { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'コンピュートからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'object-storage' } } },
       { id: 'async', label: 'キューを挟んで非同期処理している', hint: 'キューを経由して別の処理に渡す経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'compute' }, via: [{ role: 'queue' }] } },
-      { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq' } },
+      { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } } },
       { id: 'nosql', label: 'メタデータをスケールしやすいNoSQLに保存している', hint: 'コンピュートからNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'nosql' } } },
     ],
     modelAnswer: diagram(
@@ -369,4 +367,9 @@ export const PROBLEMS: Problem[] = [
   },
 ];
 
-export const PROBLEM_MAP: Record<string, Problem> = Object.fromEntries(PROBLEMS.map((p) => [p.id, p]));
+/** Map なので "constructor" / "__proto__" などには反応しない */
+const PROBLEM_BY_ID = new Map(PROBLEMS.map((p) => [p.id, p]));
+
+export function findProblem(id: unknown): Problem | undefined {
+  return typeof id === 'string' ? PROBLEM_BY_ID.get(id) : undefined;
+}

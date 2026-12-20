@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { PROBLEMS, PROBLEM_MAP } from '@dojo/shared';
+import { PROBLEMS, findProblem } from '@dojo/shared';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Practice } from './components/Practice';
 
 function useHash() {
@@ -14,7 +15,7 @@ function useHash() {
 
 export function App() {
   const hash = useHash();
-  const problem = PROBLEM_MAP[hash.replace(/^#\/p\//, '')];
+  const problem = hash.startsWith('#/p/') ? findProblem(decodeURIComponent(hash.slice(4))) : undefined;
 
   return (
     <div className="app">
@@ -22,7 +23,9 @@ export function App() {
         <a href="#/" className="brand">AWSダイアグラム道場</a>
       </header>
       {problem ? (
-        <Practice key={problem.id} problem={problem} />
+        <ErrorBoundary key={problem.id}>
+          <Practice problem={problem} />
+        </ErrorBoundary>
       ) : (
         <main className="list">
           <h1>お題を選ぶ</h1>

@@ -2,7 +2,7 @@
 export type Role =
   | 'client' | 'dns' | 'cdn' | 'cache' | 'waf' | 'load-balancer' | 'api'
   | 'compute' | 'container' | 'serverless' | 'database' | 'rdb' | 'nosql'
-  | 'object-storage' | 'static-hosting' | 'auth' | 'queue' | 'pubsub'
+  | 'in-memory-cache' | 'object-storage' | 'static-hosting' | 'auth' | 'queue' | 'pubsub'
   | 'monitoring' | 'stream' | 'stream-delivery' | 'event-bus' | 'device';
 
 export interface ServiceOption {
@@ -41,18 +41,27 @@ export interface Diagram {
   edges: DiagramEdge[];
 }
 
-/** ノード指定子: 役割 or サービスID */
-export type NodeSelector = { role: Role } | { service: string };
+/** ノード指定子: 役割 / サービスID / いずれか */
+export type NodeSelector = { role: Role } | { service: string } | { anyOf: NodeSelector[] };
 
 export type CheckRule =
   /** 指定役割のノードが min 個以上ある */
   | { type: 'exists'; target: NodeSelector; min?: number }
-  /** 指定役割のノードのうち、いずれかで option が有効 */
-  | { type: 'option'; target: NodeSelector; option: string }
-  /** from から to へ矢印をたどって到達できる（via を順に経由） */
+  /**
+   * from から到達できる（from 自身を含む）target ノードのいずれかで option が有効。
+   * 経路につながっていない飾りのノードにオプションを付けても合格しないようにする
+   */
+  | { type: 'option'; target: NodeSelector; option: string; from: NodeSelector }
+  /** from から to へ矢印をたどって到達できる（via を順に経由）。始点と終点は別ノード */
   | { type: 'path'; from: NodeSelector; to: NodeSelector; via?: NodeSelector[] }
+  /** from から to へのすべての経路が through を通る（迂回路が無い）。経路が無い場合も成立 */
+  | { type: 'mustPass'; from: NodeSelector; to: NodeSelector; through: NodeSelector }
+  /** from から到達できる target ノードが min 個以上ある */
+  | { type: 'reachableCount'; from: NodeSelector; target: NodeSelector; min: number }
   /** from から to への直接の矢印が無い（途中に何か挟むべき） */
-  | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector };
+  | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
+  /** いずれかのルールを満たす（別解の許容） */
+  | { type: 'anyOf'; rules: CheckRule[] };
 
 export interface Check {
   id: string;
