@@ -196,7 +196,15 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
                   {s.short}
                 </text>
                 {opts.length > 0 && (
-                  <text x={n.x + n.w / 2 + 4} y={n.y + n.h / 2 + 12} textAnchor="middle" dominantBaseline="middle" className="node-opts">
+                  <text
+                    x={n.x + n.w / 2 + 4}
+                    y={n.y + n.h / 2 + 12}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    className="node-opts"
+                    // 長いときは枠に収まるよう詰める（全角1文字≒10px）
+                    {...(opts.join('・').length * 10 > n.w - 20 ? { textLength: n.w - 20, lengthAdjust: 'spacingAndGlyphs' } : {})}
+                  >
                     {opts.join('・')}
                   </text>
                 )}

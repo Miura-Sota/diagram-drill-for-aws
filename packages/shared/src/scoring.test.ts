@@ -21,6 +21,15 @@ describe('問題データ', () => {
     for (const n of p.modelAnswer.nodes) expect(p.palette).toContain(n.serviceId);
   });
 
+  it('問題は10問以上で、IDが重複しない', () => {
+    expect(PROBLEMS.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(PROBLEMS.map((p) => p.id)).size).toBe(PROBLEMS.length);
+  });
+
+  it.each(PROBLEMS.map((p) => [p.id, p] as const))('%s: 空の図では合格しない', (_, p) => {
+    expect(scoreProblem({ nodes: [], edges: [] }, p).score).toBeLessThan(50);
+  });
+
   it('空の図はほぼ0点', () => {
     expect(scoreProblem({ nodes: [], edges: [] }, PROBLEMS[0]).passed).toBe(1); // noDirectEdge のみ成立
   });

@@ -3,7 +3,7 @@ export type Role =
   | 'client' | 'dns' | 'cdn' | 'cache' | 'waf' | 'load-balancer' | 'api'
   | 'compute' | 'container' | 'serverless' | 'database' | 'rdb' | 'nosql'
   | 'object-storage' | 'static-hosting' | 'auth' | 'queue' | 'pubsub'
-  | 'monitoring' | 'stream';
+  | 'monitoring' | 'stream' | 'stream-delivery' | 'event-bus' | 'device';
 
 export interface ServiceOption {
   id: string;

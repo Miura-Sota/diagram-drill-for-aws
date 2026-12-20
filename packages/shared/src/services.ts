@@ -2,6 +2,7 @@ import type { ServiceDef } from './types';
 
 export const SERVICES: ServiceDef[] = [
   { id: 'user', name: 'ユーザー', short: 'User', category: 'client', roles: ['client'], options: [] },
+  { id: 'device', name: 'IoTデバイス', short: 'Device', category: 'client', roles: ['client', 'device'], options: [] },
   { id: 'route53', name: 'Amazon Route 53', short: 'Route 53', category: 'network', roles: ['dns'], options: [] },
   { id: 'cloudfront', name: 'Amazon CloudFront', short: 'CloudFront', category: 'network', roles: ['cdn', 'cache'], options: [] },
   { id: 'waf', name: 'AWS WAF', short: 'WAF', category: 'security', roles: ['waf'], options: [] },
@@ -18,6 +19,9 @@ export const SERVICES: ServiceDef[] = [
   { id: 'cognito', name: 'Amazon Cognito', short: 'Cognito', category: 'security', roles: ['auth'], options: [{ id: 'mfa', label: 'MFA' }] },
   { id: 'sqs', name: 'Amazon SQS', short: 'SQS', category: 'integration', roles: ['queue'], options: [{ id: 'dlq', label: 'デッドレターキュー' }] },
   { id: 'sns', name: 'Amazon SNS', short: 'SNS', category: 'integration', roles: ['pubsub'], options: [] },
+  { id: 'eventbridge', name: 'Amazon EventBridge', short: 'EventBridge', category: 'integration', roles: ['event-bus'], options: [] },
+  { id: 'kinesis', name: 'Amazon Kinesis Data Streams', short: 'Kinesis', category: 'integration', roles: ['stream'], options: [] },
+  { id: 'firehose', name: 'Amazon Data Firehose', short: 'Firehose', category: 'integration', roles: ['stream-delivery'], options: [] },
   { id: 'cloudwatch', name: 'Amazon CloudWatch', short: 'CloudWatch', category: 'management', roles: ['monitoring'], options: [{ id: 'alarm', label: 'アラーム' }] },
 ];
 

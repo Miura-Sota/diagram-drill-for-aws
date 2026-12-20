@@ -67,7 +67,7 @@ export function Practice({ problem }: { problem: Problem }) {
         <section className="answer">
           <h3>模範解答（1パターンの例）</h3>
           <p className="muted">正解はひとつではありません。チェック項目を満たしていれば別の組み方でもOKです。</p>
-          <Editor diagram={problem.modelAnswer} readOnly height={420} />
+          <Editor diagram={problem.modelAnswer} readOnly height={Math.max(240, ...problem.modelAnswer.nodes.map((n) => n.y + n.h + 40))} />
           {problem.modelAnswerNote && <p className="note">💡 {problem.modelAnswerNote}</p>}
         </section>
       )}
