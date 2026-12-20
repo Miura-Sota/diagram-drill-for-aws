@@ -13,7 +13,7 @@ export const SERVICES: ServiceDef[] = [
   { id: 'rds', name: 'Amazon RDS', short: 'RDS', category: 'database', roles: ['database', 'rdb'], options: [{ id: 'multiAz', label: 'マルチAZ' }, { id: 'readReplica', label: 'リードレプリカ' }, { id: 'backup', label: '自動バックアップ' }] },
   { id: 'aurora', name: 'Amazon Aurora', short: 'Aurora', category: 'database', roles: ['database', 'rdb'], options: [{ id: 'multiAz', label: 'マルチAZ' }, { id: 'readReplica', label: 'リードレプリカ' }, { id: 'backup', label: '自動バックアップ' }] },
   { id: 'dynamodb', name: 'Amazon DynamoDB', short: 'DynamoDB', category: 'database', roles: ['database', 'nosql'], options: [{ id: 'pitr', label: 'ポイントインタイムリカバリ' }, { id: 'globalTables', label: 'グローバルテーブル' }] },
-  { id: 'elasticache', name: 'Amazon ElastiCache', short: 'ElastiCache', category: 'database', roles: ['cache'], options: [{ id: 'multiAz', label: 'マルチAZ' }] },
+  { id: 'elasticache', name: 'Amazon ElastiCache', short: 'ElastiCache', category: 'database', roles: ['cache', 'in-memory-cache'], options: [{ id: 'multiAz', label: 'マルチAZ' }] },
   { id: 's3', name: 'Amazon S3', short: 'S3', category: 'storage', roles: ['object-storage', 'static-hosting'], options: [{ id: 'versioning', label: 'バージョニング' }, { id: 'lifecycle', label: 'ライフサイクルルール' }, { id: 'encryption', label: '暗号化' }] },
   { id: 'cognito', name: 'Amazon Cognito', short: 'Cognito', category: 'security', roles: ['auth'], options: [{ id: 'mfa', label: 'MFA' }] },
   { id: 'sqs', name: 'Amazon SQS', short: 'SQS', category: 'integration', roles: ['queue'], options: [{ id: 'dlq', label: 'デッドレターキュー' }] },
@@ -21,10 +21,15 @@ export const SERVICES: ServiceDef[] = [
   { id: 'cloudwatch', name: 'Amazon CloudWatch', short: 'CloudWatch', category: 'management', roles: ['monitoring'], options: [{ id: 'alarm', label: 'アラーム' }] },
 ];
 
-export const SERVICE_MAP: Record<string, ServiceDef> = Object.fromEntries(SERVICES.map((s) => [s.id, s]));
+/** Map なので "constructor" などプロトタイプ上のキーには反応しない */
+const SERVICE_BY_ID = new Map(SERVICES.map((s) => [s.id, s]));
+
+export function findService(id: unknown): ServiceDef | undefined {
+  return typeof id === 'string' ? SERVICE_BY_ID.get(id) : undefined;
+}
 
 export function getService(id: string): ServiceDef {
-  const s = SERVICE_MAP[id];
+  const s = findService(id);
   if (!s) throw new Error(`Unknown service: ${id}`);
   return s;
 }

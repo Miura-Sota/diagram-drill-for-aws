@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Diagram, DiagramNode, ServiceDef } from '@dojo/shared';
-import { getService } from '@dojo/shared';
+import { findService } from '@dojo/shared';
 import { boundaryPoint, center, hit } from './geometry';
 
 const CATEGORY_COLOR: Record<ServiceDef['category'], string> = {
@@ -36,10 +36,20 @@ interface Props {
 
 export function Editor({ diagram, onChange, palette = [], readOnly = false, height = 560 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
+  // 編集用と模範解答用のEditorが同時に表示されるので、マーカーIDをインスタンスごとに分ける
+  const uid = useId().replace(/:/g, '');
+  const arrowId = `arrow-${uid}`;
+  const arrowSelId = `arrow-sel-${uid}`;
   const [sel, setSel] = useState<Selection>(null);
   const [drag, setDrag] = useState<Drag>(null);
   const update = (d: Diagram) => onChange?.(d);
-  const byId = new Map(diagram.nodes.map((n) => [n.id, n]));
+  // 未知のサービスのノードは描かない（壊れたデータでも落ちないように）
+  const nodes = diagram.nodes.filter((n) => findService(n.serviceId));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  // 読み取り専用は図全体が収まるように viewBox で縮小表示する
+  const viewBox = readOnly
+    ? `0 0 ${Math.max(400, ...nodes.map((n) => n.x + n.w + 40))} ${Math.max(200, ...nodes.map((n) => n.y + n.h + 40))}`
+    : undefined;
 
   const toLocal = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -101,7 +111,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
   const onPointerUp = (e: React.PointerEvent) => {
     if (drag?.mode === 'connect') {
       const p = toLocal(e);
-      const target = [...diagram.nodes].reverse().find((n) => n.id !== drag.from && hit(n, p));
+      const target = [...nodes].reverse().find((n) => n.id !== drag.from && hit(n, p));
       const dup = target && diagram.edges.some((x) => x.from === drag.from && x.to === target.id);
       if (target && !dup) {
         const edge = { id: newId('e'), from: drag.from, to: target.id };
@@ -120,7 +130,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
   };
 
   const selectedNode = sel?.kind === 'node' ? byId.get(sel.id) : undefined;
-  const selectedService = selectedNode ? getService(selectedNode.serviceId) : undefined;
+  const selectedService = selectedNode ? findService(selectedNode.serviceId) : undefined;
 
   return (
     <div className="editor">
@@ -128,7 +138,8 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
         <aside className="palette">
           <h3>サービス</h3>
           {palette.map((id) => {
-            const s = getService(id);
+            const s = findService(id);
+            if (!s) return null;
             return (
               <button
                 key={id}
@@ -160,22 +171,23 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
         <svg
           ref={svgRef}
           className="canvas"
-          style={{ height }}
+          style={readOnly ? undefined : { height }}
+          viewBox={viewBox}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerDown={() => setSel(null)}
         >
           <defs>
-            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="#374151" />
             </marker>
-            <marker id="arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <marker id={arrowSelId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="#2563eb" />
             </marker>
           </defs>
 
-          {diagram.nodes.map((n) => {
-            const s = getService(n.serviceId);
+          {nodes.map((n) => {
+            const s = findService(n.serviceId)!;
             const color = CATEGORY_COLOR[s.category];
             const active = sel?.kind === 'node' && sel.id === n.id;
             const opts = s.options.filter((o) => n.options[o.id]).map((o) => o.label);
@@ -224,7 +236,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
                   x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
                   stroke={active ? '#2563eb' : '#374151'}
                   strokeWidth={active ? 2.5 : 1.6}
-                  markerEnd={`url(#${active ? 'arrow-sel' : 'arrow'})`}
+                  markerEnd={`url(#${active ? arrowSelId : arrowId})`}
                 />
               </g>
             );
@@ -238,12 +250,12 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
               y2={drag.y}
               stroke="#2563eb"
               strokeDasharray="4 4"
-              markerEnd="url(#arrow-sel)"
+              markerEnd={`url(#${arrowSelId})`}
             />
           )}
 
           {!readOnly &&
-            diagram.nodes.map((n) => {
+            nodes.map((n) => {
               const active = sel?.kind === 'node' && sel.id === n.id;
               return (
                 <g key={`h-${n.id}`}>
@@ -300,12 +312,19 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
             <>
               <h3>矢印</h3>
               <button
-                onClick={() =>
+                onClick={() => {
+                  const cur = diagram.edges.find((e) => e.id === sel.id);
+                  if (!cur) return;
+                  // 反転すると逆向きの矢印と重複する場合は、重複分を消すだけにする
+                  const dup = diagram.edges.some((e) => e.from === cur.to && e.to === cur.from);
                   update({
                     ...diagram,
-                    edges: diagram.edges.map((e) => (e.id === sel.id ? { ...e, from: e.to, to: e.from } : e)),
-                  })
-                }
+                    edges: dup
+                      ? diagram.edges.filter((e) => e.id !== cur.id)
+                      : diagram.edges.map((e) => (e.id === cur.id ? { ...e, from: e.to, to: e.from } : e)),
+                  });
+                  if (dup) setSel(null);
+                }}
               >
                 向きを反転
               </button>

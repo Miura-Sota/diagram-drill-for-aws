@@ -1,11 +1,13 @@
-import type { Diagram } from '@dojo/shared';
+import { normalizeDiagram, type Diagram } from '@dojo/shared';
 
 const key = (problemId: string) => `dojo:draft:${problemId}`;
 
 export function loadDraft(problemId: string): Diagram {
   try {
     const raw = localStorage.getItem(key(problemId));
-    if (raw) return JSON.parse(raw) as Diagram;
+    // 形が壊れた・古い形式の下書きは捨てる
+    const d = raw ? normalizeDiagram(JSON.parse(raw)) : null;
+    if (d) return d;
   } catch {
     /* 壊れたデータは無視 */
   }

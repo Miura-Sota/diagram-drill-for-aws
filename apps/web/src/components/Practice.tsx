@@ -9,7 +9,11 @@ export function Practice({ problem }: { problem: Problem }) {
   const [result, setResult] = useState<ScoreResult | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
 
-  useEffect(() => saveDraft(problem.id, diagram), [problem.id, diagram]);
+  // ドラッグ中は毎フレーム変わるので、止まってから保存する
+  useEffect(() => {
+    const t = setTimeout(() => saveDraft(problem.id, diagram), 300);
+    return () => clearTimeout(t);
+  }, [problem.id, diagram]);
 
   const onChange = (d: Diagram) => {
     setDiagram(d);
@@ -67,7 +71,7 @@ export function Practice({ problem }: { problem: Problem }) {
         <section className="answer">
           <h3>模範解答（1パターンの例）</h3>
           <p className="muted">正解はひとつではありません。チェック項目を満たしていれば別の組み方でもOKです。</p>
-          <Editor diagram={problem.modelAnswer} readOnly height={420} />
+          <Editor diagram={problem.modelAnswer} readOnly />
           {problem.modelAnswerNote && <p className="note">💡 {problem.modelAnswerNote}</p>}
         </section>
       )}
