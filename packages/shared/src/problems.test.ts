@@ -66,6 +66,126 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['dlq'],
     },
   ],
+  'spa-serverless': [
+    {
+      name: 'S3を直接公開',
+      diagram: graphOf([['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']], [['u', 'cf'], ['cf', 's3'], ['u', 's3'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb']]),
+      fails: ['no-direct-s3'],
+    },
+    {
+      name: 'APIサービスを通さずLambdaを直接呼ぶ',
+      diagram: graphOf([['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['fn', 'lambda'], ['ddb', 'dynamodb']], [['u', 'cf'], ['cf', 's3'], ['u', 'fn'], ['fn', 'ddb']]),
+      fails: ['api'],
+    },
+  ],
+  'nightly-batch-alert': [
+    {
+      name: '常時起動のEC2をスケジュール起動',
+      diagram: graphOf(
+        [['eb', 'eventbridge'], ['ec2', 'ec2'], ['ddb', 'dynamodb'], ['s3', 's3'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user']],
+        [['eb', 'ec2'], ['ec2', 'ddb'], ['ec2', 's3'], ['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops']],
+      ),
+      fails: ['schedule'],
+    },
+    {
+      name: 'つながっていないCloudWatchにだけアラーム',
+      diagram: graphOf(
+        [['eb', 'eventbridge'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['s3', 's3'], ['cw', 'cloudwatch'], ['cw2', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user']],
+        [['eb', 'fn'], ['fn', 'ddb'], ['fn', 's3'], ['fn', 'cw'], ['cw', 'sns'], ['sns', 'ops']],
+      ),
+      fails: ['alarm'],
+    },
+  ],
+  'order-fanout': [
+    {
+      name: 'SNSから届くキューは1本、もう1本は孤立',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['w', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['q1', 'w']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '注文処理から後続処理を直接呼ぶ',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['mail', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['q1', 'w1'], ['q2', 'w2'], ['o', 'mail']],
+      ),
+      fails: ['decouple'],
+    },
+  ],
+  'secure-member-site': [
+    {
+      name: 'WAF経由とALB経由を並べてWAFを迂回できる',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling', 'multiAz']], ['db', 'rds', ['multiAz']]],
+        [['u', 'w'], ['w', 'ec2'], ['u', 'alb'], ['alb', 'ec2'], ['ec2', 'db']],
+      ),
+      fails: ['waf-only', 'no-direct-web'],
+    },
+    {
+      name: 'Auto Scalingなし',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2', ['multiAz']], ['db', 'rds', ['multiAz']]],
+        [['u', 'w'], ['w', 'alb'], ['alb', 'ec2'], ['ec2', 'db']],
+      ),
+      fails: ['autoscaling'],
+    },
+  ],
+  'news-read-heavy': [
+    {
+      name: 'アプリからCloudFrontへの逆向きの矢印をキャッシュとみなさない',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling']], ['db', 'rds', ['readReplica']]],
+        [['u', 'cf'], ['cf', 's3'], ['u', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'cf']],
+      ),
+      fails: ['cache'],
+    },
+    {
+      name: '孤立したRDSにだけリードレプリカ',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling']], ['c', 'elasticache'], ['db', 'rds'], ['db2', 'rds', ['readReplica']]],
+        [['u', 'cf'], ['cf', 's3'], ['u', 'alb'], ['alb', 'ec2'], ['ec2', 'c'], ['ec2', 'db']],
+      ),
+      fails: ['replica'],
+    },
+  ],
+  'container-members': [
+    {
+      name: '孤立したECSにだけAuto Scaling・マルチAZ',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ecs', 'ecs'], ['ecs2', 'ecs', ['autoScaling', 'multiAz']], ['c', 'elasticache'], ['db', 'aurora', ['multiAz']]],
+        [['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'c'], ['ecs', 'db']],
+      ),
+      fails: ['autoscaling', 'az'],
+    },
+    {
+      name: 'セッションストアなし',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling', 'multiAz']], ['db', 'aurora', ['multiAz']]],
+        [['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['session'],
+    },
+  ],
+  'iot-sensor-pipeline': [
+    {
+      name: '通知先がデバイス',
+      diagram: graphOf(
+        [['dev', 'device'], ['ks', 'kinesis'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['dev', 'ks'], ['ks', 'fn'], ['fn', 'ddb'], ['fn', 'sns'], ['sns', 'dev'], ['ks', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['alert'],
+    },
+    {
+      name: '孤立したS3にだけライフサイクル',
+      diagram: graphOf(
+        [['dev', 'device'], ['ks', 'kinesis'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3'], ['s3b', 's3', ['lifecycle']]],
+        [['dev', 'ks'], ['ks', 'fn'], ['fn', 'ddb'], ['fn', 'sns'], ['sns', 'ops'], ['ks', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['lifecycle'],
+    },
+  ],
 };
 
 /** 模範解答の補足（modelAnswerNote）で挙げた別解。満点になること */
@@ -94,11 +214,75 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
   ],
+  'spa-serverless': [
+    {
+      name: 'CloudFrontで /api/* をAPI Gatewayへ振り分け',
+      diagram: graphOf([['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']], [['u', 'cf'], ['cf', 's3'], ['cf', 'api'], ['api', 'fn'], ['fn', 'ddb']]),
+    },
+  ],
+  'nightly-batch-alert': [
+    {
+      name: 'EventBridgeからECS（Fargate）タスクを起動',
+      diagram: graphOf(
+        [['eb', 'eventbridge'], ['ecs', 'ecs'], ['ddb', 'dynamodb'], ['s3', 's3'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user']],
+        [['eb', 'ecs'], ['ecs', 'ddb'], ['ecs', 's3'], ['ecs', 'cw'], ['cw', 'sns'], ['sns', 'ops']],
+      ),
+    },
+  ],
+  'order-fanout': [
+    {
+      name: 'EventBridgeのルールで各キューへ振り分け',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['eb', 'eventbridge'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'eb'], ['eb', 'q1'], ['eb', 'q2'], ['eb', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3']],
+      ),
+    },
+  ],
+  'secure-member-site': [
+    {
+      name: 'CloudFront＋WAFを前段に置く',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling', 'multiAz']], ['db', 'rds', ['multiAz']]],
+        [['u', 'cf'], ['cf', 'w'], ['w', 'alb'], ['alb', 'ec2'], ['ec2', 'db']],
+      ),
+    },
+  ],
+  'news-read-heavy': [
+    {
+      name: 'ElastiCacheの代わりにCloudFrontで記事ページをキャッシュ',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling']], ['db', 'rds', ['readReplica']]],
+        [['u', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['alb', 'ec2'], ['ec2', 'db']],
+      ),
+    },
+  ],
+  'container-members': [
+    {
+      name: 'セッションをDynamoDBに置く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling', 'multiAz']], ['ddb', 'dynamodb'], ['db', 'aurora', ['multiAz']]],
+        [['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'ddb'], ['ecs', 'db']],
+      ),
+    },
+  ],
+  'iot-sensor-pipeline': [
+    {
+      name: '生データの保管をLambdaから直接S3へ',
+      diagram: graphOf(
+        [['dev', 'device'], ['ks', 'kinesis'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['ops', 'user'], ['s3', 's3', ['lifecycle']]],
+        [['dev', 'ks'], ['ks', 'fn'], ['fn', 'ddb'], ['fn', 'sns'], ['sns', 'ops'], ['fn', 's3']],
+      ),
+    },
+  ],
 };
 
 const cases = PROBLEMS.map((p) => [p.id, p] as const);
 
 describe('問題データ', () => {
+  it('問題は10問以上', () => {
+    expect(PROBLEMS.length).toBeGreaterThanOrEqual(10);
+  });
+
   it('IDが重複しない', () => {
     expect(new Set(PROBLEMS.map((p) => p.id)).size).toBe(PROBLEMS.length);
   });

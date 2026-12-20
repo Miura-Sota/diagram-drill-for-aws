@@ -40,7 +40,7 @@ export function App() {
           <h1>お題を選ぶ</h1>
           <p className="muted">要件を読んで構成図を描き、チェック項目で採点します。</p>
           <ul className="problem-list">
-            {PROBLEMS.map((p) => (
+            {[...PROBLEMS].sort((a, b) => a.difficulty - b.difficulty).map((p) => (
               <li key={p.id}>
                 <a href={`#/p/${p.id}`} className="problem-card">
                   <span className="stars">{'★'.repeat(p.difficulty)}{'☆'.repeat(3 - p.difficulty)}</span>
