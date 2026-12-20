@@ -21,6 +21,9 @@ type Drag =
   | { mode: 'connect'; from: string; x: number; y: number }
   | null;
 
+/** 10pxフォントでのおおよその幅（半角≒6px、全角≒10px） */
+const textWidth = (t: string) => [...t].reduce((w, c) => w + (c.charCodeAt(0) < 0x80 ? 6 : 10), 0);
+
 const MIN_W = 80;
 const MIN_H = 48;
 let seq = 0;
@@ -214,8 +217,8 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
                     textAnchor="middle"
                     dominantBaseline="middle"
                     className="node-opts"
-                    // 長いときは枠に収まるよう詰める（全角1文字≒10px）
-                    {...(opts.join('・').length * 10 > n.w - 20 ? { textLength: n.w - 20, lengthAdjust: 'spacingAndGlyphs' } : {})}
+                    // 長いときだけ枠に収まるよう詰める
+                    {...(textWidth(opts.join('・')) > n.w - 20 ? { textLength: n.w - 20, lengthAdjust: 'spacingAndGlyphs' } : {})}
                   >
                     {opts.join('・')}
                   </text>

@@ -2,7 +2,7 @@ import type { ServiceDef } from './types';
 
 export const SERVICES: ServiceDef[] = [
   { id: 'user', name: 'ユーザー', short: 'User', category: 'client', roles: ['client'], options: [] },
-  { id: 'device', name: 'IoTデバイス', short: 'Device', category: 'client', roles: ['client', 'device'], options: [] },
+  { id: 'device', name: 'IoTデバイス', short: 'Device', category: 'client', roles: ['device'], options: [] },
   { id: 'route53', name: 'Amazon Route 53', short: 'Route 53', category: 'network', roles: ['dns'], options: [] },
   { id: 'cloudfront', name: 'Amazon CloudFront', short: 'CloudFront', category: 'network', roles: ['cdn', 'cache'], options: [] },
   { id: 'waf', name: 'AWS WAF', short: 'WAF', category: 'security', roles: ['waf'], options: [] },
