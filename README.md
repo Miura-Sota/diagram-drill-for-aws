@@ -34,7 +34,7 @@ npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -
   - `anyOf`: いずれかを満たす（別解の許容）。ノード指定にも `anyOf` が使える
 - `path` は間に何が挟まっても到達できればOK。矢印は「リクエストの向き」
 - API は受け取った図を `normalizeDiagram` で検証・正規化してから採点・保存する
-- 問題を追加したら、崩した図と別解のテストも書く（CLAUDE.md のセルフレビュー参照）
+- 問題を追加したら、`packages/shared/src/problems.test.ts` に崩した図（`BROKEN`）と補足の別解（`ALTERNATIVES`）のテストも書く
 
 ## 問題の追加
 
