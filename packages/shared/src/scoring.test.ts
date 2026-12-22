@@ -146,11 +146,16 @@ describe('hasPath の大きな図', () => {
   };
   const via3 = [{ role: 'compute' }, { role: 'compute' }, { role: 'compute' }] as const;
 
-  it('状態数が上限を超えても短時間で終わり、正しく判定する', () => {
+  it('状態数が上限を超える図は短時間で打ち切り、不合格にする（甘くしない）', () => {
     const t = performance.now();
-    expect(hasPath(big('sns'), { role: 'client' }, { service: 'sns' }, [...via3])).toBe(true);
     expect(hasPath(big('lambda'), { role: 'client' }, { service: 'sns' }, [...via3])).toBe(false);
     expect(hasPath(big('lambda'), { role: 'compute' }, { service: 'sns' }, [...via3])).toBe(false);
     expect(performance.now() - t).toBeLessThan(2000);
+  });
+
+  it('衝突しないノードは覚えないので、同じ大きさでも経由が別の役割なら厳密に判定できる', () => {
+    const d = big('sns');
+    // 経由が compute 1段だけなら状態は少なく、到達できる
+    expect(hasPath(d, { role: 'client' }, { service: 'sns' }, [{ role: 'compute' }])).toBe(true);
   });
 });

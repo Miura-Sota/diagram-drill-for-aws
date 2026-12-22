@@ -34,7 +34,7 @@ function reachable(adj: Map<string, string[]>, starts: string[], blocked: (id: s
   return seen;
 }
 
-/** 厳密な探索で調べる状態数の上限。超えたら軽い近似の探索に切り替える（大きな図でCPUを使い切らないため） */
+/** 経路探索で調べる状態数の上限。超えたら不合格として打ち切る（大きな図でCPUを使い切らないため） */
 export const PATH_STATE_BUDGET = 20000;
 
 /**
@@ -43,12 +43,10 @@ export const PATH_STATE_BUDGET = 20000;
  * - 始点や経由に使ったノードは終点にできない（Lambda→SQS→同じLambda の自己ループは不可）
  * 状態 (ノード, 始点, 経由に使ったノード) でBFSするので、間に何が挟まっていてもよい。
  * 衝突しうるノード（後の経由・終点の条件に合うもの）だけを覚えて状態を減らす。
- * それでも状態が PATH_STATE_BUDGET を超える巨大な図では、直前の経由ノードだけを覚える近似に切り替える。
+ * それでも状態が PATH_STATE_BUDGET を超える図は、甘い判定にならないよう不合格にする（普通の構成図では届かない）。
  */
 export function hasPath(d: Diagram, from: NodeSelector, to: NodeSelector, via: NodeSelector[] = []): boolean {
-  const g = graph(d);
-  const exact = searchPath(d, g, from, to, via, PATH_STATE_BUDGET);
-  return exact ?? approxPath(d, g, from, to, via);
+  return searchPath(d, graph(d), from, to, via, PATH_STATE_BUDGET) ?? false;
 }
 
 type Graph = ReturnType<typeof graph>;
@@ -80,31 +78,6 @@ function searchPath(d: Diagram, { byId, adj }: Graph, from: NodeSelector, to: No
       if (k === via.length && matches(node, to)) return true;
       push({ id: next, k, used });
       if (k < via.length && matches(node, via[k])) push({ id: next, k: k + 1, used: mayConflict(node, k + 1) ? [...used, next] : used });
-    }
-  }
-  return false;
-}
-
-/** 近似: 状態 (ノード, 段, 直前の経由ノード)。直前の経由ノードと始点だけを終点・次の経由から除く */
-function approxPath(d: Diagram, { byId, adj }: Graph, from: NodeSelector, to: NodeSelector, via: NodeSelector[]): boolean {
-  type State = { id: string; k: number; last: string };
-  const queue: State[] = [];
-  const seen = new Set<string>();
-  const push = (s: State) => {
-    const key = `${s.id}|${s.k}|${s.last}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      queue.push(s);
-    }
-  };
-  for (const n of d.nodes) if (matches(n, from)) push({ id: n.id, k: 0, last: n.id });
-  while (queue.length) {
-    const { id, k, last } = queue.shift()!;
-    for (const next of adj.get(id) ?? []) {
-      const node = byId.get(next);
-      if (k === via.length && next !== last && matches(node, to)) return true;
-      push({ id: next, k, last });
-      if (k < via.length && next !== last && matches(node, via[k])) push({ id: next, k: k + 1, last: next });
     }
   }
   return false;
