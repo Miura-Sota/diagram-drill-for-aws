@@ -7,12 +7,12 @@ export type Session =
   | { status: 'loading' }
   /** バックエンド未設定。ローカルだけで動く */
   | { status: 'local' }
-  | { status: 'ready'; auth: Auth; api: Api; user: User | null; refresh: () => Promise<void> };
+  | { status: 'ready'; auth: Auth; api: Api; aiReview: boolean; user: User | null; refresh: () => Promise<void> };
 
 const Ctx = createContext<Session>({ status: 'loading' });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [base, setBase] = useState<{ auth: Auth; api: Api } | null | undefined>(undefined);
+  const [base, setBase] = useState<{ auth: Auth; api: Api; aiReview: boolean } | null | undefined>(undefined);
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
@@ -28,7 +28,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const u = await auth.current();
         if (!alive) return;
         setUser(u);
-        setBase({ auth, api });
+        setBase({ auth, api, aiReview: cfg.aiReview });
       } catch {
         if (alive) setBase(null);
       }

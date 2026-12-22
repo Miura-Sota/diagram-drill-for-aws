@@ -1,20 +1,13 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { findProblem, normalizeDiagram, scoreProblem } from '@dojo/shared';
+import { findProblem, scoreProblem } from '@dojo/shared';
+import { json, readDiagramRequest, userPartition } from './http';
 
-/** 図は最大100ノードでも数十KB。DynamoDBの1項目上限(400KB)より十分小さく抑える */
-export const MAX_BODY_BYTES = 64 * 1024;
 const PAGE_SIZE = 50;
 const MAX_WRITE_ATTEMPTS = 4;
 
 type Send = (cmd: PutCommand | QueryCommand | TransactWriteCommand) => Promise<{ Items?: Record<string, unknown>[]; LastEvaluatedKey?: Record<string, unknown> }>;
-
-const json = (statusCode: number, body: unknown): APIGatewayProxyResultV2 => ({
-  statusCode,
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
 
 const encodeToken = (key?: Record<string, unknown>) => (key ? Buffer.from(JSON.stringify(key)).toString('base64url') : undefined);
 
@@ -47,24 +40,13 @@ function cancelCodes(e: unknown): (string | undefined)[] {
  */
 export function createHandler(send: Send, table: string, now: () => Date = () => new Date()) {
   return async (event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyResultV2> => {
-    const sub = event.requestContext.authorizer?.jwt?.claims?.sub;
-    if (typeof sub !== 'string' || !sub) return json(401, { message: 'unauthorized' });
-    const userPk = `USER#${sub}`;
+    const userPk = userPartition(event);
+    if (!userPk) return json(401, { message: 'unauthorized' });
 
     if (event.routeKey === 'POST /submissions') {
-      const raw = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '');
-      if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return json(413, { message: 'payload too large' });
-      let body: unknown;
-      try {
-        body = JSON.parse(raw || '{}');
-      } catch {
-        return json(400, { message: 'invalid json' });
-      }
-      const { problemId, diagram } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
-      const problem = findProblem(problemId);
-      if (!problem) return json(400, { message: 'unknown problemId' });
-      const normalized = normalizeDiagram(diagram);
-      if (!normalized) return json(400, { message: 'invalid diagram' });
+      const req = readDiagramRequest(event);
+      if ('error' in req) return req.error;
+      const { problem, diagram: normalized } = req;
 
       const result = scoreProblem(normalized, problem);
       const createdAt = now().toISOString();

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { SERVICES } from '@dojo/shared';
 import { ApiError, createApi } from './api';
 import { authErrorMessage } from './authErrors';
+import { ReviewBody, reviewErrorMessage } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { parseConfig } from './config';
 import { serviceIcon } from './serviceIcons';
@@ -10,7 +13,12 @@ const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/',
 
 describe('parseConfig', () => {
   it('正しい設定を受け付け、末尾のスラッシュを落とす', () => {
-    expect(parseConfig(valid)).toEqual({ ...valid, apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com' });
+    expect(parseConfig(valid)).toEqual({ ...valid, apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com', aiReview: false });
+  });
+
+  it('AIレビューは true のときだけ有効', () => {
+    expect(parseConfig({ ...valid, aiReview: true })?.aiReview).toBe(true);
+    expect(parseConfig({ ...valid, aiReview: 'true' })?.aiReview).toBe(false);
   });
 
   it('開発用に http://localhost は許す', () => {
@@ -84,6 +92,52 @@ describe('createApi', () => {
     expect(f.mock.calls[0][0]).toBe('https://api.example.com/best-scores');
     f.mockResolvedValueOnce(ok({}));
     expect(await api.bestScores()).toEqual([]);
+  });
+});
+
+describe('AIレビューのAPI', () => {
+  const usage = { used: 1, limit: 5, resetAt: '2026-12-22T15:00:00.000Z' };
+  const review = { summary: '全体', good: ['良い'], improve: [{ point: '直す', reason: '理由' }] };
+  const respond = (status: number, body: string) => (async () => new Response(body, { status })) as typeof fetch;
+  const api = (f: typeof fetch) => createApi('https://api.example.com', async () => 't', f);
+  const empty = { nodes: [], edges: [] };
+
+  it('講評と回数を返す', async () => {
+    expect(await api(respond(200, JSON.stringify({ review, usage }))).review('static-site', empty)).toEqual({ review, usage });
+    expect(await api(respond(200, JSON.stringify({ usage }))).reviewUsage()).toEqual(usage);
+  });
+
+  it.each([{ review }, { usage }, { review: { summary: '' }, usage }, null])('壊れた応答はエラー: %j', async (body) => {
+    await expect(api(respond(200, JSON.stringify(body))).review('static-site', empty)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('断られた理由を文言に出し分ける', async () => {
+    const message = async (status: number, body: string) =>
+      reviewErrorMessage(await api(respond(status, body)).review('static-site', empty).catch((e) => e));
+    expect(await message(429, '{"code":"daily_limit"}')).toContain('無料分を使い切りました');
+    expect(await message(429, '{"code":"total_limit"}')).toContain('受付を終えました');
+    expect(await message(502, '{"code":"review_failed"}')).toContain('回数は減っていない');
+    expect(await message(504, '{"code":"review_timeout"}')).toContain('時間がかかりすぎた');
+    // API Gateway の流量制限や打ち切りは理由が付かない。使い切ったとも、減っていないとも言わない
+    for (const [status, body] of [[429, '{"message":"Too Many Requests"}'], [504, 'timeout']] as const) {
+      expect(await message(status, body)).toContain('少し待ってから');
+    }
+  });
+});
+
+describe('ReviewBody', () => {
+  const html = (stale: boolean) =>
+    renderToStaticMarkup(
+      createElement(ReviewBody, { stale, review: { summary: '<img src=x onerror=alert(1)>', good: [], improve: [{ point: 'p', reason: '' }] } }),
+    );
+  it('AIの文章をHTMLとして扱わない', () => {
+    expect(html(false)).not.toContain('<img');
+    expect(html(false)).toContain('&lt;img');
+  });
+  it('空の見出しは出さず、図が変わったら知らせる', () => {
+    expect(html(false)).not.toContain('良い点');
+    expect(html(false)).not.toContain('図が変わっています');
+    expect(html(true)).toContain('図が変わっています');
   });
 });
 

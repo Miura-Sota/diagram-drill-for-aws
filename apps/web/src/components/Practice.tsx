@@ -4,6 +4,7 @@ import { scoreProblem } from '@dojo/shared';
 import { useHistory } from '../hooks';
 import { useSession } from '../session';
 import { loadDraft, saveDraft } from '../storage';
+import { AiReview } from './AiReview';
 import { Editor } from './Editor';
 import { History } from './History';
 
@@ -109,6 +110,8 @@ export function Practice({ problem }: { problem: Problem }) {
           </ul>
         </section>
       )}
+
+      <AiReview problemId={problem.id} diagram={diagram} />
 
       {showAnswer && (
         <section className="answer">

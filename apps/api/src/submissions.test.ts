@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { findProblem } from '@dojo/shared';
-import { MAX_BODY_BYTES, createHandler } from './submissions';
+import { MAX_BODY_BYTES } from './http';
+import { createHandler } from './submissions';
 
 const event = (method: string, body?: unknown, qs?: Record<string, string>, sub: string | null = 'user-1', path = '/submissions') =>
   ({
