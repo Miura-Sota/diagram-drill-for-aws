@@ -23,6 +23,8 @@ export type ReviewErrorCode =
   | 'daily_limit'
   /** アプリ全体の1日分を使い切った（費用の上限） */
   | 'total_limit'
+  /** AIの返事が時間内に来なかった（回数は戻してある） */
+  | 'review_timeout'
   /** AIから講評を受け取れなかった（回数は戻してある） */
   | 'review_failed';
 

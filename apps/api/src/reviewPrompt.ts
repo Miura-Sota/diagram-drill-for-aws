@@ -1,4 +1,4 @@
-import { findService, scoreProblem, type Diagram, type Problem } from '@dojo/shared';
+import { findService, scoreProblem, type Diagram, type Problem, type Review } from '@dojo/shared';
 
 export interface ReviewPrompt {
   system: string;
@@ -19,9 +19,9 @@ const SYSTEM = `あなたはAWSの設計を教える先輩エンジニアです�
 - 丁寧で前向きな口調にし、専門用語には短い説明を添える
 
 次の形のJSONだけを返す。
-- summary: 全体の講評。2〜3文
-- good: 良い点。1〜3個、各1文
-- improve: 直すとよい点。優先度の高い順に並べる。未達成の項目をすべて含め、採点に出ない点は大事なものを2個まで加える。どちらも無ければ空にする。point は何をどう変えるか、reason はその理由。各1〜2文`;
+- summary: 全体の講評。2文、120字以内
+- good: 良い点。1〜3個、各1文、60字以内
+- improve: 直すとよい点。優先度の高い順に並べる。未達成の項目をすべて含め、採点に出ない点は大事なものを2個まで加える。どちらも無ければ空にする。point は何をどう変えるか、reason はその理由。どちらも1文、80字以内`;
 
 /**
  * 図を文章にする。ノードのIDは利用者が自由に決められる文字列なので載せず、サービス名（同じものが複数あれば番号つき）で書く。
@@ -45,6 +45,19 @@ export function describeDiagram(diagram: Diagram): string {
   });
   const edges = diagram.edges.map((e) => `- ${label.get(e.from)} → ${label.get(e.to)}`);
   return `サービス:\n${nodes.join('\n') || '- なし'}\n矢印:\n${edges.join('\n') || '- なし'}`;
+}
+
+/**
+ * 講評に残った区別用の番号（「Lambda #1」など）を消す。画面に出ない番号なので、学習者には意味が分からない。
+ * 指示文でも書かないよう頼んでいるが、守られないことがあるため、表示前に必ず通す
+ */
+export function removeNodeNumbers(review: Review): Review {
+  const clean = (s: string) => s.replace(/[ 　]*[#＃][ 　]*[0-9０-９]+/g, '');
+  return {
+    summary: clean(review.summary),
+    good: review.good.map(clean),
+    improve: review.improve.map((i) => ({ point: clean(i.point), reason: clean(i.reason) })),
+  };
 }
 
 export function buildReviewPrompt(problem: Problem, diagram: Diagram): ReviewPrompt {

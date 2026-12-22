@@ -11,6 +11,8 @@ export function reviewErrorMessage(e: unknown): string {
       return '今日の無料分を使い切りました。日本時間の0時にまた使えます';
     case 'total_limit':
       return '今日はAIレビューの利用が多く、受付を終えました。日本時間の0時にまた使えます';
+    case 'review_timeout':
+      return 'AIの返事に時間がかかりすぎたため、中断しました。回数は減っていないので、もう一度試してください';
     case 'review_failed':
       return '講評を受け取れませんでした。回数は減っていないので、もう一度試してください';
     default:
@@ -111,7 +113,7 @@ function ReviewPanel({ api, problemId, diagram }: { api: Api; problemId: string;
     <>
       <p className="muted small">良い点と直すとよい点を文章で返します。{usage && `今日はあと${Math.max(0, usage.limit - usage.used)}回使えます（1日${usage.limit}回まで無料）。`}</p>
       <button onClick={request} disabled={pending || empty}>
-        {pending ? '図を読んでいます…' : 'AIに講評してもらう'}
+        {pending ? '図を読んでいます（10〜20秒ほど）…' : 'AIに講評してもらう'}
       </button>
       {empty && <p className="muted small">図を描くと使えます</p>}
       {error && <p className="error small" role="alert">{error}</p>}

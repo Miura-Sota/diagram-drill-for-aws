@@ -117,6 +117,7 @@ describe('AIレビューのAPI', () => {
     expect(await message(429, '{"code":"daily_limit"}')).toContain('無料分を使い切りました');
     expect(await message(429, '{"code":"total_limit"}')).toContain('受付を終えました');
     expect(await message(502, '{"code":"review_failed"}')).toContain('回数は減っていない');
+    expect(await message(504, '{"code":"review_timeout"}')).toContain('時間がかかりすぎた');
     // API Gateway の流量制限や打ち切りは理由が付かない。使い切ったとも、減っていないとも言わない
     for (const [status, body] of [[429, '{"message":"Too Many Requests"}'], [504, 'timeout']] as const) {
       expect(await message(status, body)).toContain('少し待ってから');

@@ -3,12 +3,14 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, type GetCommand } from '@aws-sdk/lib-dynamodb';
 import { parseReview, type ReviewErrorCode } from '@dojo/shared';
 import { json, readDiagramRequest, userPartition } from './http';
-import { buildReviewPrompt } from './reviewPrompt';
+import { buildReviewPrompt, removeNodeNumbers } from './reviewPrompt';
 import { createProvider, type ReviewProvider } from './reviewProvider';
 import { createQuota, type QuotaSend } from './reviewQuota';
 
-/** API Gateway（HTTP API）は30秒で打ち切るので、その前に諦めて回数を戻す */
-export const REVIEW_TIMEOUT_MS = 24_000;
+/** API Gateway（HTTP API）は30秒、Lambda は29秒で打ち切るので、その前に諦めて回数を戻す */
+export const REVIEW_TIMEOUT_MS = 26_000;
+
+class ReviewTimeout extends Error {}
 
 const refuse = (status: number, code: ReviewErrorCode) => json(status, { message: code, code });
 
@@ -18,7 +20,7 @@ async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(new Error('review timed out'));
+      reject(new ReviewTimeout('review timed out'));
       ctl.abort();
     }, ms);
   });
@@ -64,11 +66,12 @@ export function createHandler(deps: {
         const prompt = buildReviewPrompt(req.problem, req.diagram);
         const review = parseReview(await withTimeout(timeoutMs, (signal) => provider.review(prompt, signal)));
         if (!review) throw new Error('unexpected review format');
-        return json(200, { review, usage: slot.usage });
+        return json(200, { review: removeNodeNumbers(review), usage: slot.usage });
       } catch (e) {
         console.error('review failed', e);
         // 回数を戻せなかったら「減っていない」とは伝えない（code を付けない）
-        return (await slot.refund()) ? refuse(502, 'review_failed') : json(502, { message: 'review failed' });
+        const [status, code] = e instanceof ReviewTimeout ? ([504, 'review_timeout'] as const) : ([502, 'review_failed'] as const);
+        return (await slot.refund()) ? refuse(status, code) : json(status, { message: 'review failed' });
       }
     }
 

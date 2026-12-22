@@ -77,6 +77,20 @@ describe('POST /reviews', () => {
     expect(t.items.get(TOTAL)).toBe(1);
   });
 
+  it('画面に出ない番号（#1 など）は消して返す', async () => {
+    const review = {
+      summary: 'Lambda #1からSQSを挟んでLambda #2を呼ぶ形です。',
+      good: ['AWS Lambda ＃１ がある'],
+      improve: [{ point: 'EC2を2台にする', reason: 'Lambda#12 のため' }],
+    };
+    const t = setup({ review: async () => review });
+    expect((await t.call(event('POST', body))).body.review).toEqual({
+      summary: 'LambdaからSQSを挟んでLambdaを呼ぶ形です。',
+      good: ['AWS Lambda がある'],
+      improve: [{ point: 'EC2を2台にする', reason: 'Lambda のため' }],
+    });
+  });
+
   it('1人の上限を超えたら 429 で、AIを呼ばない。0時（日本時間）に戻る', async () => {
     const t = setup({ limits: { user: 2, total: 100 } });
     for (let i = 0; i < 2; i++) expect((await t.call(event('POST', body))).status).toBe(200);
@@ -135,7 +149,9 @@ describe('POST /reviews', () => {
   it('返事が来なければ打ち切って回数を戻す', async () => {
     let signal: AbortSignal | undefined;
     const t = setup({ timeoutMs: 10, review: (_p, s) => ((signal = s), new Promise(() => {})) });
-    expect((await t.call(event('POST', body))).status).toBe(502);
+    const r = await t.call(event('POST', body));
+    expect(r.status).toBe(504);
+    expect(r.body.code).toBe('review_timeout');
     expect(signal?.aborted).toBe(true);
     expect(t.items.get(MINE)).toBe(0);
   });
