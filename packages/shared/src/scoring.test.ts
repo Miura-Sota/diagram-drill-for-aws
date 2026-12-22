@@ -39,6 +39,13 @@ describe('hasPath', () => {
     expect(hasPath(loop, { role: 'compute' }, { role: 'compute' }, [{ role: 'queue' }])).toBe(false);
   });
 
+  it('経由に使ったノードは終点にできない（入口から辿っても自己ループは不可）', () => {
+    const loop = graphOf([['u', 'user'], ['fn', 'lambda'], ['q', 'sqs']], [['u', 'fn'], ['fn', 'q'], ['q', 'fn']]);
+    expect(hasPath(loop, { role: 'client' }, { role: 'compute' }, [{ role: 'compute' }, { role: 'queue' }])).toBe(false);
+    const ok = graphOf([['u', 'user'], ['fn', 'lambda'], ['q', 'sqs'], ['w', 'lambda']], [['u', 'fn'], ['fn', 'q'], ['q', 'w']]);
+    expect(hasPath(ok, { role: 'client' }, { role: 'compute' }, [{ role: 'compute' }, { role: 'queue' }])).toBe(true);
+  });
+
   it('閉路があっても止まる', () => {
     const cyc = graphOf([['a', 'ec2'], ['b', 'alb'], ['c', 'rds']], [['a', 'b'], ['b', 'a']]);
     expect(hasPath(cyc, { role: 'compute' }, { role: 'rdb' })).toBe(false);
@@ -57,6 +64,16 @@ describe('ルール', () => {
   it('option は経路につながったノードのものだけ数える', () => {
     const d = graphOf([['u', 'user'], ['ec2', 'ec2'], ['ecs', 'ecs', ['autoScaling']]], [['u', 'ec2']]);
     expect(evaluateRule(d, { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } })).toBe(false);
+  });
+
+  it('option の all は到達できる対象すべてに求める', () => {
+    const rule = { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true } as const;
+    const some = graphOf([['u', 'user'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs']], [['u', 'q1'], ['u', 'q2']]);
+    const every = graphOf([['u', 'user'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs']], [['u', 'q1'], ['u', 'q2']]);
+    const none = graphOf([['u', 'user'], ['q', 'sqs', ['dlq']]], []);
+    expect(evaluateRule(some, rule)).toBe(false);
+    expect(evaluateRule(every, rule)).toBe(true); // 孤立した q3 は対象外
+    expect(evaluateRule(none, rule)).toBe(false); // 対象が無ければ不合格
   });
 
   it('mustPass は迂回路があると不合格', () => {

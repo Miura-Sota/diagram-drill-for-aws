@@ -52,7 +52,7 @@ export const PROBLEMS: Problem[] = [
       { id: 'lb', label: 'ロードバランサー経由でWebサーバーへ振り分けている', hint: 'ユーザー→ロードバランサー→コンピュートの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] } },
       { id: 'autoscaling', label: 'アクセス増に合わせて自動スケールする', hint: 'コンピュートにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
       { id: 'compute-az', label: 'Webサーバーを複数AZに配置している', hint: 'コンピュートがマルチAZ配置になっていません', rule: { type: 'option', target: { role: 'compute' }, option: 'multiAz', from: { role: 'client' } } },
-      { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: 'コンピュートからRDBへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'rdb' } } },
+      { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: 'ユーザーからアプリ（コンピュート）を経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] } },
       { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
       {
         id: 'cache',
@@ -62,11 +62,11 @@ export const PROBLEMS: Problem[] = [
           type: 'anyOf',
           rules: [
             { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'cache' }] },
-            { type: 'path', from: { role: 'compute' }, to: { role: 'in-memory-cache' } },
+            { type: 'path', from: { role: 'client' }, to: { role: 'in-memory-cache' }, via: [{ role: 'compute' }] },
           ],
         },
       },
-      { id: 'db-private', label: 'DBにユーザーから直接アクセスさせていない', hint: 'ユーザーからDBへ直接矢印が引かれています', rule: { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'database' } } },
+      { id: 'db-private', label: 'DBにはアプリを通してしかアクセスできない', hint: 'アプリ（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
     ],
     modelAnswer: diagram(
       [
@@ -98,10 +98,10 @@ export const PROBLEMS: Problem[] = [
     checks: [
       { id: 'auth', label: '認証サービスでログインしている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
       { id: 'api', label: 'APIの入口をマネージドなAPIサービスにしている', hint: 'ユーザー→APIサービス→サーバーレスの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ role: 'api' }] } },
-      { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'コンピュートからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'object-storage' } } },
-      { id: 'async', label: 'キューを挟んで非同期処理している', hint: 'キューを経由して別の処理に渡す経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'compute' }, via: [{ role: 'queue' }] } },
+      { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'ユーザーから処理（コンピュート）を経由してオブジェクトストレージへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
+      { id: 'async', label: 'キューを挟んで非同期処理している', hint: 'APIの処理からキューを経由して別の処理に渡す経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'compute' }, { role: 'queue' }] } },
       { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } } },
-      { id: 'nosql', label: 'メタデータをスケールしやすいNoSQLに保存している', hint: 'コンピュートからNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'nosql' } } },
+      { id: 'nosql', label: 'メタデータをスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（コンピュート）を経由してNoSQLデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
     ],
     modelAnswer: diagram(
       [
@@ -133,9 +133,9 @@ export const PROBLEMS: Problem[] = [
     checks: [
       { id: 'spa', label: '画面をCDN経由で配信している', hint: 'ユーザー→CDN→静的ホスティングの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' }, via: [{ role: 'cdn' }] } },
       { id: 'api', label: 'APIサービス経由でサーバーレスの処理を呼んでいる', hint: 'ユーザー→APIサービス→サーバーレスの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ role: 'api' }] } },
-      { id: 'data', label: 'サーバーレスに使えるNoSQLにデータを保存している', hint: 'サーバーレスの処理からNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'serverless' }, to: { role: 'nosql' } } },
+      { id: 'data', label: 'サーバーレスに使えるNoSQLにデータを保存している', hint: 'ユーザーからサーバーレスの処理を経由してNoSQLデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'serverless' }] } },
       { id: 'no-direct-s3', label: 'ストレージを直接公開していない', hint: 'ユーザーからストレージへ直接矢印が引かれています', rule: { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'object-storage' } } },
-      { id: 'no-direct-db', label: 'DBを直接公開していない', hint: 'ユーザーからDBへ直接矢印が引かれています', rule: { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'database' } } },
+      { id: 'no-direct-db', label: 'DBにはAPIの処理を通してしかアクセスできない', hint: '処理（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
     ],
     modelAnswer: diagram(
       [
@@ -170,11 +170,11 @@ export const PROBLEMS: Problem[] = [
         hint: 'スケジューラー（イベントサービス）からサーバーレスやコンテナの処理への経路がありません',
         rule: { type: 'path', from: { role: 'event-bus' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] } },
       },
-      { id: 'source', label: '売上データを読み込んでいる', hint: 'コンピュートからNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'nosql' } } },
-      { id: 'report', label: 'レポートをオブジェクトストレージに保存している', hint: 'コンピュートからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'object-storage' } } },
-      { id: 'monitor', label: '処理のエラーを監視している', hint: 'コンピュートから監視サービスへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'monitoring' } } },
+      { id: 'source', label: '売上データを読み込んでいる', hint: 'スケジュールで起動した処理からNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
+      { id: 'report', label: 'レポートをオブジェクトストレージに保存している', hint: 'スケジュールで起動した処理からオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
+      { id: 'monitor', label: '処理のエラーを監視している', hint: 'スケジュールで起動した処理から監視サービスへの経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'monitoring' }, via: [{ role: 'compute' }] } },
       { id: 'alarm', label: 'エラー時にアラームが鳴る', hint: '監視サービスにアラームが設定されていません', rule: { type: 'option', target: { role: 'monitoring' }, option: 'alarm', from: { role: 'event-bus' } } },
-      { id: 'notify', label: 'アラームから担当者へ通知している', hint: '監視→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'monitoring' }, to: { role: 'client' }, via: [{ role: 'pubsub' }] } },
+      { id: 'notify', label: 'アラームから担当者へ通知している', hint: '処理→監視→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'client' }, via: [{ role: 'compute' }, { role: 'monitoring' }, { role: 'pubsub' }] } },
     ],
     modelAnswer: diagram(
       [
@@ -203,12 +203,12 @@ export const PROBLEMS: Problem[] = [
     ],
     palette: ['user', 'apigw', 'lambda', 'ec2', 'dynamodb', 'rds', 'sns', 'eventbridge', 'sqs', 's3', 'cloudwatch'],
     checks: [
-      { id: 'save', label: '注文をデータベースに保存している', hint: 'コンピュートからデータベースへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'database' } } },
-      { id: 'publish', label: '注文確定をイベントとして発行している', hint: 'コンピュートから通知（Pub/Sub）サービスやイベントバスへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: PUBLISHER } },
+      { id: 'save', label: '注文をデータベースに保存している', hint: 'ユーザーから注文の処理（コンピュート）を経由してデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] } },
+      { id: 'publish', label: '注文確定をイベントとして発行している', hint: '注文の処理から通知（Pub/Sub）サービスやイベントバスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: PUBLISHER, via: [{ role: 'compute' }] } },
       { id: 'fanout', label: 'イベントを複数のキューに配っている', hint: '通知サービス（イベントバス）から届くキューが2つ以上ありません。後続処理ごとにキューを分けましょう', rule: { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 2 } },
       { id: 'consume', label: 'キューから後続処理を動かしている', hint: '通知サービス→キュー→コンピュートの経路がありません', rule: { type: 'path', from: PUBLISHER, to: { role: 'compute' }, via: [{ role: 'queue' }] } },
       { id: 'decouple', label: '処理同士を直接呼び出していない', hint: 'コンピュートからコンピュートへ直接矢印が引かれています。間にキュー等を挟みましょう', rule: { type: 'noDirectEdge', from: { role: 'compute' }, to: { role: 'compute' } } },
-      { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } } },
+      { id: 'dlq', label: 'どの後続処理でも、失敗したメッセージを退避している', hint: 'デッドレターキューが設定されていないキューがあります（すべてのキューに設定しましょう）', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true } },
     ],
     modelAnswer: diagram(
       [
@@ -252,9 +252,9 @@ export const PROBLEMS: Problem[] = [
       { id: 'no-direct-web', label: 'Webサーバーへはロードバランサー経由でしか届かない', hint: 'ロードバランサーを通らずにコンピュートへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'compute' }, through: { role: 'load-balancer' } } },
       { id: 'autoscaling', label: 'Webサーバーの台数を自動で増減する', hint: 'コンピュートにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
       { id: 'web-az', label: 'Webサーバーを複数AZに配置している', hint: 'コンピュートがマルチAZ配置になっていません', rule: { type: 'option', target: { role: 'compute' }, option: 'multiAz', from: { role: 'client' } } },
-      { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: 'コンピュートからRDBへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'rdb' } } },
+      { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: 'ユーザーからアプリ（コンピュート）を経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] } },
       { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
-      { id: 'db-private', label: 'DBにユーザーから直接アクセスさせていない', hint: 'ユーザーからDBへ直接矢印が引かれています', rule: { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'database' } } },
+      { id: 'db-private', label: 'DBにはアプリを通してしかアクセスできない', hint: 'アプリ（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
     ],
     modelAnswer: diagram(
       [
@@ -292,12 +292,12 @@ export const PROBLEMS: Problem[] = [
         rule: {
           type: 'anyOf',
           rules: [
-            { type: 'path', from: { role: 'compute' }, to: { role: 'in-memory-cache' } },
+            { type: 'path', from: { role: 'client' }, to: { role: 'in-memory-cache' }, via: [{ role: 'compute' }] },
             { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'cache' }] },
           ],
         },
       },
-      { id: 'rdb', label: '記事をリレーショナルDBから読んでいる', hint: 'コンピュートからRDBへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'rdb' } } },
+      { id: 'rdb', label: '記事をリレーショナルDBから読んでいる', hint: 'ユーザーからアプリ（コンピュート）を経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] } },
       { id: 'replica', label: '読み込みをDBの複製に逃がしている', hint: 'RDBにリードレプリカが設定されていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'readReplica', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
@@ -337,9 +337,9 @@ export const PROBLEMS: Problem[] = [
         id: 'session',
         label: 'セッションを共有ストアに置いている',
         hint: 'コンテナからセッションストア（インメモリキャッシュやNoSQL）への経路がありません',
-        rule: { type: 'path', from: { role: 'container' }, to: { anyOf: [{ role: 'in-memory-cache' }, { role: 'nosql' }] } },
+        rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'in-memory-cache' }, { role: 'nosql' }] }, via: [{ role: 'container' }] },
       },
-      { id: 'rdb', label: '会員データをリレーショナルDBに保存している', hint: 'コンテナからRDBへの経路がありません', rule: { type: 'path', from: { role: 'container' }, to: { role: 'rdb' } } },
+      { id: 'rdb', label: '会員データをリレーショナルDBに保存している', hint: 'ユーザーからコンテナを経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'container' }] } },
       { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
@@ -371,8 +371,8 @@ export const PROBLEMS: Problem[] = [
     checks: [
       { id: 'ingest', label: 'ストリーミングサービスでデータを受け付けている', hint: 'デバイスからストリーミングサービスへの経路がありません', rule: { type: 'path', from: { role: 'device' }, to: { role: 'stream' } } },
       { id: 'process', label: 'ストリームのデータをすぐ処理している', hint: 'ストリーミングサービスからサーバーレスの処理への経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'serverless' } } },
-      { id: 'latest', label: '最新値をNoSQLに保存している', hint: '処理からNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'nosql' } } },
-      { id: 'alert', label: '異常値を担当者へ通知している', hint: '処理→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'client' }, via: [{ role: 'pubsub' }] } },
+      { id: 'latest', label: '最新値をNoSQLに保存している', hint: 'ストリーム→処理→NoSQLデータベースの経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
+      { id: 'alert', label: '異常値を担当者へ通知している', hint: 'ストリーム→処理→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'client' }, via: [{ role: 'compute' }, { role: 'pubsub' }] } },
       { id: 'archive', label: '生データをオブジェクトストレージに保管している', hint: 'ストリーミングサービスからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'object-storage' } } },
       { id: 'lifecycle', label: '古いデータを安いストレージに移している', hint: 'オブジェクトストレージにライフサイクルルールが設定されていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'lifecycle', from: { role: 'device' } } },
     ],

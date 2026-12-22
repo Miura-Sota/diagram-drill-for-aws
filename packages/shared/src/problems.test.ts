@@ -24,6 +24,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'ec-three-tier': [
     {
+      name: 'ALBからDBへ直接つないでアプリを迂回',
+      diagram: graphOf(
+        [['u', 'user'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling', 'multiAz']], ['c', 'elasticache'], ['db', 'rds', ['multiAz']]],
+        [['u', 'alb'], ['alb', 'ec2'], ['ec2', 'c'], ['ec2', 'db'], ['alb', 'db']],
+      ),
+      fails: ['db-private'],
+    },
+    {
       name: '経路のEC2/RDSにオプション無し、孤立したECS/Auroraにだけオプション',
       diagram: graphOf(
         [['u', 'user'], ['alb', 'alb'], ['ec2', 'ec2'], ['db', 'rds'], ['c', 'elasticache'], ['ecs', 'ecs', ['autoScaling', 'multiAz']], ['au', 'aurora', ['multiAz']]],
@@ -50,6 +58,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'serverless-image-api': [
     {
+      name: 'APIの処理とつながっていない孤立した処理で保存・非同期処理',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['fn2', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['w', 'lambda']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn2', 's3'], ['fn2', 'ddb'], ['fn2', 'q'], ['q', 'w']],
+      ),
+      fails: ['storage', 'nosql', 'async', 'dlq'],
+    },
+    {
       name: 'Lambda→SQS→同じLambdaの自己ループ',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']]],
@@ -68,6 +84,11 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'spa-serverless': [
     {
+      name: 'API GatewayからDBへ直接つないで処理を迂回',
+      diagram: graphOf([['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']], [['u', 'cf'], ['cf', 's3'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['api', 'ddb']]),
+      fails: ['no-direct-db'],
+    },
+    {
       name: 'S3を直接公開',
       diagram: graphOf([['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']], [['u', 'cf'], ['cf', 's3'], ['u', 's3'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb']]),
       fails: ['no-direct-s3'],
@@ -79,6 +100,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'nightly-batch-alert': [
+    {
+      name: 'スケジュール起動の処理とつながっていない孤立Lambdaで集計・通知',
+      diagram: graphOf(
+        [['eb', 'eventbridge'], ['a', 'lambda'], ['b', 'lambda'], ['ddb', 'dynamodb'], ['s3', 's3'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user']],
+        [['eb', 'a'], ['b', 'ddb'], ['b', 's3'], ['b', 'cw'], ['cw', 'sns'], ['sns', 'ops']],
+      ),
+      fails: ['source', 'report', 'monitor', 'alarm', 'notify'],
+    },
     {
       name: '常時起動のEC2をスケジュール起動',
       diagram: graphOf(
@@ -98,6 +127,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'order-fanout': [
     {
+      name: 'DLQがキュー1本だけ',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['q1', 'w1'], ['q2', 'w2']],
+      ),
+      fails: ['dlq'],
+    },
+    {
       name: 'SNSから届くキューは1本、もう1本は孤立',
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['w', 'lambda']],
@@ -115,6 +152,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'secure-member-site': [
+    {
+      name: 'ALBからDBへ直接つないでアプリを迂回',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2', ['autoScaling', 'multiAz']], ['db', 'rds', ['multiAz']]],
+        [['u', 'w'], ['w', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['alb', 'db']],
+      ),
+      fails: ['db-private'],
+    },
     {
       name: 'WAF経由とALB経由を並べてWAFを迂回できる',
       diagram: graphOf(
@@ -152,6 +197,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'container-members': [
     {
+      name: 'コンテナとつながっていないDB・キャッシュ',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling', 'multiAz']], ['ec2', 'ec2'], ['c', 'elasticache'], ['db', 'aurora', ['multiAz']]],
+        [['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ec2', 'c'], ['ec2', 'db']],
+      ),
+      fails: ['session', 'rdb', 'db-az'],
+    },
+    {
       name: '孤立したECSにだけAuto Scaling・マルチAZ',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ecs', 'ecs'], ['ecs2', 'ecs', ['autoScaling', 'multiAz']], ['c', 'elasticache'], ['db', 'aurora', ['multiAz']]],
@@ -169,6 +222,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'iot-sensor-pipeline': [
+    {
+      name: 'ストリームとつながっていない孤立Lambdaで保存・通知',
+      diagram: graphOf(
+        [['dev', 'device'], ['ks', 'kinesis'], ['a', 'lambda'], ['b', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['dev', 'ks'], ['ks', 'a'], ['b', 'ddb'], ['b', 'sns'], ['sns', 'ops'], ['ks', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['latest', 'alert'],
+    },
     {
       name: '通知先がデバイス',
       diagram: graphOf(
@@ -257,6 +318,13 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
     },
   ],
   'container-members': [
+    {
+      name: 'ALBにCognito認証を組み込む',
+      diagram: graphOf(
+        [['u', 'user'], ['alb', 'alb'], ['auth', 'cognito'], ['ecs', 'ecs', ['autoScaling', 'multiAz']], ['c', 'elasticache'], ['db', 'aurora', ['multiAz']]],
+        [['u', 'alb'], ['alb', 'auth'], ['alb', 'ecs'], ['ecs', 'c'], ['ecs', 'db']],
+      ),
+    },
     {
       name: 'セッションをDynamoDBに置く',
       diagram: graphOf(
