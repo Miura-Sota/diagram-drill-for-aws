@@ -87,7 +87,7 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
         {mode !== 'confirm' && (
           <label>
             <span>
-              パスワード{mode === 'signup' && <span className="muted small">（8文字以上）</span>}
+              パスワード{mode === 'signup' && <span className="muted small">（8文字以上・英大文字／英小文字／数字／記号を含む）</span>}
             </span>
             <input
               type="password"

@@ -57,7 +57,15 @@ describe('createApi', () => {
 
   it('履歴はクエリを組み立て、形の合わない項目を捨てる', async () => {
     const f = vi.fn(async (_url: string | URL | Request) =>
-      ok({ items: [{ problemId: 'a', score: 90, createdAt: '2026-12-22T00:00:00Z' }, { bad: true }], nextToken: 'n1' }),
+      ok({
+        items: [
+          { problemId: 'a', score: 90, createdAt: '2026-12-22T00:00:00Z' },
+          { bad: true },
+          { problemId: 'b', score: 50, createdAt: 'not-a-date' },
+          { problemId: 'c', score: null, createdAt: '2026-12-22T00:00:00Z' },
+        ],
+        nextToken: 'n1',
+      }),
     );
     const api = createApi('https://api.example.com', async () => 't', f as typeof fetch);
     const r = await api.history({ problemId: 'static-site', nextToken: 'abc' });

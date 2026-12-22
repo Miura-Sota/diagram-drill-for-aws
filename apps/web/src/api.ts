@@ -22,7 +22,13 @@ export class ApiError extends Error {
 
 const isSubmission = (v: unknown): v is Submission => {
   const s = v as Submission;
-  return typeof s?.problemId === 'string' && typeof s.score === 'number' && typeof s.createdAt === 'string';
+  return (
+    typeof s?.problemId === 'string' &&
+    typeof s.score === 'number' &&
+    Number.isFinite(s.score) &&
+    typeof s.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(s.createdAt))
+  );
 };
 
 /** API Gateway（Cognito の IDトークンで認可）を呼ぶ */

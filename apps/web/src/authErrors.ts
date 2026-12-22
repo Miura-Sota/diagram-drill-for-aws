@@ -3,7 +3,7 @@ const MESSAGES: Record<string, string> = {
   NotAuthorizedException: 'メールアドレスかパスワードが違います',
   UserNotFoundException: 'メールアドレスかパスワードが違います',
   UsernameExistsException: 'このメールアドレスはすでに登録されています',
-  InvalidPasswordException: 'パスワードは8文字以上にしてください',
+  InvalidPasswordException: 'パスワードは8文字以上で、英大文字・英小文字・数字・記号をそれぞれ含めてください',
   CodeMismatchException: '確認コードが違います',
   ExpiredCodeException: '確認コードの期限が切れています。再送してください',
   LimitExceededException: '試行回数が多すぎます。しばらく待ってから試してください',
