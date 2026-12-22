@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+AWSダイアグラム道場（AWS構成図の練習アプリ）。構成と採点ルールは README.md を参照。
+
+## 進め方
+
+- 説明・コミットメッセージ・PR本文は日本語で、簡潔に書く
+- main へ直接プッシュしない。作業ブランチを切ってプルリクエストで出す
+- AWS へのデプロイ（`cdk deploy`）は、デプロイ時期とAWSアカウントについて持ち主（三浦さん）の明示の了承があるまで行わない
+- PR を出す前に `npm test`・`npm run typecheck`・`npm run build` を通す（`infra/` を変えたら `npm run synth` も）
+- 問題を追加・変更したら、`packages/shared/src/problems.test.ts` に崩した図（`BROKEN`）と補足の別解（`ALTERNATIVES`）のテストも書く
+
+## レビュー
+
+- PR を作成・更新すると、GitHub Actions（`.github/workflows/claude-review.yml`）で別の Claude が自動でレビューし、PR にコメントする
+  - まとめコメントの最終行に「判定: 高・中の指摘なし／あり（N件）」と「マージ区分」が書かれる
+- テストは `.github/workflows/ci.yml` が PR ごとに回す
+- 指摘を受けたら直してプッシュする（プッシュすると再レビューされる）。直さない指摘は理由を PR にコメントする
+
+## マージの方針
+
+AI がマージしてよいのは**小さいPRだけ**。迷うものは持ち主に回す。
+
+- **AI がマージしてよい**: 次の変更だけでできているPR
+  - 問題データの追加・修正（`packages/shared/src/problems.ts` と `packages/shared/src/problems.test.ts`）
+  - ドキュメント（`README.md`、`docs/` などの Markdown。ただし `CLAUDE.md` は除く）
+- **持ち主がマージする**: 次を1つでも含むPR
+  - 採点ロジック、型、サービス定義（`packages/shared/src/` の上記以外）
+  - API（`apps/api/`）、フロントの仕組み（`apps/web/`）
+  - インフラ（`infra/`）、CI・ワークフロー（`.github/`）
+  - 依存関係（`package.json`、`package-lock.json`）
+  - `CLAUDE.md` 自体
+- **AI がマージする条件**（すべて満たすこと）
+  - 自動レビューの判定が「高・中の指摘なし」で、マージ区分が「AIマージ可」
+  - CI のテストが通っている
+  - マージしたら、何を入れたか（PR番号・内容）を持ち主に報告する

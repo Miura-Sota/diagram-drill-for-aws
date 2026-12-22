@@ -1,0 +1,60 @@
+name: Claude Code Review
+
+# PR の作成・更新のたびに、別の Claude がレビューしてコメントする
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # 下書きPRはレビューしない（Ready for review にした時点でレビューする）
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          # 三浦さんの Claude プラン（Pro / Max）で動かす。`claude setup-token` で作ったトークンを
+          # リポジトリのシークレット CLAUDE_CODE_OAUTH_TOKEN に登録しておく。
+          # APIキーで動かす場合は、この行を `anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}` に置き換える。
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            このPRをコードレビューしてください。リポジトリの CLAUDE.md と README.md を前提として読むこと。
+            コードの変更はしないこと（レビューとコメントだけ）。
+
+            重点的に見ること:
+            - 正しさ: バグ、境界値、エラー処理
+            - 外から来るデータ（APIの入力、localStorage の下書き、URL）の検証。壊れた値・巨大な値・存在しない参照で落ちないか
+            - ID での検索に obj[id] を使っていないか（constructor / __proto__ に反応する）
+            - 採点ルールの抜け道（迂回路、経路につながっていない飾りのノード、自己ループ、逆向きの矢印）
+            - 問題の modelAnswerNote に書いた別解が採点でも満点になるか、要件と採点項目が対応しているか
+            - テストの抜け（問題を追加・変更したら problems.test.ts の BROKEN / ALTERNATIVES があるか）
+            - セキュリティとコスト（認証・認可、IAM、乱用対策）
+
+            出力:
+            - 具体的な箇所の指摘はインラインコメントで書く（mcp__github_inline_comment__create_inline_comment）
+            - 最後に `gh pr comment` でまとめを1件、日本語で書く。形式:
+              ## Claude レビュー
+              各指摘を「重要度（高 / 中 / 低）・場所・内容・直し方」で箇条書き。指摘が無ければ「指摘なし」
+              最終行に次の2行をこの形のまま書く（自動マージの判断に使うため）:
+              判定: 高・中の指摘なし  ／  判定: 高・中の指摘あり（N件）
+              マージ区分: AIマージ可  ／  マージ区分: 持ち主がマージ
+            - マージ区分は CLAUDE.md の「マージの方針」に従って、変更されたファイルから決める
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
