@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Annotations, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -16,8 +17,8 @@ import type { Construct } from 'constructs';
 
 const root = path.join(__dirname, '..', '..');
 
-/** AIレビューの提供元。none なら API も画面のボタンも作らない。mock はAIを呼ばず見本を返す（費用なし） */
-const AI_REVIEW_PROVIDERS = ['none', 'mock'] as const;
+/** AIレビューの提供元。none なら API も画面のボタンも作らない。mock はAIを呼ばず見本を返す（費用なし）。bedrock は本物のAI（従量課金） */
+const AI_REVIEW_PROVIDERS = ['none', 'mock', 'bedrock'] as const;
 type AiReviewProvider = (typeof AI_REVIEW_PROVIDERS)[number];
 /**
  * AIレビューの1日の上限回数。変えるときはここだけ直す（画面の「あと○回」はAPIの返す値を出す）。採点には回数制限をかけない
@@ -25,6 +26,15 @@ type AiReviewProvider = (typeof AI_REVIEW_PROVIDERS)[number];
  * - total: アプリ全体。セルフサインアップで人数が増えても、費用がここで止まる
  */
 const AI_REVIEW_DAILY_LIMITS = { perUser: 5, total: 200 };
+/**
+ * Bedrock で使うモデル。日本国内（東京・大阪）で処理される推論プロファイルを使う。
+ * モデルを変えるときはここだけ直す（変えたモデルの料金と、下のリージョンで使えることを先に確かめる）
+ */
+const AI_REVIEW_MODEL = {
+  profileId: 'jp.anthropic.claude-haiku-5-5',
+  foundationModelId: 'anthropic.claude-haiku-5-5',
+  regions: ['ap-northeast-1', 'ap-northeast-3'],
+};
 
 export interface DojoStackProps extends StackProps {
   aiReview?: AiReviewProvider;
@@ -143,6 +153,12 @@ export class DojoStack extends Stack {
 
     // --- AIレビュー ---
     if (aiReview !== 'none') {
+      // CLI の既定リージョンが優先されるので、使えない場所へのデプロイを synth の時点で止める
+      if (aiReview === 'bedrock' && !AI_REVIEW_MODEL.regions.includes(this.region)) {
+        throw new Error(
+          `aiReview=bedrock は ${AI_REVIEW_MODEL.regions.join(' / ')} で使えます（今は ${this.region}）。AWS_REGION=ap-northeast-1 を付けて実行してください`,
+        );
+      }
       const reviewsFn = new NodejsFunction(this, 'ReviewsFn', {
         entry: path.join(root, 'apps/api/src/reviews.ts'),
         runtime: lambda.Runtime.NODEJS_22_X,
@@ -153,6 +169,7 @@ export class DojoStack extends Stack {
         environment: {
           TABLE_NAME: table.tableName,
           AI_REVIEW_PROVIDER: aiReview,
+          ...(aiReview === 'bedrock' ? { AI_REVIEW_MODEL_ID: AI_REVIEW_MODEL.profileId } : {}),
           REVIEW_USER_LIMIT: String(AI_REVIEW_DAILY_LIMITS.perUser),
           REVIEW_TOTAL_LIMIT: String(AI_REVIEW_DAILY_LIMITS.total),
         },
@@ -161,6 +178,20 @@ export class DojoStack extends Stack {
       });
       // 使うのは回数の読み取りと加算だけ
       table.grant(reviewsFn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      if (aiReview === 'bedrock') {
+        // 指定した推論プロファイルを通したときだけ、そのモデルを呼べる
+        const profileArn = this.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: AI_REVIEW_MODEL.profileId });
+        reviewsFn.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock:InvokeModel'], resources: [profileArn] }));
+        reviewsFn.addToRolePolicy(
+          new iam.PolicyStatement({
+            actions: ['bedrock:InvokeModel'],
+            resources: AI_REVIEW_MODEL.regions.map((region) =>
+              this.formatArn({ service: 'bedrock', region, account: '', resource: 'foundation-model', resourceName: AI_REVIEW_MODEL.foundationModelId }),
+            ),
+            conditions: { StringEquals: { 'bedrock:InferenceProfileArn': profileArn } },
+          }),
+        );
+      }
       httpApi.addRoutes({
         path: '/reviews',
         methods: [apigw.HttpMethod.GET, apigw.HttpMethod.POST],

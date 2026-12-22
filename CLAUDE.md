@@ -8,6 +8,7 @@
 - main へ直接プッシュしない。作業ブランチを切ってプルリクエストで出す
 - AWS へのデプロイ（`cdk deploy`）は、デプロイ時期とAWSアカウントについて持ち主（三浦さん）の明示の了承があるまで行わない
 - PR を出す前に `npm test`・`npm run typecheck`・`npm run build` を通す（`infra/` を変えたら `npm run synth` も）
+- 機能・設定・手順を変えるPRでは、同じPRで `README.md` も更新する（合わなくなった古い記述も直す）
 - 問題を追加・変更したら、`packages/shared/src/problems.test.ts` に崩した図（`BROKEN`）と補足の別解（`ALTERNATIVES`）のテストも書く
 
 ## レビュー

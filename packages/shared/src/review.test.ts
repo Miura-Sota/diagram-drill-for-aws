@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROBLEMS } from './problems';
 import { parseReview, parseReviewUsage } from './review';
 
 describe('parseReview', () => {
@@ -24,11 +25,20 @@ describe('parseReview', () => {
     });
   });
 
+  it('すべてのチェック項目が未達成でも、直す点を切り捨てない', () => {
+    for (const p of PROBLEMS) {
+      // 未達成の全項目＋採点に出ない点2個
+      const improve = Array.from({ length: p.checks.length + 2 }, (_, i) => ({ point: `p${i}`, reason: 'r' }));
+      expect(parseReview({ summary: 's', good: [], improve })!.improve).toEqual(improve);
+    }
+  });
+
   it('長すぎる文章と多すぎる項目は切る', () => {
-    const r = parseReview({ summary: 'あ'.repeat(5000), good: Array(50).fill('い'.repeat(5000)), improve: [] })!;
+    const r = parseReview({ summary: 'あ'.repeat(5000), good: Array(50).fill('い'.repeat(5000)), improve: Array(50).fill({ point: 'p', reason: 'r' }) })!;
     expect(r.summary).toHaveLength(600);
     expect(r.good).toHaveLength(5);
     expect(r.good[0]).toHaveLength(400);
+    expect(r.improve).toHaveLength(12);
   });
 });
 

@@ -207,9 +207,16 @@ describe('講評の依頼文', () => {
 
   it('サービス・オプション・矢印・採点結果が入る', () => {
     const { user } = buildReviewPrompt(problem, model);
-    expect(user).toContain('- n4: Amazon S3（バージョニング=有効、ライフサイクルルール=無効、暗号化=無効）');
-    expect(user).toContain('- n1 → n2');
+    expect(user).toContain('- Amazon S3（バージョニング=有効、ライフサイクルルール=無効、暗号化=無効）');
+    expect(user).toContain('- ユーザー → Amazon Route 53');
     expect(user).toContain('- 達成: 誤削除・上書きから復旧できる');
+  });
+
+  it('同じサービスが複数あるときだけ番号を付け、矢印の先を区別できる', () => {
+    const text = describeDiagram(findProblem('serverless-image-api')!.modelAnswer);
+    expect(text).toContain('- AWS Lambda #1 → Amazon S3');
+    expect(text).toContain('- Amazon SQS → AWS Lambda #2');
+    expect(text).not.toContain('Amazon SQS #');
   });
 
   it('全問題で作れて、長すぎない（費用の見積もりの前提）', () => {
@@ -224,6 +231,10 @@ describe('設定', () => {
   it('見本の提供元は正しい形を返す', async () => {
     expect(createProvider('mock')).toBe(mockProvider);
     expect(parseReview(await mockProvider.review({ system: '', user: '' }, new AbortController().signal))).not.toBeNull();
+  });
+  it('bedrock はモデルの指定が無ければ動かさない', () => {
+    expect(() => createProvider('bedrock')).toThrow('AI_REVIEW_MODEL_ID');
+    expect(createProvider('bedrock', 'jp.anthropic.claude-haiku-5-5')).toHaveProperty('review');
   });
   it.each([undefined, '', 'none', 'constructor'])('提供元 %s では動かさない', (v) => expect(() => createProvider(v)).toThrow());
   it('上限が無い・壊れているときは動かさない', () => {

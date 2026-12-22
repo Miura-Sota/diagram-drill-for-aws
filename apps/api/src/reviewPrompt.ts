@@ -9,49 +9,41 @@ const SYSTEM = `あなたはAWSの設計を教える先輩エンジニアです�
 
 - 要件を満たすか、可用性・性能・セキュリティ・運用・コストの面でどうかを、図に描かれている内容だけを根拠に述べる
 - 合否は別の自動採点で決まっている。採点結果と食い違うことは書かず、チェック項目の言い換えではなく「なぜそうするのか」を補う
+- 「未達成」の項目には漏れなく触れる。同じ直し方で済む項目は1つにまとめてよい
+- 採点に出ない点も見る。矢印を1本ずつたどり、各サービスが何のために使われているかを確かめる。役割の近いサービスを併用していて、分ける理由が図や要件から読み取れなければ、まとめる案を示す
 - 正解はひとつではない。要件を満たす別の組み方は認め、好みの違いを欠点として書かない
 - アプリで選べるのは「使えるサービス」とそのオプションだけ。描けないもの（VPC、サブネット、IAMなど）が無いことを欠点にしない
 - 矢印はリクエストの向きを表す
+- 同じサービスが複数あるときの「#1」「#2」は区別のための番号で、学習者の画面には出ない。講評には番号や記号を書かず、「キューから呼ばれるLambda」のようにつながりで呼ぶ
 - 確信が持てない料金や上限値などの数字は書かない
 - 丁寧で前向きな口調にし、専門用語には短い説明を添える
 
 次の形のJSONだけを返す。
 - summary: 全体の講評。2〜3文
 - good: 良い点。1〜3個、各1文
-- improve: 直すとよい点。優先度の高い順に0〜3個。point は何をどう変えるか、reason はその理由。各1〜2文`;
-
-/** 提供元が構造化出力に対応しているときに渡す JSON Schema（parseReview が受け付ける形） */
-export const REVIEW_SCHEMA = {
-  type: 'object',
-  properties: {
-    summary: { type: 'string' },
-    good: { type: 'array', items: { type: 'string' } },
-    improve: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { point: { type: 'string' }, reason: { type: 'string' } },
-        required: ['point', 'reason'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['summary', 'good', 'improve'],
-  additionalProperties: false,
-} as const;
+- improve: 直すとよい点。優先度の高い順に並べる。未達成の項目をすべて含め、採点に出ない点は大事なものを2個まで加える。どちらも無ければ空にする。point は何をどう変えるか、reason はその理由。各1〜2文`;
 
 /**
- * 図を文章にする。ノードのIDは利用者が自由に決められる文字列なので、そのまま載せずに番号を振り直す。
- * これで利用者の書いた文字がAIに渡らず、図に指示文を仕込まれることがない
+ * 図を文章にする。ノードのIDは利用者が自由に決められる文字列なので載せず、サービス名（同じものが複数あれば番号つき）で書く。
+ * これで利用者の書いた文字がAIに渡らず、図に指示文を仕込まれることがない。講評に内部の記号が出るのも防ぐ
  */
 export function describeDiagram(diagram: Diagram): string {
-  const alias = new Map(diagram.nodes.map((n, i) => [n.id, `n${i + 1}`]));
+  const count = new Map<string, number>();
+  for (const n of diagram.nodes) count.set(n.serviceId, (count.get(n.serviceId) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const label = new Map(
+    diagram.nodes.map((n) => {
+      const no = (seen.get(n.serviceId) ?? 0) + 1;
+      seen.set(n.serviceId, no);
+      return [n.id, `${findService(n.serviceId)?.name ?? '不明'}${count.get(n.serviceId)! > 1 ? ` #${no}` : ''}`];
+    }),
+  );
   const nodes = diagram.nodes.map((n) => {
     const service = findService(n.serviceId);
     const options = (service?.options ?? []).map((o) => `${o.label}=${n.options[o.id] === true ? '有効' : '無効'}`);
-    return `- ${alias.get(n.id)}: ${service?.name ?? '不明'}${options.length ? `（${options.join('、')}）` : ''}`;
+    return `- ${label.get(n.id)}${options.length ? `（${options.join('、')}）` : ''}`;
   });
-  const edges = diagram.edges.map((e) => `- ${alias.get(e.from)} → ${alias.get(e.to)}`);
+  const edges = diagram.edges.map((e) => `- ${label.get(e.from)} → ${label.get(e.to)}`);
   return `サービス:\n${nodes.join('\n') || '- なし'}\n矢印:\n${edges.join('\n') || '- なし'}`;
 }
 

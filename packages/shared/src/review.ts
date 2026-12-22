@@ -26,7 +26,8 @@ export type ReviewErrorCode =
   /** AIから講評を受け取れなかった（回数は戻してある） */
   | 'review_failed';
 
-const MAX = { items: 5, summary: 600, text: 400 } as const;
+/** improve は未達成の項目を全部含むので、チェック項目の数（最大9）より多めに取る */
+const MAX = { good: 5, improve: 12, summary: 600, text: 400 } as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -37,11 +38,11 @@ export function parseReview(input: unknown): Review | null {
   if (!isObj(input)) return null;
   const summary = text(input.summary, MAX.summary);
   if (!summary) return null;
-  const good = list(input.good).map((g) => text(g, MAX.text)).filter(Boolean).slice(0, MAX.items);
+  const good = list(input.good).map((g) => text(g, MAX.text)).filter(Boolean).slice(0, MAX.good);
   const improve = list(input.improve)
     .map((i) => (isObj(i) ? { point: text(i.point, MAX.text), reason: text(i.reason, MAX.text) } : { point: '', reason: '' }))
     .filter((i) => i.point)
-    .slice(0, MAX.items);
+    .slice(0, MAX.improve);
   return { summary, good, improve };
 }
 

@@ -90,7 +90,7 @@ export const handler = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
     cached = createHandler({
       send: (cmd) => client.send(cmd as GetCommand),
       table: process.env.TABLE_NAME!,
-      provider: createProvider(process.env.AI_REVIEW_PROVIDER),
+      provider: createProvider(process.env.AI_REVIEW_PROVIDER, process.env.AI_REVIEW_MODEL_ID),
       limits: { user: parseLimit(process.env.REVIEW_USER_LIMIT), total: parseLimit(process.env.REVIEW_TOTAL_LIMIT) },
     });
   }

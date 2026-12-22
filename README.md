@@ -9,7 +9,7 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 | `packages/shared` | 型・サービスカタログ・採点エンジン・問題データ（フロント/API共通） |
 | `apps/web` | TypeScript + React + Vite。構成図エディタと採点画面 |
 | `apps/api` | Lambda ハンドラ（提出の保存、履歴・最高点の取得、AIレビュー。採点はサーバーでも再計算） |
-| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront |
+| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / Bedrock（AIレビューを有効にしたとき） |
 
 ## 使い方
 
@@ -26,9 +26,10 @@ npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -
 設定が無ければ、画面だけで動く（採点はブラウザ内、描きかけの図は localStorage）。
 バックエンドにつなぐと、ログインした人の採点結果が保存され、問題ごとの履歴と一覧の最高点が出る。
 
-- 接続先は実行時に `/config.json`（`apiUrl` / `userPoolId` / `userPoolClientId`）から読む。デプロイ時に CDK が S3 に置く
+- 接続先は実行時に `/config.json`（`apiUrl` / `userPoolId` / `userPoolClientId` / `aiReview`）から読む。デプロイ時に CDK が S3 に置く
 - 開発時は `apps/web/.env.example` を `.env.local` にコピーして値を入れる（API の CORS は `http://localhost:5173` を許可済み）
 - デプロイ手順（実行は持ち主の了承後）: `npm run build` → `npm run deploy -w @dojo/infra`。`apps/web/dist` があれば画面と `config.json` も一緒に配置される（なければ synth 時に警告が出る）
+- デプロイ先のリージョンは AWS CLI の既定が優先される。東京に置くなら `AWS_REGION=ap-northeast-1` を付ける
 - デプロイしたら、ブラウザの開発者ツールのコンソールを開いてログイン・採点・保存を試し、CSP 違反（`Content Security Policy` のエラー）が出ないか確認する
 - 最高点は提出と同時に問題ごとに1件だけ更新し、一覧ではそれをまとめて読む（履歴の件数に左右されない）
 - 画面には CSP（読み込み先・接続先の制限）を CloudFront で付ける。外部の画像やAPIを使うときは `infra/lib/dojo-stack.ts` の `csp` に足す
@@ -38,12 +39,26 @@ npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -
 
 描いた図の講評をAIが文章で返す（ログインが必要）。点数はこれまでどおりチェック項目だけで決まり、採点に回数制限はない。
 
-- 既定では無効。`npm run deploy -w @dojo/infra -- -c aiReview=mock` のように提供元を指定したときだけ、API（`/reviews`）と画面の欄ができる
-  - `mock` はAIを呼ばずに見本の文章を返す（費用なし。画面と回数制限の確認用）
-  - AIの提供元を足すときは、`apps/api/src/reviewProvider.ts` に `ReviewProvider` を1つ書き、`infra/lib/dojo-stack.ts` の `AI_REVIEW_PROVIDERS` と権限に加える
+- 使うAIは Amazon Bedrock の Claude Haiku 5.5。東京・大阪で処理される推論プロファイル（`jp.`）を使う。APIキーは不要で、Lambda の IAM ロールで呼ぶ
+- 既定では無効。デプロイ時に `-c aiReview=...` を付けたときだけ、API（`/reviews`）と画面の欄ができる。付けずにデプロイし直すと消える
+
+  | 値 | 動き | 費用 |
+  | --- | --- | --- |
+  | なし（`none`） | AIレビューを作らない | なし |
+  | `mock` | AIを呼ばずに見本の文章を返す（画面と回数制限の確認用） | AIの費用なし |
+  | `bedrock` | Claude Haiku 5.5 が講評する | 1回あたり約0.3円の見込み（実測は下のログで確かめる） |
+
+  ```bash
+  AWS_REGION=ap-northeast-1 npm run deploy -w @dojo/infra -- -c aiReview=bedrock
+  ```
+
+- `bedrock` で初めて使う前に、AWSアカウントで1回だけ準備がいる: AWS Marketplace の権限と支払い方法のある管理者が、Bedrock のコンソール（東京）で Claude Haiku 5.5 を1度実行する。これでモデルが有効になる（初回の実行は、モデルの利用規約への同意を兼ねる）。Lambda には Marketplace の権限を付けていない
+- モデルを変えるときは `infra/lib/dojo-stack.ts` の `AI_REVIEW_MODEL` を直す。別の提供元を足すときは、`apps/api/src/reviewProvider.ts` に `ReviewProvider` を1つ書き、`AI_REVIEW_PROVIDERS` と権限に加える
+- 指示文は `apps/api/src/reviewPrompt.ts`。1回の出力は4,000トークンまで（`bedrockProvider.ts`）
+- 使ったトークン数は、AIレビュー用 Lambda のログに `"event":"ai_review"` として残る。実際の費用を見て回数を調整する
 - 1日の上限は1人5回と、アプリ全体で200回（費用の天井）。日本時間の0時に戻る。変えるときは `infra/lib/dojo-stack.ts` の `AI_REVIEW_DAILY_LIMITS` だけを直す
 - 講評に失敗したら本人の回数は戻す。失敗でも費用はかかりうるので、全体の回数は戻さない
-- 図のノードIDは番号に振り直してからAIに渡す（利用者が書いた文字をAIへの指示に混ぜないため）
+- 図のノードIDはAIに渡さず、サービス名で書く（利用者が書いた文字をAIへの指示に混ぜないため）
 - AIの出力は `parseReview` で検証し、画面では文字としてだけ表示する
 
 ## アイコン
