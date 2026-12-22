@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApi } from './api';
 import { authErrorMessage } from './authErrors';
 import { parseConfig } from './config';
-import { bestScores } from './hooks';
 
 const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/', userPoolId: 'ap-northeast-1_AbC123', userPoolClientId: 'abc123def' };
 
@@ -73,6 +72,16 @@ describe('createApi', () => {
     expect(r.items).toHaveLength(1);
     expect(r.nextToken).toBe('n1');
   });
+
+  it('最高点は形の合わない項目を捨て、itemsが無くても落ちない', async () => {
+    const good = { problemId: 'a', score: 90, createdAt: '2026-12-22T00:00:00Z' };
+    const f = vi.fn(async (_url: string | URL | Request) => ok({ items: [good, { problemId: 'b', score: '100' }, null] }));
+    const api = createApi('https://api.example.com', async () => 't', f as typeof fetch);
+    expect(await api.bestScores()).toEqual([good]);
+    expect(f.mock.calls[0][0]).toBe('https://api.example.com/best-scores');
+    f.mockResolvedValueOnce(ok({}));
+    expect(await api.bestScores()).toEqual([]);
+  });
 });
 
 describe('authErrorMessage', () => {
@@ -82,17 +91,5 @@ describe('authErrorMessage', () => {
   it('未知のエラーやプロトタイプ名は汎用の文言', () => {
     expect(authErrorMessage({ name: 'constructor' })).toBe('うまくいきませんでした。もう一度試してください');
     expect(authErrorMessage(null)).toBe('うまくいきませんでした。もう一度試してください');
-  });
-});
-
-describe('bestScores', () => {
-  it('問題ごとの最高点', () => {
-    const m = bestScores([
-      { problemId: 'a', score: 60, createdAt: '1' },
-      { problemId: 'a', score: 80, createdAt: '2' },
-      { problemId: 'b', score: 40, createdAt: '3' },
-    ]);
-    expect(m.get('a')).toBe(80);
-    expect(m.get('b')).toBe(40);
   });
 });

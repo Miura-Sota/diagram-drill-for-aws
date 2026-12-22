@@ -8,6 +8,8 @@ export interface Submission {
 
 export interface Api {
   submit(problemId: string, diagram: Diagram): Promise<ScoreResult>;
+  /** 問題ごとの最高点（1問1件） */
+  bestScores(): Promise<Submission[]>;
   history(opts?: { problemId?: string; nextToken?: string }): Promise<{ items: Submission[]; nextToken?: string }>;
 }
 
@@ -49,6 +51,10 @@ export function createApi(apiUrl: string, getToken: () => Promise<string | null>
       const r = (await call('/submissions', { method: 'POST', body: JSON.stringify({ problemId, diagram }) })) as ScoreResult;
       if (typeof r?.score !== 'number' || !Array.isArray(r.results)) throw new ApiError(502, 'unexpected response');
       return r;
+    },
+    async bestScores() {
+      const r = (await call('/best-scores')) as { items?: unknown };
+      return Array.isArray(r?.items) ? r.items.filter(isSubmission) : [];
     },
     async history({ problemId, nextToken } = {}) {
       const qs = new URLSearchParams();

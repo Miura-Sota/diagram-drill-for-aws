@@ -59,10 +59,28 @@ export class DojoStack extends Stack {
       enforceSSL: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    // 画面が読み込む・つなぐ先を限定する。外部の画像・フォント・APIを使うときはここに足す
+    const csp = [
+      "default-src 'none'",
+      "script-src 'self'",
+      "style-src 'self'",
+      // Vite は小さい画像を data: で埋め込む
+      "img-src 'self' data:",
+      "font-src 'self'",
+      // API のIDまで絞ると API（CORSで配信ドメインを参照）と循環参照になるため、リージョンまでで絞る
+      `connect-src 'self' https://*.execute-api.${this.region}.amazonaws.com https://cognito-idp.${this.region}.amazonaws.com`,
+      "form-action 'self'",
+      "base-uri 'none'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+    const siteHeaders = new cloudfront.ResponseHeadersPolicy(this, 'SiteHeaders', {
+      securityHeadersBehavior: { contentSecurityPolicy: { contentSecurityPolicy: csp, override: true } },
+    });
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(site),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        responseHeadersPolicy: siteHeaders,
       },
       defaultRootObject: 'index.html',
     });
@@ -85,10 +103,17 @@ export class DojoStack extends Stack {
     const authorizer = new HttpJwtAuthorizer('CognitoAuthorizer', userPool.userPoolProviderUrl, {
       jwtAudience: [client.userPoolClientId],
     });
+    const submissionsIntegration = new HttpLambdaIntegration('SubmissionsIntegration', submissionsFn);
     httpApi.addRoutes({
       path: '/submissions',
       methods: [apigw.HttpMethod.GET, apigw.HttpMethod.POST],
-      integration: new HttpLambdaIntegration('SubmissionsIntegration', submissionsFn),
+      integration: submissionsIntegration,
+      authorizer,
+    });
+    httpApi.addRoutes({
+      path: '/best-scores',
+      methods: [apigw.HttpMethod.GET],
+      integration: submissionsIntegration,
       authorizer,
     });
 
