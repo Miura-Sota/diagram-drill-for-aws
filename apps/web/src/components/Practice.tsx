@@ -35,7 +35,10 @@ export function Practice({ problem }: { problem: Problem }) {
     };
   }, [problem.id]);
 
+  // 保存中に図を編集したら、その保存の結果表示は捨てる（編集後に「保存しました」と出さない）
+  const attempt = useRef(0);
   const onChange = (d: Diagram) => {
+    attempt.current++;
     setDiagram(d);
     setResult(null);
     setSaveState('idle');
@@ -45,13 +48,14 @@ export function Practice({ problem }: { problem: Problem }) {
   const grade = async () => {
     setResult(scoreProblem(diagram, problem));
     if (session.status !== 'ready' || !session.user) return;
+    const mine = ++attempt.current;
     setSaveState('saving');
     try {
       await session.api.submit(problem.id, diagram);
-      setSaveState('saved');
+      if (mine === attempt.current) setSaveState('saved');
       void history.reload();
     } catch {
-      setSaveState('error');
+      if (mine === attempt.current) setSaveState('error');
     }
   };
 
