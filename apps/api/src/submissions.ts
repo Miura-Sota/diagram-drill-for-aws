@@ -1,13 +1,13 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { findProblem, normalizeDiagram, scoreProblem } from '@dojo/shared';
 
 /** 図は最大100ノードでも数十KB。DynamoDBの1項目上限(400KB)より十分小さく抑える */
 export const MAX_BODY_BYTES = 64 * 1024;
 const PAGE_SIZE = 50;
 
-type Send = (cmd: PutCommand | QueryCommand) => Promise<{ Items?: Record<string, unknown>[]; LastEvaluatedKey?: Record<string, unknown> }>;
+type Send = (cmd: PutCommand | QueryCommand | TransactWriteCommand) => Promise<{ Items?: Record<string, unknown>[]; LastEvaluatedKey?: Record<string, unknown> }>;
 
 const json = (statusCode: number, body: unknown): APIGatewayProxyResultV2 => ({
   statusCode,
@@ -29,10 +29,21 @@ function decodeToken(token: string | undefined, userPk: string): Record<string, 
   }
 }
 
+/** 今回の点が最高点を超えていない（＝最高点の条件付き書き込みだけが断られた）ときの失敗か */
+function isNotBest(e: unknown): boolean {
+  const err = e as { name?: unknown; CancellationReasons?: { Code?: string }[] };
+  if (err?.name !== 'TransactionCanceledException' || !Array.isArray(err.CancellationReasons)) return false;
+  const [submission, best] = err.CancellationReasons;
+  return submission?.Code === 'None' && best?.Code === 'ConditionalCheckFailed';
+}
+
 /**
  * POST /submissions  … 図を提出。入力を検証・正規化し、サーバー側で再採点して保存
  * GET  /submissions?problemId=xxx&nextToken=yyy … 自分の提出履歴（新しい順、50件ずつ）
- * テーブル: pk=USER#<sub>, sk=SUB#<problemId>#<ISO時刻>
+ * GET  /best-scores … 自分の問題ごとの最高点（まとめて全件）
+ * テーブル: pk=USER#<sub>
+ *   提出   sk=SUB#<problemId>#<ISO時刻>
+ *   最高点 sk=BEST#<problemId>（提出のたびに、超えたときだけ上書きする）
  */
 export function createHandler(send: Send, table: string, now: () => Date = () => new Date()) {
   return async (event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyResultV2> => {
@@ -58,21 +69,54 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
 
       const result = scoreProblem(normalized, problem);
       const createdAt = now().toISOString();
-      await send(
-        new PutCommand({
+      const submission = {
+        TableName: table,
+        Item: {
+          pk: userPk,
+          sk: `SUB#${problem.id}#${createdAt}`,
+          problemId: problem.id,
+          diagram: normalized,
+          score: result.score,
+          results: result.results,
+          createdAt,
+        },
+      };
+      try {
+        // 提出と最高点がずれないよう、まとめて書く
+        await send(
+          new TransactWriteCommand({
+            TransactItems: [
+              { Put: submission },
+              {
+                Put: {
+                  TableName: table,
+                  Item: { pk: userPk, sk: `BEST#${problem.id}`, problemId: problem.id, score: result.score, createdAt },
+                  ConditionExpression: 'attribute_not_exists(pk) OR #score < :score',
+                  ExpressionAttributeNames: { '#score': 'score' },
+                  ExpressionAttributeValues: { ':score': result.score },
+                },
+              },
+            ],
+          }),
+        );
+      } catch (e) {
+        if (!isNotBest(e)) throw e;
+        // 最高点は下がらないので、この間に他の提出があっても提出だけ書けばよい
+        await send(new PutCommand(submission));
+      }
+      return json(201, result);
+    }
+
+    if (event.routeKey === 'GET /best-scores') {
+      // 1問1件の小さな項目なので、1回の Query（上限1MB）で全問題ぶん読める
+      const res = await send(
+        new QueryCommand({
           TableName: table,
-          Item: {
-            pk: userPk,
-            sk: `SUB#${problem.id}#${createdAt}`,
-            problemId: problem.id,
-            diagram: normalized,
-            score: result.score,
-            results: result.results,
-            createdAt,
-          },
+          KeyConditionExpression: 'pk = :pk AND begins_with(sk, :sk)',
+          ExpressionAttributeValues: { ':pk': userPk, ':sk': 'BEST#' },
         }),
       );
-      return json(201, result);
+      return json(200, { items: (res.Items ?? []).map(({ problemId, score, createdAt }) => ({ problemId, score, createdAt })) });
     }
 
     if (method === 'GET') {

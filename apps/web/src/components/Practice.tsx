@@ -16,7 +16,7 @@ export function Practice({ problem }: { problem: Problem }) {
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const session = useSession();
   const signedIn = session.status === 'ready' && Boolean(session.user);
-  const history = useHistory({ problemId: problem.id });
+  const history = useHistory(problem.id);
 
   // ドラッグ中は毎フレーム変わるので、止まってから保存する
   const latest = useRef(diagram);
