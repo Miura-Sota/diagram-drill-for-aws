@@ -60,6 +60,13 @@ export function App() {
           </ul>
         </main>
       )}
+      {/* アイコンの利用条件（CC BY-ND 2.0）で必要な出典表示。消さないこと */}
+      <footer className="credits">
+        アイコン: <a href="https://github.com/awslabs/aws-icons-for-plantuml/tree/v23.1" target="_blank" rel="noreferrer">AWS Icons for PlantUML v23.1</a>
+        {' '}© Amazon.com, Inc. or its affiliates（
+        <a href="https://creativecommons.org/licenses/by-nd/2.0/" target="_blank" rel="noreferrer license">CC BY-ND 2.0</a>
+        、改変なし）。このアプリは個人が開発したもので、AWS による提供・承認・後援を受けたものではありません。
+      </footer>
     </div>
   );
 }

@@ -1,18 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { Diagram, DiagramNode, ServiceDef } from '@dojo/shared';
+import type { Diagram, DiagramNode } from '@dojo/shared';
 import { findService } from '@dojo/shared';
-import { boundaryPoint, center, hit } from './geometry';
-
-const CATEGORY_COLOR: Record<ServiceDef['category'], string> = {
-  client: '#6b7280',
-  network: '#8c4fff',
-  compute: '#ed7100',
-  database: '#c925d1',
-  storage: '#7aa116',
-  security: '#dd344c',
-  integration: '#e7157b',
-  management: '#0f8a8a',
-};
+import { serviceIcon } from '../serviceIcons';
+import { boundaryPoint, center, hit, nodeLayout } from './geometry';
 
 type Selection = { kind: 'node' | 'edge'; id: string } | null;
 type Drag =
@@ -147,12 +137,12 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
               <button
                 key={id}
                 className="palette-item"
-                style={{ borderLeftColor: CATEGORY_COLOR[s.category] }}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData('text/x-service', id)}
                 onClick={() => addNode(id)}
                 title={s.name}
               >
+                <img src={serviceIcon(id)} alt="" width={28} height={28} />
                 {s.short}
               </button>
             );
@@ -191,9 +181,9 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
 
           {nodes.map((n) => {
             const s = findService(n.serviceId)!;
-            const color = CATEGORY_COLOR[s.category];
             const active = sel?.kind === 'node' && sel.id === n.id;
             const opts = s.options.filter((o) => n.options[o.id]).map((o) => o.label);
+            const { icon, labelY, optionsY } = nodeLayout(n, opts.length > 0);
             return (
               <g
                 key={n.id}
@@ -205,20 +195,20 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
                 }}
                 style={{ cursor: readOnly ? 'default' : 'move' }}
               >
-                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={8} fill="#fff" stroke={active ? '#2563eb' : color} strokeWidth={active ? 3 : 2} />
-                <rect x={n.x} y={n.y} width={8} height={n.h} rx={4} fill={color} />
-                <text x={n.x + n.w / 2 + 4} y={n.y + n.h / 2 - (opts.length ? 6 : 0)} textAnchor="middle" dominantBaseline="middle" className="node-label">
+                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={8} fill="#fff" stroke={active ? '#2563eb' : '#d1d5db'} strokeWidth={active ? 3 : 1.5} />
+                <image href={serviceIcon(s.id)} x={icon.x} y={icon.y} width={icon.size} height={icon.size} className="node-icon" />
+                <text x={n.x + n.w / 2} y={labelY} textAnchor="middle" dominantBaseline="middle" className="node-label">
                   {s.short}
                 </text>
                 {opts.length > 0 && (
                   <text
-                    x={n.x + n.w / 2 + 4}
-                    y={n.y + n.h / 2 + 12}
+                    x={n.x + n.w / 2}
+                    y={optionsY}
                     textAnchor="middle"
                     dominantBaseline="middle"
                     className="node-opts"
                     // 長いときだけ枠に収まるよう詰める
-                    {...(textWidth(opts.join('・')) > n.w - 20 ? { textLength: n.w - 20, lengthAdjust: 'spacingAndGlyphs' } : {})}
+                    {...(textWidth(opts.join('・')) > n.w - 12 ? { textLength: n.w - 12, lengthAdjust: 'spacingAndGlyphs' } : {})}
                   >
                     {opts.join('・')}
                   </text>

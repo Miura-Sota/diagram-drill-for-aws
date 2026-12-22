@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { SERVICES } from '@dojo/shared';
 import { ApiError, createApi } from './api';
 import { authErrorMessage } from './authErrors';
+import { nodeLayout } from './components/geometry';
 import { parseConfig } from './config';
+import { serviceIcon } from './serviceIcons';
 
 const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/', userPoolId: 'ap-northeast-1_AbC123', userPoolClientId: 'abc123def' };
 
@@ -91,5 +94,29 @@ describe('authErrorMessage', () => {
   it('未知のエラーやプロトタイプ名は汎用の文言', () => {
     expect(authErrorMessage({ name: 'constructor' })).toBe('うまくいきませんでした。もう一度試してください');
     expect(authErrorMessage(null)).toBe('うまくいきませんでした。もう一度試してください');
+  });
+});
+
+describe('serviceIcon', () => {
+  it('すべてのサービスにアイコンがある', () => {
+    expect(SERVICES.filter((s) => !serviceIcon(s.id)).map((s) => s.id)).toEqual([]);
+  });
+  it('未知のIDやプロトタイプ名では undefined', () => {
+    expect(serviceIcon('constructor')).toBeUndefined();
+  });
+});
+
+describe('nodeLayout', () => {
+  const sizes = [[120, 64], [80, 48], [400, 48], [80, 400], [400, 400]];
+  it.each(sizes)('%i x %i の枠にアイコンと文字が収まる', (w, h) => {
+    for (const hasOptions of [false, true]) {
+      const { icon, labelY, optionsY } = nodeLayout({ x: 10, y: 20, w, h }, hasOptions);
+      expect(icon.x).toBeGreaterThanOrEqual(10);
+      expect(icon.x + icon.size).toBeLessThanOrEqual(10 + w);
+      expect(icon.y).toBeGreaterThanOrEqual(20);
+      expect(icon.size).toBeLessThanOrEqual(64);
+      expect(labelY).toBeGreaterThan(icon.y + icon.size);
+      expect(hasOptions ? optionsY + 5 : labelY + 6).toBeLessThanOrEqual(20 + h);
+    }
   });
 });

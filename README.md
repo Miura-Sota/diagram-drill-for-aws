@@ -34,6 +34,10 @@ npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -
 - 画面には CSP（読み込み先・接続先の制限）を CloudFront で付ける。外部の画像やAPIを使うときは `infra/lib/dojo-stack.ts` の `csp` に足す
 - 認証ライブラリ（Amplify）は設定があるときだけ読み込むので、ローカル利用では読み込まれない
 
+## アイコン
+
+AWS 公式アイコンを、問題で使うサービスの分だけ入れている。入手元・版・利用条件は [`apps/web/src/assets/aws-icons/README.md`](apps/web/src/assets/aws-icons/README.md)。サービスを追加するときは、`サービスID.png` を同じ入手元から無加工で足し、対応表に書く（無いとテストが落ちる）。
+
 ## 採点の考え方
 
 - サービス名ではなく**役割（role）**で判定する。例: キャッシュ層は ElastiCache でも CloudFront でも可

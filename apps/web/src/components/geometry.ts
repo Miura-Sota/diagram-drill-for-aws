@@ -16,3 +16,15 @@ export function boundaryPoint(n: DiagramNode, target: { x: number; y: number }) 
 
 export const hit = (n: DiagramNode, p: { x: number; y: number }) =>
   p.x >= n.x && p.x <= n.x + n.w && p.y >= n.y && p.y <= n.y + n.h;
+
+/** ノード内の配置。上にアイコン、下に名前（とオプション）。アイコンは正方形のまま枠に収め、原寸64pxを超えない */
+export function nodeLayout(n: { x: number; y: number; w: number; h: number }, hasOptions: boolean) {
+  const textH = hasOptions ? 30 : 18;
+  const size = Math.max(12, Math.min(64, n.w - 16, n.h - textH - 8));
+  const top = n.y + (n.h - size - textH) / 2;
+  return {
+    icon: { x: n.x + (n.w - size) / 2, y: top, size },
+    labelY: top + size + 10,
+    optionsY: top + size + 23,
+  };
+}
