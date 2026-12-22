@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { parseReview, parseReviewUsage } from './review';
+
+describe('parseReview', () => {
+  it('正しい形はそのまま通す', () => {
+    const r = { summary: '全体', good: ['良い'], improve: [{ point: '直す', reason: '理由' }] };
+    expect(parseReview(r)).toEqual(r);
+  });
+
+  it.each([
+    ['null', null],
+    ['文字列', '講評'],
+    ['配列', []],
+    ['summaryが無い', { good: ['a'] }],
+    ['summaryが空白だけ', { summary: '  ' }],
+    ['summaryが文字列でない', { summary: { a: 1 } }],
+  ])('%s は null', (_, input) => expect(parseReview(input)).toBeNull());
+
+  it('欠けた項目や形の合わない要素は落とす', () => {
+    expect(parseReview({ summary: 's', good: 'x', improve: ['a', null, { reason: 'だけ' }, { point: 'p' }] })).toEqual({
+      summary: 's',
+      good: [],
+      improve: [{ point: 'p', reason: '' }],
+    });
+  });
+
+  it('長すぎる文章と多すぎる項目は切る', () => {
+    const r = parseReview({ summary: 'あ'.repeat(5000), good: Array(50).fill('い'.repeat(5000)), improve: [] })!;
+    expect(r.summary).toHaveLength(600);
+    expect(r.good).toHaveLength(5);
+    expect(r.good[0]).toHaveLength(400);
+  });
+});
+
+describe('parseReviewUsage', () => {
+  const ok = { used: 1, limit: 5, resetAt: '2026-12-22T15:00:00.000Z' };
+  it('正しい形を通す', () => expect(parseReviewUsage(ok)).toEqual(ok));
+  it.each([null, { ...ok, used: '1' }, { ...ok, used: -1 }, { ...ok, limit: NaN }, { ...ok, resetAt: 'x' }])('壊れた値は null: %j', (v) =>
+    expect(parseReviewUsage(v)).toBeNull(),
+  );
+});

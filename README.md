@@ -8,7 +8,7 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 | --- | --- |
 | `packages/shared` | 型・サービスカタログ・採点エンジン・問題データ（フロント/API共通） |
 | `apps/web` | TypeScript + React + Vite。構成図エディタと採点画面 |
-| `apps/api` | Lambda ハンドラ（提出の保存、履歴・最高点の取得。採点はサーバーでも再計算） |
+| `apps/api` | Lambda ハンドラ（提出の保存、履歴・最高点の取得、AIレビュー。採点はサーバーでも再計算） |
 | `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront |
 
 ## 使い方
@@ -33,6 +33,18 @@ npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -
 - 最高点は提出と同時に問題ごとに1件だけ更新し、一覧ではそれをまとめて読む（履歴の件数に左右されない）
 - 画面には CSP（読み込み先・接続先の制限）を CloudFront で付ける。外部の画像やAPIを使うときは `infra/lib/dojo-stack.ts` の `csp` に足す
 - 認証ライブラリ（Amplify）は設定があるときだけ読み込むので、ローカル利用では読み込まれない
+
+## AIレビュー
+
+描いた図の講評をAIが文章で返す（ログインが必要）。点数はこれまでどおりチェック項目だけで決まり、採点に回数制限はない。
+
+- 既定では無効。`npm run deploy -w @dojo/infra -- -c aiReview=mock` のように提供元を指定したときだけ、API（`/reviews`）と画面の欄ができる
+  - `mock` はAIを呼ばずに見本の文章を返す（費用なし。画面と回数制限の確認用）
+  - AIの提供元を足すときは、`apps/api/src/reviewProvider.ts` に `ReviewProvider` を1つ書き、`infra/lib/dojo-stack.ts` の `AI_REVIEW_PROVIDERS` と権限に加える
+- 1日の上限は1人5回と、アプリ全体で200回（費用の天井）。日本時間の0時に戻る。変えるときは `infra/lib/dojo-stack.ts` の `AI_REVIEW_DAILY_LIMITS` だけを直す
+- 講評に失敗したら本人の回数は戻す。失敗でも費用はかかりうるので、全体の回数は戻さない
+- 図のノードIDは番号に振り直してからAIに渡す（利用者が書いた文字をAIへの指示に混ぜないため）
+- AIの出力は `parseReview` で検証し、画面では文字としてだけ表示する
 
 ## アイコン
 

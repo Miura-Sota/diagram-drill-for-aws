@@ -3,13 +3,15 @@ export interface AppConfig {
   apiUrl: string;
   userPoolId: string;
   userPoolClientId: string;
+  /** AIレビューのAPIがあるか。無ければ画面にも出さない */
+  aiReview: boolean;
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256;
 
 export function parseConfig(input: unknown): AppConfig | null {
   if (typeof input !== 'object' || input === null) return null;
-  const { apiUrl, userPoolId, userPoolClientId } = input as Record<string, unknown>;
+  const { apiUrl, userPoolId, userPoolClientId, aiReview } = input as Record<string, unknown>;
   if (!isStr(apiUrl) || !isStr(userPoolId) || !isStr(userPoolClientId)) return null;
   let url: URL;
   try {
@@ -21,7 +23,7 @@ export function parseConfig(input: unknown): AppConfig | null {
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) return null;
   if (!/^[a-z]{2}-[a-z]+-\d_[0-9A-Za-z]+$/.test(userPoolId)) return null;
   if (!/^[0-9a-z]+$/.test(userPoolClientId)) return null;
-  return { apiUrl: apiUrl.replace(/\/+$/, ''), userPoolId, userPoolClientId };
+  return { apiUrl: apiUrl.replace(/\/+$/, ''), userPoolId, userPoolClientId, aiReview: aiReview === true };
 }
 
 /**
@@ -42,5 +44,6 @@ export async function loadConfig(): Promise<AppConfig | null> {
     apiUrl: import.meta.env.VITE_API_URL,
     userPoolId: import.meta.env.VITE_USER_POOL_ID,
     userPoolClientId: import.meta.env.VITE_USER_POOL_CLIENT_ID,
+    aiReview: import.meta.env.VITE_AI_REVIEW === 'true',
   });
 }

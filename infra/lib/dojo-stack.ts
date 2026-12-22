@@ -16,8 +16,30 @@ import type { Construct } from 'constructs';
 
 const root = path.join(__dirname, '..', '..');
 
+/** AIレビューの提供元。none なら API も画面のボタンも作らない。mock はAIを呼ばず見本を返す（費用なし） */
+const AI_REVIEW_PROVIDERS = ['none', 'mock'] as const;
+type AiReviewProvider = (typeof AI_REVIEW_PROVIDERS)[number];
+/**
+ * AIレビューの1日の上限回数。変えるときはここだけ直す（画面の「あと○回」はAPIの返す値を出す）。採点には回数制限をかけない
+ * - perUser: 1人が無料で使える回数
+ * - total: アプリ全体。セルフサインアップで人数が増えても、費用がここで止まる
+ */
+const AI_REVIEW_DAILY_LIMITS = { perUser: 5, total: 200 };
+
+export interface DojoStackProps extends StackProps {
+  aiReview?: AiReviewProvider;
+}
+
+/** `-c aiReview=...` の値を確かめる。打ち間違いを none 扱いにして黙って無効にしない */
+export function parseAiReview(v: unknown): AiReviewProvider {
+  if (v === undefined) return 'none';
+  const found = AI_REVIEW_PROVIDERS.find((p) => p === v);
+  if (!found) throw new Error(`aiReview は ${AI_REVIEW_PROVIDERS.join(' / ')} のどれかを指定してください: ${String(v)}`);
+  return found;
+}
+
 export class DojoStack extends Stack {
-  constructor(scope: Construct, id: string, props?: StackProps) {
+  constructor(scope: Construct, id: string, { aiReview = 'none', ...props }: DojoStackProps = {}) {
     super(scope, id, props);
 
     // --- 認証 ---
@@ -37,6 +59,8 @@ export class DojoStack extends Stack {
       partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
       billing: dynamodb.Billing.onDemand(),
+      // AIレビューの日ごとの回数だけに付く。提出・最高点には付かないので消えない
+      timeToLiveAttribute: 'expiresAt',
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       removalPolicy: RemovalPolicy.RETAIN,
     });
@@ -117,6 +141,34 @@ export class DojoStack extends Stack {
       authorizer,
     });
 
+    // --- AIレビュー ---
+    if (aiReview !== 'none') {
+      const reviewsFn = new NodejsFunction(this, 'ReviewsFn', {
+        entry: path.join(root, 'apps/api/src/reviews.ts'),
+        runtime: lambda.Runtime.NODEJS_22_X,
+        architecture: lambda.Architecture.ARM_64,
+        memorySize: 256,
+        // API Gateway の上限が30秒。AIの待ち時間（REVIEW_TIMEOUT_MS）＋回数を戻す時間より長くする
+        timeout: Duration.seconds(29),
+        environment: {
+          TABLE_NAME: table.tableName,
+          AI_REVIEW_PROVIDER: aiReview,
+          REVIEW_USER_LIMIT: String(AI_REVIEW_DAILY_LIMITS.perUser),
+          REVIEW_TOTAL_LIMIT: String(AI_REVIEW_DAILY_LIMITS.total),
+        },
+        bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
+        depsLockFilePath: path.join(root, 'package-lock.json'),
+      });
+      // 使うのは回数の読み取りと加算だけ
+      table.grant(reviewsFn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      httpApi.addRoutes({
+        path: '/reviews',
+        methods: [apigw.HttpMethod.GET, apigw.HttpMethod.POST],
+        integration: new HttpLambdaIntegration('ReviewsIntegration', reviewsFn),
+        authorizer,
+      });
+    }
+
     // --- 画面の配信 ---
     // `npm run build` 済みなら apps/web/dist と、接続先を書いた config.json を S3 に置く。
     // 接続先はビルド時に埋め込まず実行時に読むので、スタックの値が変わっても画面を作り直す必要がない
@@ -130,6 +182,7 @@ export class DojoStack extends Stack {
             apiUrl: httpApi.apiEndpoint,
             userPoolId: userPool.userPoolId,
             userPoolClientId: client.userPoolClientId,
+            aiReview: aiReview !== 'none',
           }),
         ],
         distribution,
