@@ -33,7 +33,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a href="#/" className="brand">AWSダイアグラム道場</a>
+        <a href="#/" className="brand">構成図ドリル for AWS</a>
         <Account />
       </header>
       {problem ? (
