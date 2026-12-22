@@ -1,5 +1,5 @@
 {
-  "name": "aws-diagram-dojo",
+  "name": "diagram-drill-for-aws",
   "private": true,
   "workspaces": [
     "packages/*",
