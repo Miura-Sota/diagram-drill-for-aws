@@ -6,6 +6,7 @@ import { findProblem, normalizeDiagram, scoreProblem } from '@dojo/shared';
 /** 図は最大100ノードでも数十KB。DynamoDBの1項目上限(400KB)より十分小さく抑える */
 export const MAX_BODY_BYTES = 64 * 1024;
 const PAGE_SIZE = 50;
+const MAX_WRITE_ATTEMPTS = 4;
 
 type Send = (cmd: PutCommand | QueryCommand | TransactWriteCommand) => Promise<{ Items?: Record<string, unknown>[]; LastEvaluatedKey?: Record<string, unknown> }>;
 
@@ -29,12 +30,11 @@ function decodeToken(token: string | undefined, userPk: string): Record<string, 
   }
 }
 
-/** 今回の点が最高点を超えていない（＝最高点の条件付き書き込みだけが断られた）ときの失敗か */
-function isNotBest(e: unknown): boolean {
+/** まとめ書きが取り消された理由（[提出, 最高点] の順）。それ以外のエラーは空 */
+function cancelCodes(e: unknown): (string | undefined)[] {
   const err = e as { name?: unknown; CancellationReasons?: { Code?: string }[] };
-  if (err?.name !== 'TransactionCanceledException' || !Array.isArray(err.CancellationReasons)) return false;
-  const [submission, best] = err.CancellationReasons;
-  return submission?.Code === 'None' && best?.Code === 'ConditionalCheckFailed';
+  if (err?.name !== 'TransactionCanceledException' || !Array.isArray(err.CancellationReasons)) return [];
+  return err.CancellationReasons.map((r) => r?.Code);
 }
 
 /**
@@ -81,28 +81,29 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
           createdAt,
         },
       };
-      try {
-        // 提出と最高点がずれないよう、まとめて書く
-        await send(
-          new TransactWriteCommand({
-            TransactItems: [
-              { Put: submission },
-              {
-                Put: {
-                  TableName: table,
-                  Item: { pk: userPk, sk: `BEST#${problem.id}`, problemId: problem.id, score: result.score, createdAt },
-                  ConditionExpression: 'attribute_not_exists(pk) OR #score < :score',
-                  ExpressionAttributeNames: { '#score': 'score' },
-                  ExpressionAttributeValues: { ':score': result.score },
-                },
-              },
-            ],
-          }),
-        );
-      } catch (e) {
-        if (!isNotBest(e)) throw e;
-        // 最高点は下がらないので、この間に他の提出があっても提出だけ書けばよい
-        await send(new PutCommand(submission));
+      const best = {
+        TableName: table,
+        Item: { pk: userPk, sk: `BEST#${problem.id}`, problemId: problem.id, score: result.score, createdAt },
+        ConditionExpression: 'attribute_not_exists(pk) OR #score < :score',
+        ExpressionAttributeNames: { '#score': 'score' },
+        ExpressionAttributeValues: { ':score': result.score },
+      };
+      for (let attempt = 1; ; attempt++) {
+        try {
+          // 提出と最高点がずれないよう、まとめて書く
+          await send(new TransactWriteCommand({ TransactItems: [{ Put: submission }, { Put: best }] }));
+          break;
+        } catch (e) {
+          const codes = cancelCodes(e);
+          if (codes[0] === 'None' && codes[1] === 'ConditionalCheckFailed') {
+            // 最高点を超えていない。最高点は下がらないので、この間に他の提出があっても提出だけ書けばよい
+            await send(new PutCommand(submission));
+            break;
+          }
+          // 複数タブなどからの同時提出で競合したら、少し待ってやり直す（SDKはこのエラーを再試行しない）
+          if (!codes.includes('TransactionConflict') || attempt >= MAX_WRITE_ATTEMPTS) throw e;
+          await new Promise((r) => setTimeout(r, 50 * attempt + Math.random() * 50));
+        }
       }
       return json(201, result);
     }

@@ -65,8 +65,24 @@ describe('POST /submissions', () => {
     expect(put.input).toEqual(transactPuts(send.mock.calls[0][0])[0]);
   });
 
+  it('同時提出で競合したらやり直す', async () => {
+    const { send, handler } = setup();
+    send.mockRejectedValueOnce(canceled('None', 'TransactionConflict'));
+    const r = await call(handler, event('POST', { problemId: 'static-site', diagram: model }));
+    expect(r.status).toBe(201);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(transactPuts(send.mock.calls[1][0])).toEqual(transactPuts(send.mock.calls[0][0]));
+  });
+
+  it('競合が続いたら、保存できたことにせず失敗を返す', async () => {
+    const { send, handler } = setup();
+    const error = canceled('None', 'TransactionConflict');
+    send.mockRejectedValue(error);
+    await expect(handler(event('POST', { problemId: 'static-site', diagram: model }))).rejects.toBe(error);
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
   it.each([
-    ['書き込みの競合', canceled('None', 'TransactionConflict')],
     ['提出側の失敗', canceled('ThrottlingError', 'ConditionalCheckFailed')],
     ['その他のエラー', new Error('boom')],
   ])('%s は握りつぶさない', async (_, error) => {
