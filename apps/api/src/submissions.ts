@@ -50,9 +50,8 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
     const sub = event.requestContext.authorizer?.jwt?.claims?.sub;
     if (typeof sub !== 'string' || !sub) return json(401, { message: 'unauthorized' });
     const userPk = `USER#${sub}`;
-    const method = event.requestContext.http.method;
 
-    if (method === 'POST') {
+    if (event.routeKey === 'POST /submissions') {
       const raw = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '');
       if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return json(413, { message: 'payload too large' });
       let body: unknown;
@@ -120,7 +119,7 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
       return json(200, { items: (res.Items ?? []).map(({ problemId, score, createdAt }) => ({ problemId, score, createdAt })) });
     }
 
-    if (method === 'GET') {
+    if (event.routeKey === 'GET /submissions') {
       const qs = event.queryStringParameters ?? {};
       if (qs.problemId && !findProblem(qs.problemId)) return json(400, { message: 'unknown problemId' });
       const startKey = decodeToken(qs.nextToken, userPk);

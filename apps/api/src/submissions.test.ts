@@ -177,4 +177,11 @@ describe('GET /best-scores', () => {
     expect((await call(handler, get(null))).status).toBe(401);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it('POST は提出として扱わず 405', async () => {
+    const { send, handler } = setup();
+    const e = event('POST', { problemId: 'static-site', diagram: model }, undefined, 'user-1', '/best-scores');
+    expect((await call(handler, e)).status).toBe(405);
+    expect(send).not.toHaveBeenCalled();
+  });
 });
