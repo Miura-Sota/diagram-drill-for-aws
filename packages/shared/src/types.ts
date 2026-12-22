@@ -3,7 +3,7 @@ export type Role =
   | 'client' | 'dns' | 'cdn' | 'cache' | 'waf' | 'load-balancer' | 'api'
   | 'compute' | 'container' | 'serverless' | 'database' | 'rdb' | 'nosql'
   | 'in-memory-cache' | 'object-storage' | 'static-hosting' | 'auth' | 'queue' | 'pubsub'
-  | 'monitoring' | 'stream';
+  | 'monitoring' | 'stream' | 'stream-delivery' | 'event-bus' | 'device';
 
 export interface ServiceOption {
   id: string;
@@ -49,10 +49,11 @@ export type CheckRule =
   | { type: 'exists'; target: NodeSelector; min?: number }
   /**
    * from から到達できる（from 自身を含む）target ノードのいずれかで option が有効。
-   * 経路につながっていない飾りのノードにオプションを付けても合格しないようにする
+   * 経路につながっていない飾りのノードにオプションを付けても合格しないようにする。
+   * all=true なら、到達できる target ノードすべてで有効であること（1つ以上あること）
    */
-  | { type: 'option'; target: NodeSelector; option: string; from: NodeSelector }
-  /** from から to へ矢印をたどって到達できる（via を順に経由）。始点と終点は別ノード */
+  | { type: 'option'; target: NodeSelector; option: string; from: NodeSelector; all?: boolean }
+  /** from から to へ矢印をたどって到達できる（via を順に経由）。始点や経由に使ったノードは終点にできない */
   | { type: 'path'; from: NodeSelector; to: NodeSelector; via?: NodeSelector[] }
   /** from から to へのすべての経路が through を通る（迂回路が無い）。経路が無い場合も成立 */
   | { type: 'mustPass'; from: NodeSelector; to: NodeSelector; through: NodeSelector }

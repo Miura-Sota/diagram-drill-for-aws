@@ -34,32 +34,50 @@ function reachable(adj: Map<string, string[]>, starts: string[], blocked: (id: s
   return seen;
 }
 
+/** 経路探索で調べる状態数の上限。超えたら不合格として打ち切る（大きな図でCPUを使い切らないため） */
+export const PATH_STATE_BUDGET = 20000;
+
 /**
  * from→to へ有向辺をたどれるか。via は順番に経由する必要がある。
  * - 1つのノードが満たせる via は1つだけ。始点・終点は via に数えない
- * - 始点と終点は別ノード（Lambda→SQS→同じLambda の自己ループは不可）
- * 状態 (ノード, 経由済み数, 始点) でBFSするので、間に何が挟まっていてもよい。
+ * - 始点や経由に使ったノードは終点にできない（Lambda→SQS→同じLambda の自己ループは不可）
+ * 状態 (ノード, 始点, 経由に使ったノード) でBFSするので、間に何が挟まっていてもよい。
+ * 衝突しうるノード（後の経由・終点の条件に合うもの）だけを覚えて状態を減らす。
+ * それでも状態が PATH_STATE_BUDGET を超える図は、甘い判定にならないよう不合格にする（普通の構成図では届かない）。
  */
 export function hasPath(d: Diagram, from: NodeSelector, to: NodeSelector, via: NodeSelector[] = []): boolean {
-  const { byId, adj } = graph(d);
-  type State = [id: string, k: number, start: string];
+  return searchPath(d, graph(d), from, to, via, PATH_STATE_BUDGET) ?? false;
+}
+
+type Graph = ReturnType<typeof graph>;
+
+function searchPath(d: Diagram, { byId, adj }: Graph, from: NodeSelector, to: NodeSelector, via: NodeSelector[], budget: number): boolean | null {
+  // k 段目以降の経由・終点と衝突しうるか（覚えておく必要があるか）
+  const mayConflict = (node: DiagramNode | undefined, k: number) =>
+    matches(node, to) || via.slice(k).some((sel) => matches(node, sel));
+  type State = { id: string; k: number; used: string[] };
   const queue: State[] = [];
   const seen = new Set<string>();
   const push = (s: State) => {
-    const key = s.join('|');
+    const key = [s.id, s.k, ...s.used].join('|');
     if (!seen.has(key)) {
       seen.add(key);
       queue.push(s);
     }
   };
-  for (const n of d.nodes) if (matches(n, from)) push([n.id, 0, n.id]);
+  for (const n of d.nodes) if (matches(n, from)) push({ id: n.id, k: 0, used: mayConflict(n, 0) ? [n.id] : [] });
   while (queue.length) {
-    const [id, k, start] = queue.shift()!;
+    if (seen.size > budget) return null;
+    const { id, k, used } = queue.shift()!;
     for (const next of adj.get(id) ?? []) {
       const node = byId.get(next);
-      if (k === via.length && next !== start && matches(node, to)) return true;
-      push([next, k, start]);
-      if (k < via.length && matches(node, via[k])) push([next, k + 1, start]);
+      if (used.includes(next)) {
+        push({ id: next, k, used });
+        continue;
+      }
+      if (k === via.length && matches(node, to)) return true;
+      push({ id: next, k, used });
+      if (k < via.length && matches(node, via[k])) push({ id: next, k: k + 1, used: mayConflict(node, k + 1) ? [...used, next] : used });
     }
   }
   return false;
@@ -74,11 +92,11 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
       return idsOf(rule.target).length >= (rule.min ?? 1);
     case 'option': {
       const starts = idsOf(rule.from);
-      const candidates = new Set([...starts, ...reachable(adj, starts)]);
-      return [...candidates].some((id) => {
-        const n = byId.get(id)!;
-        return matches(n, rule.target) && n.options?.[rule.option] === true;
-      });
+      const candidates = [...new Set([...starts, ...reachable(adj, starts)])]
+        .map((id) => byId.get(id)!)
+        .filter((n) => matches(n, rule.target));
+      const on = (n: (typeof candidates)[number]) => n.options?.[rule.option] === true;
+      return rule.all ? candidates.length > 0 && candidates.every(on) : candidates.some(on);
     }
     case 'path':
       return hasPath(d, rule.from, rule.to, rule.via);

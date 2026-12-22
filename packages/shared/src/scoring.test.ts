@@ -39,6 +39,13 @@ describe('hasPath', () => {
     expect(hasPath(loop, { role: 'compute' }, { role: 'compute' }, [{ role: 'queue' }])).toBe(false);
   });
 
+  it('経由に使ったノードは終点にできない（入口から辿っても自己ループは不可）', () => {
+    const loop = graphOf([['u', 'user'], ['fn', 'lambda'], ['q', 'sqs']], [['u', 'fn'], ['fn', 'q'], ['q', 'fn']]);
+    expect(hasPath(loop, { role: 'client' }, { role: 'compute' }, [{ role: 'compute' }, { role: 'queue' }])).toBe(false);
+    const ok = graphOf([['u', 'user'], ['fn', 'lambda'], ['q', 'sqs'], ['w', 'lambda']], [['u', 'fn'], ['fn', 'q'], ['q', 'w']]);
+    expect(hasPath(ok, { role: 'client' }, { role: 'compute' }, [{ role: 'compute' }, { role: 'queue' }])).toBe(true);
+  });
+
   it('閉路があっても止まる', () => {
     const cyc = graphOf([['a', 'ec2'], ['b', 'alb'], ['c', 'rds']], [['a', 'b'], ['b', 'a']]);
     expect(hasPath(cyc, { role: 'compute' }, { role: 'rdb' })).toBe(false);
@@ -57,6 +64,16 @@ describe('ルール', () => {
   it('option は経路につながったノードのものだけ数える', () => {
     const d = graphOf([['u', 'user'], ['ec2', 'ec2'], ['ecs', 'ecs', ['autoScaling']]], [['u', 'ec2']]);
     expect(evaluateRule(d, { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } })).toBe(false);
+  });
+
+  it('option の all は到達できる対象すべてに求める', () => {
+    const rule = { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true } as const;
+    const some = graphOf([['u', 'user'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs']], [['u', 'q1'], ['u', 'q2']]);
+    const every = graphOf([['u', 'user'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs']], [['u', 'q1'], ['u', 'q2']]);
+    const none = graphOf([['u', 'user'], ['q', 'sqs', ['dlq']]], []);
+    expect(evaluateRule(some, rule)).toBe(false);
+    expect(evaluateRule(every, rule)).toBe(true); // 孤立した q3 は対象外
+    expect(evaluateRule(none, rule)).toBe(false); // 対象が無ければ不合格
   });
 
   it('mustPass は迂回路があると不合格', () => {
@@ -109,5 +126,36 @@ describe('normalizeDiagram', () => {
     expect(n.nodes[0].options).toEqual({});
     expect(n.nodes[1].options).toEqual({ lifecycle: true });
     expect(n.edges).toHaveLength(1);
+  });
+});
+
+describe('hasPath の大きな図', () => {
+  // 上限いっぱいの図（ノード100・辺300）を密につなぐ
+  const big = (lastService: string) => {
+    const nodes = Array.from({ length: 100 }, (_, i) => ({
+      id: 'n' + i,
+      serviceId: i === 0 ? 'user' : i === 99 ? lastService : 'lambda',
+      x: 0,
+      y: 0,
+    }));
+    const edges = [];
+    for (let i = 0; i < 99 && edges.length < 300; i++)
+      for (let j = 1; j <= 3; j++) if (i + j < 100) edges.push({ id: `e${i}-${j}`, from: 'n' + i, to: 'n' + (i + j) });
+    for (let i = 1; i < 99 && edges.length < 300; i++) edges.push({ id: `b${i}`, from: 'n' + i, to: 'n1' });
+    return { nodes, edges } as Parameters<typeof hasPath>[0];
+  };
+  const via3 = [{ role: 'compute' }, { role: 'compute' }, { role: 'compute' }] as const;
+
+  it('状態数が上限を超える図は短時間で打ち切り、不合格にする（甘くしない）', () => {
+    const t = performance.now();
+    expect(hasPath(big('lambda'), { role: 'client' }, { service: 'sns' }, [...via3])).toBe(false);
+    expect(hasPath(big('lambda'), { role: 'compute' }, { service: 'sns' }, [...via3])).toBe(false);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+
+  it('衝突しないノードは覚えないので、同じ大きさでも経由が別の役割なら厳密に判定できる', () => {
+    const d = big('sns');
+    // 経由が compute 1段だけなら状態は少なく、到達できる
+    expect(hasPath(d, { role: 'client' }, { service: 'sns' }, [{ role: 'compute' }])).toBe(true);
   });
 });
