@@ -28,7 +28,7 @@ npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -
 
 - 接続先は実行時に `/config.json`（`apiUrl` / `userPoolId` / `userPoolClientId`）から読む。デプロイ時に CDK が S3 に置く
 - 開発時は `apps/web/.env.example` を `.env.local` にコピーして値を入れる（API の CORS は `http://localhost:5173` を許可済み）
-- デプロイ手順（実行は持ち主の了承後）: `npm run build` → `npm run deploy -w @dojo/infra`。`apps/web/dist` があれば画面と `config.json` も一緒に配置される
+- デプロイ手順（実行は持ち主の了承後）: `npm run build` → `npm run deploy -w @dojo/infra`。`apps/web/dist` があれば画面と `config.json` も一緒に配置される（なければ synth 時に警告が出る）
 - 認証ライブラリ（Amplify）は設定があるときだけ読み込むので、ローカル利用では読み込まれない
 
 ## 採点の考え方

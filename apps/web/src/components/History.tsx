@@ -12,8 +12,8 @@ export function History({ items, loading, error }: { items: Submission[]; loadin
       {!loading && !error && items.length === 0 && <p className="muted">まだ提出がありません</p>}
       {items.length > 0 && (
         <ol className="history-list">
-          {items.map((s) => (
-            <li key={s.createdAt}>
+          {items.map((s, i) => (
+            <li key={`${s.createdAt}-${i}`}>
               <time dateTime={s.createdAt}>{fmt.format(new Date(s.createdAt))}</time>
               <strong>{s.score}点</strong>
             </li>

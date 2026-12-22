@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { Annotations, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -109,6 +109,11 @@ export class DojoStack extends Stack {
         distribution,
         distributionPaths: ['/*'],
       });
+    } else {
+      // ビルド忘れで画面の配置が黙って抜けないよう、synth / deploy 時に警告を出す
+      Annotations.of(this).addWarning(
+        'apps/web/dist がないため画面（と config.json）を配置しません。先に `npm run build` を実行してください',
+      );
     }
 
     new CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });

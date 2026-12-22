@@ -28,7 +28,8 @@ export function App() {
   const hash = useHash();
   const problem = hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
   // 一覧に最高点を出す（ログイン中のみ）。問題画面から戻ったときに読み直す
-  const history = useHistory({ active: !problem });
+  // 最高点が古い提出から漏れないよう最大10ページ（500件）までたどる
+  const history = useHistory({ active: !problem, maxPages: 10 });
   const best = bestScores(history.items);
 
   return (
