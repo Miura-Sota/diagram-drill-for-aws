@@ -47,7 +47,8 @@ export function createQuota(send: QuotaSend, table: string, limits: { user: numb
     }
   };
 
-  const giveBack = async (pk: string, day: string) => {
+  /** 1回分を戻す。失敗しても元の応答を返せるよう、例外は投げずに戻せたかどうかを返す */
+  const giveBack = async (pk: string, day: string): Promise<boolean> => {
     try {
       await send(
         new UpdateCommand({
@@ -59,8 +60,10 @@ export function createQuota(send: QuotaSend, table: string, limits: { user: numb
           ExpressionAttributeValues: { ':zero': 0, ':one': 1 },
         }),
       );
+      return true;
     } catch (e) {
-      if (!isConditionFailure(e)) throw e;
+      console.error('refund failed', e);
+      return false;
     }
   };
 
@@ -80,7 +83,7 @@ export function createQuota(send: QuotaSend, table: string, limits: { user: numb
     async consume(
       userPk: string,
       now: Date,
-    ): Promise<{ ok: true; usage: ReviewUsage; refund: () => Promise<void> } | { ok: false; code: 'daily_limit' | 'total_limit' }> {
+    ): Promise<{ ok: true; usage: ReviewUsage; refund: () => Promise<boolean> } | { ok: false; code: 'daily_limit' | 'total_limit' }> {
       const { day, resetAt } = jstDay(now);
       const used = await take(userPk, day, limits.user, now);
       if (used === null) return { ok: false, code: 'daily_limit' };

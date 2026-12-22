@@ -120,6 +120,18 @@ describe('POST /reviews', () => {
     expect(t.items.get(TOTAL)).toBe(1);
   });
 
+  it('回数を戻せなくても 502 を返し、「減っていない」という理由は付けない', async () => {
+    const t = setup({ review: async () => Promise.reject(new Error('boom')) });
+    const real = t.send.getMockImplementation()!;
+    t.send.mockImplementation(async (cmd) => {
+      if (cmd instanceof UpdateCommand && cmd.input.UpdateExpression!.includes('- :one')) throw new Error('throttled');
+      return real(cmd);
+    });
+    const r = await t.call(event('POST', body));
+    expect(r.status).toBe(502);
+    expect(r.body.code).toBeUndefined();
+  });
+
   it('返事が来なければ打ち切って回数を戻す', async () => {
     let signal: AbortSignal | undefined;
     const t = setup({ timeoutMs: 10, review: (_p, s) => ((signal = s), new Promise(() => {})) });

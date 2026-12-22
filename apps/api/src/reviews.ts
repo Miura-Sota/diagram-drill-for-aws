@@ -67,8 +67,8 @@ export function createHandler(deps: {
         return json(200, { review, usage: slot.usage });
       } catch (e) {
         console.error('review failed', e);
-        await slot.refund();
-        return refuse(502, 'review_failed');
+        // 回数を戻せなかったら「減っていない」とは伝えない（code を付けない）
+        return (await slot.refund()) ? refuse(502, 'review_failed') : json(502, { message: 'review failed' });
       }
     }
 
