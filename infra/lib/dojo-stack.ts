@@ -1,5 +1,6 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { Annotations, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -10,6 +11,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
 
 const root = path.join(__dirname, '..', '..');
@@ -23,7 +25,8 @@ export class DojoStack extends Stack {
       selfSignUpEnabled: true,
       signInAliases: { email: true },
       autoVerify: { email: true },
-      passwordPolicy: { minLength: 8 },
+      // 画面の案内（authErrors.ts / AuthDialog.tsx）と揃えること
+      passwordPolicy: { minLength: 8, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: true },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       removalPolicy: RemovalPolicy.RETAIN,
     });
@@ -88,6 +91,31 @@ export class DojoStack extends Stack {
       integration: new HttpLambdaIntegration('SubmissionsIntegration', submissionsFn),
       authorizer,
     });
+
+    // --- 画面の配信 ---
+    // `npm run build` 済みなら apps/web/dist と、接続先を書いた config.json を S3 に置く。
+    // 接続先はビルド時に埋め込まず実行時に読むので、スタックの値が変わっても画面を作り直す必要がない
+    const webDist = path.join(root, 'apps/web/dist');
+    if (fs.existsSync(path.join(webDist, 'index.html'))) {
+      new s3deploy.BucketDeployment(this, 'DeployWeb', {
+        destinationBucket: site,
+        sources: [
+          s3deploy.Source.asset(webDist),
+          s3deploy.Source.jsonData('config.json', {
+            apiUrl: httpApi.apiEndpoint,
+            userPoolId: userPool.userPoolId,
+            userPoolClientId: client.userPoolClientId,
+          }),
+        ],
+        distribution,
+        distributionPaths: ['/*'],
+      });
+    } else {
+      // ビルド忘れで画面の配置が黙って抜けないよう、synth / deploy 時に警告を出す
+      Annotations.of(this).addWarning(
+        'apps/web/dist がないため画面（と config.json）を配置しません。先に `npm run build` を実行してください',
+      );
+    }
 
     new CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });

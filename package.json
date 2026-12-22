@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run dev -w @dojo/web",
     "build": "npm run build -w @dojo/web",
-    "test": "npm test -w @dojo/shared && npm test -w @dojo/api",
+    "test": "npm test -w @dojo/shared && npm test -w @dojo/api && npm test -w @dojo/web",
     "typecheck": "tsc -p packages/shared && tsc -p apps/web --noEmit && tsc -p apps/api --noEmit && tsc -p infra --noEmit",
     "synth": "npm run synth -w @dojo/infra"
   }

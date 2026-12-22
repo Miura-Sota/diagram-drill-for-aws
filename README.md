@@ -16,10 +16,20 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 採点エンジン・問題データのテスト
+npm test           # 採点エンジン・問題データ・API・画面の部品のテスト
 npm run typecheck
 npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -w @dojo/infra`）
 ```
+
+## バックエンドにつなぐ（ログイン・結果の保存）
+
+設定が無ければ、画面だけで動く（採点はブラウザ内、描きかけの図は localStorage）。
+バックエンドにつなぐと、ログインした人の採点結果が保存され、問題ごとの履歴と一覧の最高点が出る。
+
+- 接続先は実行時に `/config.json`（`apiUrl` / `userPoolId` / `userPoolClientId`）から読む。デプロイ時に CDK が S3 に置く
+- 開発時は `apps/web/.env.example` を `.env.local` にコピーして値を入れる（API の CORS は `http://localhost:5173` を許可済み）
+- デプロイ手順（実行は持ち主の了承後）: `npm run build` → `npm run deploy -w @dojo/infra`。`apps/web/dist` があれば画面と `config.json` も一緒に配置される（なければ synth 時に警告が出る）
+- 認証ライブラリ（Amplify）は設定があるときだけ読み込むので、ローカル利用では読み込まれない
 
 ## 採点の考え方
 

@@ -1,16 +1,63 @@
 import type { Diagram, ScoreResult } from '@dojo/shared';
 
-/** バックエンド（API Gateway）。未設定ならローカルのみで動く */
-const API_URL = import.meta.env.VITE_API_URL as string | undefined;
+export interface Submission {
+  problemId: string;
+  score: number;
+  createdAt: string;
+}
 
-export const apiEnabled = Boolean(API_URL);
+export interface Api {
+  submit(problemId: string, diagram: Diagram): Promise<ScoreResult>;
+  history(opts?: { problemId?: string; nextToken?: string }): Promise<{ items: Submission[]; nextToken?: string }>;
+}
 
-export async function submitDiagram(problemId: string, diagram: Diagram, idToken: string): Promise<ScoreResult> {
-  const res = await fetch(`${API_URL}/submissions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ problemId, diagram }),
-  });
-  if (!res.ok) throw new Error(`submit failed: ${res.status}`);
-  return (await res.json()) as ScoreResult;
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const isSubmission = (v: unknown): v is Submission => {
+  const s = v as Submission;
+  return (
+    typeof s?.problemId === 'string' &&
+    typeof s.score === 'number' &&
+    Number.isFinite(s.score) &&
+    typeof s.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(s.createdAt))
+  );
+};
+
+/** API Gateway（Cognito の IDトークンで認可）を呼ぶ */
+export function createApi(apiUrl: string, getToken: () => Promise<string | null>, fetchImpl: typeof fetch = fetch): Api {
+  const call = async (path: string, init: RequestInit = {}) => {
+    const token = await getToken();
+    if (!token) throw new ApiError(401, 'not signed in');
+    const res = await fetchImpl(`${apiUrl}${path}`, {
+      ...init,
+      headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, `request failed: ${res.status}`);
+    return res.json() as Promise<unknown>;
+  };
+
+  return {
+    async submit(problemId, diagram) {
+      const r = (await call('/submissions', { method: 'POST', body: JSON.stringify({ problemId, diagram }) })) as ScoreResult;
+      if (typeof r?.score !== 'number' || !Array.isArray(r.results)) throw new ApiError(502, 'unexpected response');
+      return r;
+    },
+    async history({ problemId, nextToken } = {}) {
+      const qs = new URLSearchParams();
+      if (problemId) qs.set('problemId', problemId);
+      if (nextToken) qs.set('nextToken', nextToken);
+      const q = qs.toString();
+      const r = (await call(`/submissions${q ? `?${q}` : ''}`)) as { items?: unknown; nextToken?: unknown };
+      const items = Array.isArray(r?.items) ? r.items.filter(isSubmission) : [];
+      return { items, nextToken: typeof r?.nextToken === 'string' ? r.nextToken : undefined };
+    },
+  };
 }
