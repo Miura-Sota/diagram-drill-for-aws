@@ -128,3 +128,29 @@ describe('normalizeDiagram', () => {
     expect(n.edges).toHaveLength(1);
   });
 });
+
+describe('hasPath の大きな図', () => {
+  // 上限いっぱいの図（ノード100・辺300）を密につなぐ
+  const big = (lastService: string) => {
+    const nodes = Array.from({ length: 100 }, (_, i) => ({
+      id: 'n' + i,
+      serviceId: i === 0 ? 'user' : i === 99 ? lastService : 'lambda',
+      x: 0,
+      y: 0,
+    }));
+    const edges = [];
+    for (let i = 0; i < 99 && edges.length < 300; i++)
+      for (let j = 1; j <= 3; j++) if (i + j < 100) edges.push({ id: `e${i}-${j}`, from: 'n' + i, to: 'n' + (i + j) });
+    for (let i = 1; i < 99 && edges.length < 300; i++) edges.push({ id: `b${i}`, from: 'n' + i, to: 'n1' });
+    return { nodes, edges } as Parameters<typeof hasPath>[0];
+  };
+  const via3 = [{ role: 'compute' }, { role: 'compute' }, { role: 'compute' }] as const;
+
+  it('状態数が上限を超えても短時間で終わり、正しく判定する', () => {
+    const t = performance.now();
+    expect(hasPath(big('sns'), { role: 'client' }, { service: 'sns' }, [...via3])).toBe(true);
+    expect(hasPath(big('lambda'), { role: 'client' }, { service: 'sns' }, [...via3])).toBe(false);
+    expect(hasPath(big('lambda'), { role: 'compute' }, { service: 'sns' }, [...via3])).toBe(false);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});

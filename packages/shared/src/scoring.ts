@@ -34,33 +34,77 @@ function reachable(adj: Map<string, string[]>, starts: string[], blocked: (id: s
   return seen;
 }
 
+/** 厳密な探索で調べる状態数の上限。超えたら軽い近似の探索に切り替える（大きな図でCPUを使い切らないため） */
+export const PATH_STATE_BUDGET = 20000;
+
 /**
  * from→to へ有向辺をたどれるか。via は順番に経由する必要がある。
  * - 1つのノードが満たせる via は1つだけ。始点・終点は via に数えない
  * - 始点や経由に使ったノードは終点にできない（Lambda→SQS→同じLambda の自己ループは不可）
  * 状態 (ノード, 始点, 経由に使ったノード) でBFSするので、間に何が挟まっていてもよい。
+ * 衝突しうるノード（後の経由・終点の条件に合うもの）だけを覚えて状態を減らす。
+ * それでも状態が PATH_STATE_BUDGET を超える巨大な図では、直前の経由ノードだけを覚える近似に切り替える。
  */
 export function hasPath(d: Diagram, from: NodeSelector, to: NodeSelector, via: NodeSelector[] = []): boolean {
-  const { byId, adj } = graph(d);
-  type State = { id: string; start: string; used: string[] };
+  const g = graph(d);
+  const exact = searchPath(d, g, from, to, via, PATH_STATE_BUDGET);
+  return exact ?? approxPath(d, g, from, to, via);
+}
+
+type Graph = ReturnType<typeof graph>;
+
+function searchPath(d: Diagram, { byId, adj }: Graph, from: NodeSelector, to: NodeSelector, via: NodeSelector[], budget: number): boolean | null {
+  // k 段目以降の経由・終点と衝突しうるか（覚えておく必要があるか）
+  const mayConflict = (node: DiagramNode | undefined, k: number) =>
+    matches(node, to) || via.slice(k).some((sel) => matches(node, sel));
+  type State = { id: string; k: number; used: string[] };
   const queue: State[] = [];
   const seen = new Set<string>();
   const push = (s: State) => {
-    const key = [s.id, s.start, ...s.used].join('|');
+    const key = [s.id, s.k, ...s.used].join('|');
     if (!seen.has(key)) {
       seen.add(key);
       queue.push(s);
     }
   };
-  for (const n of d.nodes) if (matches(n, from)) push({ id: n.id, start: n.id, used: [] });
+  for (const n of d.nodes) if (matches(n, from)) push({ id: n.id, k: 0, used: mayConflict(n, 0) ? [n.id] : [] });
   while (queue.length) {
-    const { id, start, used } = queue.shift()!;
-    const k = used.length;
+    if (seen.size > budget) return null;
+    const { id, k, used } = queue.shift()!;
     for (const next of adj.get(id) ?? []) {
       const node = byId.get(next);
-      if (k === via.length && next !== start && !used.includes(next) && matches(node, to)) return true;
-      push({ id: next, start, used });
-      if (k < via.length && !used.includes(next) && matches(node, via[k])) push({ id: next, start, used: [...used, next] });
+      if (used.includes(next)) {
+        push({ id: next, k, used });
+        continue;
+      }
+      if (k === via.length && matches(node, to)) return true;
+      push({ id: next, k, used });
+      if (k < via.length && matches(node, via[k])) push({ id: next, k: k + 1, used: mayConflict(node, k + 1) ? [...used, next] : used });
+    }
+  }
+  return false;
+}
+
+/** 近似: 状態 (ノード, 段, 直前の経由ノード)。直前の経由ノードと始点だけを終点・次の経由から除く */
+function approxPath(d: Diagram, { byId, adj }: Graph, from: NodeSelector, to: NodeSelector, via: NodeSelector[]): boolean {
+  type State = { id: string; k: number; last: string };
+  const queue: State[] = [];
+  const seen = new Set<string>();
+  const push = (s: State) => {
+    const key = `${s.id}|${s.k}|${s.last}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      queue.push(s);
+    }
+  };
+  for (const n of d.nodes) if (matches(n, from)) push({ id: n.id, k: 0, last: n.id });
+  while (queue.length) {
+    const { id, k, last } = queue.shift()!;
+    for (const next of adj.get(id) ?? []) {
+      const node = byId.get(next);
+      if (k === via.length && next !== last && matches(node, to)) return true;
+      push({ id: next, k, last });
+      if (k < via.length && next !== last && matches(node, via[k])) push({ id: next, k: k + 1, last: next });
     }
   }
   return false;
