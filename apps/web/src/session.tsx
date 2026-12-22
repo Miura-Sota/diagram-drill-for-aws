@@ -1,0 +1,54 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { Auth, User } from './auth';
+import { createApi, type Api } from './api';
+import { loadConfig } from './config';
+
+export type Session =
+  | { status: 'loading' }
+  /** バックエンド未設定。ローカルだけで動く */
+  | { status: 'local' }
+  | { status: 'ready'; auth: Auth; api: Api; user: User | null; refresh: () => Promise<void> };
+
+const Ctx = createContext<Session>({ status: 'loading' });
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [base, setBase] = useState<{ auth: Auth; api: Api } | null | undefined>(undefined);
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const cfg = await loadConfig();
+      if (!cfg) return alive && setBase(null);
+      try {
+        // 認証ライブラリは設定があるときだけ読み込む（ローカル利用では読み込まない）
+        const { createAuth } = await import('./auth');
+        const auth = createAuth(cfg);
+        const api = createApi(cfg.apiUrl, () => auth.idToken());
+        const u = await auth.current();
+        if (!alive) return;
+        setUser(u);
+        setBase({ auth, api });
+      } catch {
+        if (alive) setBase(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (base) setUser(await base.auth.current());
+  }, [base]);
+
+  const value = useMemo<Session>(() => {
+    if (base === undefined) return { status: 'loading' };
+    if (base === null) return { status: 'local' };
+    return { status: 'ready', ...base, user, refresh };
+  }, [base, user, refresh]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export const useSession = () => useContext(Ctx);
