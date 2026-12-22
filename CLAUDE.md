@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-AWSダイアグラム道場（AWS構成図の練習アプリ）。構成と採点ルールは README.md を参照。
+構成図ドリル for AWS（AWS構成図の練習アプリ）。構成と採点ルールは README.md を参照。
 
 ## 進め方
 

@@ -1,4 +1,4 @@
-# AWSダイアグラム道場（aws-diagram-dojo）
+# 構成図ドリル for AWS（diagram-drill-for-aws）
 
 AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要件）を読んで AWS 構成図を描き、ルールベースのチェック項目で採点する。
 
