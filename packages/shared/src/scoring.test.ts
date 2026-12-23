@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { graphOf } from './build';
-import { evaluateRule, hasPath } from './scoring';
+import { evaluateRule, hasPath, scoreDiagram } from './scoring';
 import { normalizeDiagram } from './normalize';
 import { findService } from './services';
 
@@ -64,6 +64,16 @@ describe('ルール', () => {
   it('option は経路につながったノードのものだけ数える', () => {
     const d = graphOf([['u', 'user'], ['ec2', 'ec2'], ['ecs', 'ecs', ['autoScaling']]], [['u', 'ec2']]);
     expect(evaluateRule(d, { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } })).toBe(false);
+  });
+
+  it('設定は入っているのに経路がないときは、つながっていないことを理由に出す', () => {
+    const check = { id: 'v', label: 'v', hint: 'バージョニングが有効になっていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'versioning', from: { role: 'client' } } } as const;
+    const hint = (options: string[], edges: [string, string][]) =>
+      scoreDiagram(graphOf([['u', 'user'], ['s3', 's3', options]], edges), [check]).results[0].hint;
+    expect(hint(['versioning'], [])).toContain('矢印がつながっていません');
+    expect(hint([], [])).toBe(check.hint);
+    expect(hint([], [['u', 's3']])).toBe(check.hint);
+    expect(hint(['versioning'], [['u', 's3']])).toBeUndefined();
   });
 
   it('option の all は到達できる対象すべてに求める', () => {

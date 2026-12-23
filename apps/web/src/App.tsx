@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PROBLEMS, findProblem } from '@dojo/shared';
 import { About } from './components/About';
 import { Account } from './components/Account';
@@ -13,6 +13,13 @@ function useHash() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
+  // # の切り替えではブラウザが位置を戻さないので、下まで読んだ一覧から開くと、お題の途中から表示されてしまう
+  const shown = useRef(hash);
+  useLayoutEffect(() => {
+    if (shown.current === hash) return;
+    shown.current = hash;
+    window.scrollTo(0, 0);
+  }, [hash]);
   return hash;
 }
 

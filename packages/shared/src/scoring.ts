@@ -83,6 +83,23 @@ function searchPath(d: Diagram, { byId, adj }: Graph, from: NodeSelector, to: No
   return false;
 }
 
+type OptionRule = Extract<CheckRule, { type: 'option' }>;
+
+/** option の対象になるノード。from から到達できる（または from 自身の）ものだけ */
+function optionTargets(d: Diagram, rule: OptionRule): DiagramNode[] {
+  const { byId, adj } = graph(d);
+  const starts = d.nodes.filter((n) => matches(n, rule.from)).map((n) => n.id);
+  return [...new Set([...starts, ...reachable(adj, starts)])].map((id) => byId.get(id)!).filter((n) => matches(n, rule.target));
+}
+
+const NOT_CONNECTED_HINT = '設定は入っていますが、そのサービスまで矢印がつながっていません';
+
+/** 設定は入れたのに経路がないとき、「設定が有効になっていません」と出すと直す場所を間違えるので、言い方を変える */
+function hintFor(d: Diagram, { rule, hint }: Check): string {
+  if (rule.type !== 'option' || optionTargets(d, rule).length > 0) return hint;
+  return d.nodes.some((n) => matches(n, rule.target) && n.options?.[rule.option] === true) ? NOT_CONNECTED_HINT : hint;
+}
+
 export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
   const { byId, adj } = graph(d);
   const idsOf = (sel: NodeSelector) => d.nodes.filter((n) => matches(n, sel)).map((n) => n.id);
@@ -91,11 +108,8 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     case 'exists':
       return idsOf(rule.target).length >= (rule.min ?? 1);
     case 'option': {
-      const starts = idsOf(rule.from);
-      const candidates = [...new Set([...starts, ...reachable(adj, starts)])]
-        .map((id) => byId.get(id)!)
-        .filter((n) => matches(n, rule.target));
-      const on = (n: (typeof candidates)[number]) => n.options?.[rule.option] === true;
+      const candidates = optionTargets(d, rule);
+      const on = (n: DiagramNode) => n.options?.[rule.option] === true;
       return rule.all ? candidates.length > 0 && candidates.every(on) : candidates.some(on);
     }
     case 'path':
@@ -120,7 +134,7 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
 export function scoreDiagram(d: Diagram, checks: Check[]): ScoreResult {
   const results = checks.map((c) => {
     const passed = evaluateRule(d, c.rule);
-    return { id: c.id, label: c.label, passed, hint: passed ? undefined : c.hint };
+    return { id: c.id, label: c.label, passed, hint: passed ? undefined : hintFor(d, c) };
   });
   const passed = results.filter((r) => r.passed).length;
   const total = results.length;
