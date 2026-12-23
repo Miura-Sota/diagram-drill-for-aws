@@ -159,3 +159,5 @@ node_modules
 cdk.out
 .env*
 !.env.example
+# デプロイの設定（メールアドレスを含む）
+infra/deploy.local.json

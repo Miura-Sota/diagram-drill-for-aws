@@ -9,16 +9,16 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 | `packages/shared` | 型・サービスカタログ・採点エンジン・問題データ（フロント/API共通） |
 | `apps/web` | TypeScript + React + Vite。構成図エディタと採点画面 |
 | `apps/api` | Lambda ハンドラ（提出の保存、履歴・最高点の取得、AIレビュー。採点はサーバーでも再計算） |
-| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / Bedrock（AIレビューを有効にしたとき） |
+| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / WAF / 予算アラート / Bedrock（AIレビューを有効にしたとき） |
 
 ## 使い方
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 採点エンジン・問題データ・API・画面の部品のテスト
+npm test           # 採点エンジン・問題データ・API・画面の部品・インフラのテスト
 npm run typecheck
-npm run synth      # CDK テンプレート生成（deploy は `npm run deploy -w @dojo/infra`）
+npm run synth      # CDK テンプレート生成（公開の手順は「AWSに公開する」）
 ```
 
 ## 図の描き方
@@ -44,29 +44,107 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
 - 接続先は実行時に `/config.json`（`apiUrl` / `userPoolId` / `userPoolClientId` / `aiReview`）から読む。デプロイ時に CDK が S3 に置く
 - 開発時は `apps/web/.env.example` を `.env.local` にコピーして値を入れる（API の CORS は `http://localhost:5173` を許可済み）
-- デプロイ手順（実行は持ち主の了承後）: `npm run build` → `npm run deploy -w @dojo/infra`。`apps/web/dist` があれば画面と `config.json` も一緒に配置される（なければ synth 時に警告が出る）
-- デプロイ先のリージョンは AWS CLI の既定が優先される。東京に置くなら `AWS_REGION=ap-northeast-1` を付ける
-- デプロイしたら、ブラウザの開発者ツールのコンソールを開いてログイン・採点・保存を試し、CSP 違反（`Content Security Policy` のエラー）が出ないか確認する
 - 最高点は提出と同時に問題ごとに1件だけ更新し、一覧ではそれをまとめて読む（履歴の件数に左右されない）
-- 画面には CSP（読み込み先・接続先の制限）を CloudFront で付ける。外部の画像やAPIを使うときは `infra/lib/dojo-stack.ts` の `csp` に足す
+- 画面には CSP（読み込み先・接続先の制限）を CloudFront Functions で付ける。外部の画像やAPIを使うときは `infra/lib/dojo-stack.ts` の `csp` に足す
 - 認証ライブラリ（Amplify）は設定があるときだけ読み込むので、ローカル利用では読み込まれない
+
+## AWSに公開する
+
+公開するのは持ち主だけ。東京リージョンに置く（CloudFront 用の WAF だけは、AWSの決まりで us-east-1）。
+
+### 初めての公開
+
+1. **道具**: Node.js 22、AWS CLI。どちらも公開する人のPCに入れる
+2. **AWSにサインイン**（プロファイル名は自分のものに置き換える）。最後のコマンドで、公開先のアカウント番号が正しいか確かめる
+
+   ```bash
+   export AWS_PROFILE=プロファイル名
+   aws sso login
+   aws sts get-caller-identity
+   ```
+
+3. **設定ファイルを作る**: コピーして `alertEmail` に自分のメールアドレスを書く（このファイルは Git に入らない）
+
+   ```bash
+   npm ci
+   cp infra/deploy.example.json infra/deploy.local.json
+   ```
+
+   | 項目 | 意味 |
+   | --- | --- |
+   | `alertEmail` | 請求の警告メールの宛先。空だと予算アラートができない |
+   | `monthlyBudgetUsd` | 警告の基準になる月額（米ドル）。AWSアカウント全体の利用額で見る |
+   | `aiReview` | `none` / `mock` / `bedrock`（「AIレビュー」を参照）。最初は `none` |
+   | `cloudFrontPlan` | `free`（定額、月0ドル）。AWSアカウントが無料利用枠（Free Tier）のときは定額プランに入れないので `payg`（従量課金） |
+
+4. **CDKの準備**（アカウントごとに1回だけ）
+
+   ```bash
+   npm run bootstrap
+   ```
+
+5. **公開する**: 作られるものを確かめてから実行する。権限の確認が出たら `y`
+
+   ```bash
+   npm run diff
+   npm run deploy
+   ```
+
+6. **確かめる**: 最後に出る `SiteUrl` を開く
+   - 新規登録 → 確認メール → ログイン → 採点 → 履歴に残る、までを PC とスマホで試す
+   - ブラウザの開発者ツールのコンソールに `Content Security Policy` のエラーが出ていない
+   - CloudFront のコンソールで、料金プランが Free になっている
+   - 「請求とコスト管理」の予算に、設定した金額の予算がある
+7. **AIレビューを付ける**: `aiReview` を `mock` にして `npm run deploy` し、画面と回数制限を確かめる。次に下の「AIレビュー」にあるモデルの準備をしてから `bedrock` にして `npm run deploy`
+
+2回目からは、main を取り込んで `npm ci` → `npm run diff` → `npm run deploy`。
+
+### 費用の目安
+
+2026年12月に AWS の価格表（東京）で確認。1ドル160円で計算し、税は含まない。
+
+| | 利用が少ない月 | 利用が多い月 |
+| --- | --- | --- |
+| 前提 | 50人、採点の保存1,000回、AIレビュー300回 | 3,000人、採点の保存4万回、AIレビュー6,000回（上限まで） |
+| AIレビュー | 約85円 | 約1,700円（出力が毎回最大なら約2,500円） |
+| それ以外 | 10円未満 | 約150円 |
+| 合計 | **約100円** | **約1,900円** |
+
+- AIレビューは1回あたり入力3,500・出力2,500トークンと仮定。実測はログで確かめる
+- 独自ドメインを使う場合は、ドメイン代が別にかかる（今は CloudFront のURLのまま公開する作り）
+
+### 請求の歯止め
+
+| かかるもの | 止める仕組み | 変える場所 |
+| --- | --- | --- |
+| 画面の配信（CloudFront） | 定額プランの Free。月100万リクエスト・100GBを超えても超過料金は出ない（超え続けると配信が遅くなることがある）。1つのIPからの大量アクセスは WAF で止める | `edge-stack.ts`、`cloudFrontPlan` |
+| API・Lambda | 全体で1秒5回まで | `API_THROTTLE` |
+| DynamoDB | 1秒あたりの読み書きの上限（目安。一時的に超えることはある） | `TABLE_MAX` |
+| AI（Bedrock） | 1人1日5回、アプリ全体で1日200回 | `AI_REVIEW_DAILY_LIMITS` |
+| ログイン（Cognito） | 月1万人まで無料。確認メールはAWSアカウント全体で1日50通まで（増やすには Amazon SES の設定がいる） | なし |
+| ログ | 90日で消す | `RetentionDays` |
+| 全体 | 予算の50%・100%に達したときと、超えそうなときにメールが届く | `monthlyBudgetUsd` |
+
+- 予算アラートは知らせるだけで、止めはしない。請求データの反映も遅れるので、届いたら早めに確かめる
+- 1か月ずっと上限いっぱいまで悪用された場合の計算は、約2万円
+- API が断った呼び出し（流量の超過や未ログイン）に料金がかかるかは、AWS の文書で確かめられていない。かかる場合は100万回あたり1.29ドル
+
+**急いで止めるとき**: Lambda のコンソールで、名前に `SubmissionsFn` と `ReviewsFn` が付く関数の「設定 → 同時実行 → 編集」を開き、「同時実行の予約」を `0` にする。結果の保存・履歴とAIレビューは止まるが、ログインと採点はそのまま動く。戻すときは予約を外す。
+
+**全部やめるとき**: `npm run destroy`。利用者のデータを誤って消さないよう、DynamoDB のテーブル・Cognito のユーザープール・画面用の S3 バケットは残る。要らなければコンソールで消す。
 
 ## AIレビュー
 
 描いた図の講評をAIが文章で返す（ログインが必要）。点数はこれまでどおりチェック項目だけで決まり、採点に回数制限はない。
 
 - 使うAIは Amazon Bedrock の Claude Haiku 5.5。東京・大阪で処理される推論プロファイル（`jp.`）を使う。APIキーは不要で、Lambda の IAM ロールで呼ぶ
-- 既定では無効。デプロイ時に `-c aiReview=...` を付けたときだけ、API（`/reviews`）と画面の欄ができる。付けずにデプロイし直すと消える
+- 既定では無効。`infra/deploy.local.json` の `aiReview` を変えてデプロイしたときだけ、API（`/reviews`）と画面の欄ができる
 
   | 値 | 動き | 費用 |
   | --- | --- | --- |
   | なし（`none`） | AIレビューを作らない | なし |
   | `mock` | AIを呼ばずに見本の文章を返す（画面と回数制限の確認用） | AIの費用なし |
   | `bedrock` | Claude Haiku 5.5 が講評する | 1回あたり約0.3円の見込み（実測は下のログで確かめる） |
-
-  ```bash
-  AWS_REGION=ap-northeast-1 npm run deploy -w @dojo/infra -- -c aiReview=bedrock
-  ```
 
 - `bedrock` で初めて使う前に、AWSアカウントで1回だけ準備がいる: AWS Marketplace の権限と支払い方法のある管理者が、Bedrock のコンソール（東京）で Claude Haiku 5.5 を1度実行する。これでモデルが有効になる（初回の実行は、モデルの利用規約への同意を兼ねる）。Lambda には Marketplace の権限を付けていない
 - モデルを変えるときは `infra/lib/dojo-stack.ts` の `AI_REVIEW_MODEL` を直す。別の提供元を足すときは、`apps/api/src/reviewProvider.ts` に `ReviewProvider` を1つ書き、`AI_REVIEW_PROVIDERS` と権限に加える
