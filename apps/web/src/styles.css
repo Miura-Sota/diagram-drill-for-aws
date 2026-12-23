@@ -8,7 +8,7 @@ button.danger { color: #b91c1c; }
 .muted { color: #6b7280; }
 
 .topbar { background: #232f3e; padding: 12px 24px; }
-.brand { color: #fff; font-weight: 700; text-decoration: none; }
+.brand { flex: none; color: #fff; font-weight: 700; text-decoration: none; }
 
 .list { max-width: 880px; margin: 0 auto; padding: 24px; }
 .problem-list { list-style: none; padding: 0; display: grid; gap: 12px; }
@@ -55,8 +55,9 @@ button.danger { color: #b91c1c; }
 /* ログイン・履歴 */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .account { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.account-email { color: #e5e7eb; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
-button.on-dark { background: transparent; color: #fff; border-color: #6b7280; padding: 4px 12px; }
+.account-email { color: #e5e7eb; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 40vw; }
+/* 狭い画面で縮めるのはメールアドレスだけにして、ボタンの文字を折り返さない */
+button.on-dark { flex: none; white-space: nowrap; background: transparent; color: #fff; border-color: #6b7280; padding: 4px 12px; }
 button.on-dark:hover { background: #374151; }
 button.link { border: none; background: none; padding: 0; color: #2563eb; text-decoration: underline; }
 .small { font-size: 13px; }
@@ -67,7 +68,8 @@ button.link { border: none; background: none; padding: 0; color: #2563eb; text-d
 .auth-dialog h2 { margin: 0 0 4px; font-size: 20px; }
 .auth-dialog form { display: grid; gap: 12px; }
 .auth-dialog label { display: grid; gap: 4px; font-size: 14px; }
-.auth-dialog input { font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; }
+/* iPhone は16px未満の入力欄に触れると画面を拡大し、ログイン後も戻さない。16pxより小さくしないこと */
+.auth-dialog input { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; }
 .dialog-actions { display: flex; gap: 8px; }
 .dialog-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; }
 .about { max-width: 720px; }
@@ -77,7 +79,7 @@ button.link { border: none; background: none; padding: 0; color: #2563eb; text-d
 .history-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .history-list li { display: flex; gap: 16px; align-items: baseline; }
 .history-list time { color: #6b7280; font-size: 14px; min-width: 9em; }
-.best { margin-left: 10px; font-size: 12px; font-weight: 600; color: #15803d; background: #dcfce7; padding: 2px 8px; border-radius: 999px; }
+.best { display: inline-block; white-space: nowrap; margin-left: 10px; font-size: 12px; font-weight: 600; color: #15803d; background: #dcfce7; padding: 2px 8px; border-radius: 999px; }
 
 .credits { max-width: 1280px; margin: 0 auto; padding: 0 24px 24px; font-size: 12px; color: #6b7280; }
 .credits a { color: inherit; }
