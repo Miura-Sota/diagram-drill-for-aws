@@ -20,6 +20,7 @@ button.danger { color: #b91c1c; }
 .brief, .result, .answer { background: #fff; border-radius: 10px; padding: 16px 20px; border: 1px solid #e5e7eb; }
 .brief h2 { margin-top: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.previous { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
 
 .editor { display: grid; grid-template-columns: 160px 1fr 220px; gap: 12px; }
 .answer .editor { grid-template-columns: 1fr; }

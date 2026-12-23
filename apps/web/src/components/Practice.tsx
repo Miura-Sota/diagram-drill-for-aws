@@ -3,7 +3,7 @@ import type { Diagram, Problem, ScoreResult } from '@dojo/shared';
 import { scoreProblem } from '@dojo/shared';
 import { useHistory } from '../hooks';
 import { useSession } from '../session';
-import { loadDraft, saveDraft } from '../storage';
+import { openDraft, saveDraft, saveGraded } from '../storage';
 import { AiReview } from './AiReview';
 import { Editor } from './Editor';
 import { History } from './History';
@@ -11,7 +11,11 @@ import { History } from './History';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 export function Practice({ problem }: { problem: Problem }) {
-  const [diagram, setDiagram] = useState<Diagram>(() => loadDraft(problem.id));
+  const [opened] = useState(() => openDraft(problem.id));
+  const [diagram, setDiagram] = useState<Diagram>(opened.diagram);
+  const [previous, setPrevious] = useState(opened.previous);
+  // 前回の図を開いたとき、全体が見える位置に合わせ直すために図を作り直す
+  const [editorKey, setEditorKey] = useState(0);
   const [result, setResult] = useState<ScoreResult | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -49,6 +53,8 @@ export function Practice({ problem }: { problem: Problem }) {
   // 採点はブラウザ内ですぐ出す。ログイン中なら提出として保存する（サーバーでも同じロジックで再採点）
   const grade = async () => {
     setResult(scoreProblem(diagram, problem));
+    saveGraded(problem.id, diagram);
+    if (diagram.nodes.length > 0) setPrevious(diagram);
     // スマホでは結果が画面の下に隠れるので、見える位置まで動かす（見えていれば動かない）
     requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
     if (session.status !== 'ready' || !session.user) return;
@@ -76,7 +82,21 @@ export function Practice({ problem }: { problem: Problem }) {
         </ul>
       </section>
 
-      <Editor diagram={diagram} onChange={onChange} palette={problem.palette} />
+      {previous && diagram.nodes.length === 0 && (
+        <p className="previous">
+          <button
+            onClick={() => {
+              onChange(previous);
+              setEditorKey((k) => k + 1);
+            }}
+          >
+            前回の図を開く
+          </button>
+          <span className="muted small">前に採点した図の続きから描けます</span>
+        </p>
+      )}
+
+      <Editor key={editorKey} diagram={diagram} onChange={onChange} palette={problem.palette} />
 
       <div className="actions">
         <button className="primary" onClick={grade} disabled={saveState === 'saving'}>採点する</button>
