@@ -6,6 +6,9 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import * as budgets from 'aws-cdk-lib/aws-budgets';
+import * as pricingplanmanager from 'aws-cdk-lib/aws-pricingplanmanager';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -14,12 +17,10 @@ import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
+import type { DeploySettings } from './settings.js';
 
 const root = path.join(__dirname, '..', '..');
 
-/** AIレビューの提供元。none なら API も画面のボタンも作らない。mock はAIを呼ばず見本を返す（費用なし）。bedrock は本物のAI（従量課金） */
-const AI_REVIEW_PROVIDERS = ['none', 'mock', 'bedrock'] as const;
-type AiReviewProvider = (typeof AI_REVIEW_PROVIDERS)[number];
 /**
  * AIレビューの1日の上限回数。変えるときはここだけ直す（画面の「あと○回」はAPIの返す値を出す）。採点には回数制限をかけない
  * - perUser: 1人が無料で使える回数
@@ -36,31 +37,70 @@ const AI_REVIEW_MODEL = {
   regions: ['ap-northeast-1', 'ap-northeast-3'],
 };
 
-export interface DojoStackProps extends StackProps {
-  aiReview?: AiReviewProvider;
+/**
+ * API全体の流量の上限（1秒あたり）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
+ * 利用者が増えて 429 が出るようになったら上げる
+ */
+const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
+/** DynamoDB の1秒あたりの上限（目安）。普通の図なら、書き込み25は1秒に3回ほどの提出にあたる */
+const TABLE_MAX = { maxReadRequestUnits: 100, maxWriteRequestUnits: 25 };
+
+export interface DojoStackProps extends StackProps, DeploySettings {
+  /** CloudFront に付ける WAF（us-east-1 の EdgeStack）。cloudFrontPlan が free のとき必須 */
+  webAclArn?: string;
 }
 
-/** `-c aiReview=...` の値を確かめる。打ち間違いを none 扱いにして黙って無効にしない */
-export function parseAiReview(v: unknown): AiReviewProvider {
-  if (v === undefined) return 'none';
-  const found = AI_REVIEW_PROVIDERS.find((p) => p === v);
-  if (!found) throw new Error(`aiReview は ${AI_REVIEW_PROVIDERS.join(' / ')} のどれかを指定してください: ${String(v)}`);
-  return found;
-}
+/** 利用者のデータは、スタックを消しても残す。最初のデプロイが失敗したときだけは、空のまま残らないよう消す */
+const KEEP_DATA = RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE;
 
 export class DojoStack extends Stack {
-  constructor(scope: Construct, id: string, { aiReview = 'none', ...props }: DojoStackProps = {}) {
+  constructor(
+    scope: Construct,
+    id: string,
+    { aiReview, alertEmail, monthlyBudgetUsd, cloudFrontPlan, webAclArn, ...props }: DojoStackProps,
+  ) {
     super(scope, id, props);
+
+    // --- 請求の警告 ---
+    if (alertEmail) {
+      const subscribers = [{ subscriptionType: 'EMAIL', address: alertEmail }];
+      const notify = (notificationType: 'ACTUAL' | 'FORECASTED', threshold: number) => ({
+        notification: { notificationType, threshold, thresholdType: 'PERCENTAGE', comparisonOperator: 'GREATER_THAN' },
+        subscribers,
+      });
+      new budgets.CfnBudget(this, 'MonthlyBudget', {
+        budget: {
+          budgetType: 'COST',
+          timeUnit: 'MONTHLY',
+          budgetLimit: { amount: monthlyBudgetUsd, unit: 'USD' },
+          // クレジットで相殺される前の金額で見る（クレジットが切れてから気づくのを防ぐ）
+          costTypes: { includeCredit: false, includeRefund: false },
+        },
+        notificationsWithSubscribers: [notify('ACTUAL', 50), notify('ACTUAL', 100), notify('FORECASTED', 100)],
+      });
+    } else {
+      Annotations.of(this).addWarning(
+        '請求の警告メールの宛先（alertEmail）がないため、予算アラートを作りません。infra/deploy.local.json に設定してください',
+      );
+    }
 
     // --- 認証 ---
     const userPool = new cognito.UserPool(this, 'UserPool', {
       selfSignUpEnabled: true,
+      // 使うのはメールとパスワードのログインだけなので、1万人を超えたあとの単価が安い Lite で足りる
+      featurePlan: cognito.FeaturePlan.LITE,
       signInAliases: { email: true },
       autoVerify: { email: true },
+      // 新規登録の確認と、パスワードの再設定の両方で使われる
+      userVerification: {
+        emailSubject: '構成図ドリル for AWS の確認コード',
+        emailBody: '構成図ドリル for AWS の確認コードは {####} です。心当たりがなければ、このメールは無視してください。',
+        emailStyle: cognito.VerificationEmailStyle.CODE,
+      },
       // 画面の案内（authErrors.ts / AuthDialog.tsx）と揃えること
       passwordPolicy: { minLength: 8, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: true },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      removalPolicy: RemovalPolicy.RETAIN,
+      removalPolicy: KEEP_DATA,
     });
     const client = userPool.addClient('WebClient', { authFlows: { userSrp: true }, preventUserExistenceErrors: true });
 
@@ -68,14 +108,17 @@ export class DojoStack extends Stack {
     const table = new dynamodb.TableV2(this, 'Table', {
       partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
-      billing: dynamodb.Billing.onDemand(),
+      billing: dynamodb.Billing.onDemand(TABLE_MAX),
       // AIレビューの日ごとの回数だけに付く。提出・最高点には付かないので消えない
       timeToLiveAttribute: 'expiresAt',
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      removalPolicy: RemovalPolicy.RETAIN,
+      removalPolicy: KEEP_DATA,
     });
 
     // --- API ---
+    // 何も指定しないとログが無期限にたまるので、期限を付ける
+    const logGroup = (name: string) =>
+      new logs.LogGroup(this, name, { retention: logs.RetentionDays.THREE_MONTHS, removalPolicy: RemovalPolicy.DESTROY });
     const submissionsFn = new NodejsFunction(this, 'SubmissionsFn', {
       entry: path.join(root, 'apps/api/src/submissions.ts'),
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -83,6 +126,7 @@ export class DojoStack extends Stack {
       memorySize: 256,
       timeout: Duration.seconds(10),
       environment: { TABLE_NAME: table.tableName },
+      logGroup: logGroup('SubmissionsLogs'),
       bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
       depsLockFilePath: path.join(root, 'package-lock.json'),
     });
@@ -91,7 +135,7 @@ export class DojoStack extends Stack {
     const site = new s3.Bucket(this, 'SiteBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN,
+      removalPolicy: KEEP_DATA,
     });
     // 画面が読み込む・つなぐ先を限定する。外部の画像・フォント・APIを使うときはここに足す
     const csp = [
@@ -107,17 +151,37 @@ export class DojoStack extends Stack {
       "base-uri 'none'",
       "frame-ancestors 'none'",
     ].join('; ');
-    const siteHeaders = new cloudfront.ResponseHeadersPolicy(this, 'SiteHeaders', {
-      securityHeadersBehavior: { contentSecurityPolicy: { contentSecurityPolicy: csp, override: true } },
+    // 定額プランの Free では自作のレスポンスヘッダーポリシーが使えないため、CSP は CloudFront Functions で付ける。
+    // それ以外（HSTS、nosniff など）は AWS が用意したポリシーに任せる
+    const cspFunction = new cloudfront.Function(this, 'CspFunction', {
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(
+        `function handler(event) {
+  var response = event.response;
+  response.headers['content-security-policy'] = { value: ${JSON.stringify(csp)} };
+  return response;
+}`,
+      ),
     });
+    if (cloudFrontPlan === 'free' && !webAclArn) throw new Error('cloudFrontPlan=free には WAF（webAclArn）が必要です');
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(site),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        responseHeadersPolicy: siteHeaders,
+        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        functionAssociations: [{ function: cspFunction, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE }],
       },
       defaultRootObject: 'index.html',
+      webAclId: cloudFrontPlan === 'free' ? webAclArn : undefined,
     });
+    if (cloudFrontPlan === 'free' && webAclArn) {
+      // 超過料金のない定額プラン（月0ドル）。CloudFront だけは流量の上限を付けられないので、これで請求を止める
+      new pricingplanmanager.CfnSubscription(this, 'CloudFrontPlan', {
+        planFamily: 'CloudFront',
+        planTier: 'FREE',
+        resourceArns: [distribution.distributionArn, webAclArn],
+      });
+    }
 
     const httpApi = new apigw.HttpApi(this, 'HttpApi', {
       // スロットリングを付けるため、既定ステージは自前で作る
@@ -128,11 +192,10 @@ export class DojoStack extends Stack {
         allowHeaders: ['Authorization', 'Content-Type'],
       },
     });
-    // セルフサインアップ可能なので、乱用やコスト増を防ぐためAPI全体の流量を絞る（値は運用で調整）
     httpApi.addStage('DefaultStage', {
       stageName: '$default',
       autoDeploy: true,
-      throttle: { rateLimit: 20, burstLimit: 40 },
+      throttle: API_THROTTLE,
     });
     const authorizer = new HttpJwtAuthorizer('CognitoAuthorizer', userPool.userPoolProviderUrl, {
       jwtAudience: [client.userPoolClientId],
@@ -153,10 +216,10 @@ export class DojoStack extends Stack {
 
     // --- AIレビュー ---
     if (aiReview !== 'none') {
-      // CLI の既定リージョンが優先されるので、使えない場所へのデプロイを synth の時点で止める
+      // デプロイ先のリージョンを変えたとき、使えない場所なら synth の時点で止める
       if (aiReview === 'bedrock' && !AI_REVIEW_MODEL.regions.includes(this.region)) {
         throw new Error(
-          `aiReview=bedrock は ${AI_REVIEW_MODEL.regions.join(' / ')} で使えます（今は ${this.region}）。AWS_REGION=ap-northeast-1 を付けて実行してください`,
+          `aiReview=bedrock は ${AI_REVIEW_MODEL.regions.join(' / ')} で使えます（今は ${this.region}）`,
         );
       }
       const reviewsFn = new NodejsFunction(this, 'ReviewsFn', {
@@ -166,6 +229,7 @@ export class DojoStack extends Stack {
         memorySize: 256,
         // API Gateway の上限が30秒。AIの待ち時間（REVIEW_TIMEOUT_MS）＋回数を戻す時間より長くする
         timeout: Duration.seconds(29),
+        logGroup: logGroup('ReviewsLogs'),
         environment: {
           TABLE_NAME: table.tableName,
           AI_REVIEW_PROVIDER: aiReview,
@@ -205,7 +269,18 @@ export class DojoStack extends Stack {
     // 接続先はビルド時に埋め込まず実行時に読むので、スタックの値が変わっても画面を作り直す必要がない
     const webDist = path.join(root, 'apps/web/dist');
     if (fs.existsSync(path.join(webDist, 'index.html'))) {
-      new s3deploy.BucketDeployment(this, 'DeployWeb', {
+      // ファイル名に中身のハッシュが付くもの。中身が変われば名前も変わるので、長くキャッシュさせる。
+      // 古い画面を開いたままの人が読めなくならないよう、前の版のファイルも消さない
+      const assets = new s3deploy.BucketDeployment(this, 'DeployAssets', {
+        destinationBucket: site,
+        sources: [s3deploy.Source.asset(webDist)],
+        exclude: ['*'],
+        include: ['assets/*'],
+        prune: false,
+        cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
+      });
+      // index.html と config.json。毎回新しいものを確かめさせる（古い画面が残らないように）
+      const web = new s3deploy.BucketDeployment(this, 'DeployWeb', {
         destinationBucket: site,
         sources: [
           s3deploy.Source.asset(webDist),
@@ -216,9 +291,12 @@ export class DojoStack extends Stack {
             aiReview: aiReview !== 'none',
           }),
         ],
+        exclude: ['assets/*'],
+        cacheControl: [s3deploy.CacheControl.noCache()],
         distribution,
         distributionPaths: ['/*'],
       });
+      web.node.addDependency(assets);
     } else {
       // ビルド忘れで画面の配置が黙って抜けないよう、synth / deploy 時に警告を出す
       Annotations.of(this).addWarning(

@@ -1,0 +1,84 @@
+import { App } from 'aws-cdk-lib';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { DojoStack } from './dojo-stack';
+import { EdgeStack } from './edge-stack';
+import { parseSettings } from './settings';
+
+const WAF = 'arn:aws:wafv2:us-east-1:111122223333:global/webacl/test/id';
+
+function synth(settings: Record<string, unknown> = {}, region = 'ap-northeast-1') {
+  // Lambda のまとめ処理は時間がかかるうえ、ここで確かめることに関係しないので省く
+  const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
+  const s = parseSettings(settings);
+  return Template.fromStack(
+    new DojoStack(app, 'Test', { ...s, webAclArn: s.cloudFrontPlan === 'free' ? WAF : undefined, env: { account: '111122223333', region } }),
+  );
+}
+
+describe('請求の歯止め', () => {
+  it('CloudFront は超過料金のない定額プラン（Free）に入れ、WAF を付ける', () => {
+    const t = synth();
+    t.hasResourceProperties('AWS::PricingPlanManager::Subscription', { PlanFamily: 'CloudFront', PlanTier: 'FREE', ResourceArns: Match.arrayWith([WAF]) });
+    t.hasResourceProperties('AWS::CloudFront::Distribution', { DistributionConfig: { WebACLId: WAF } });
+    // Free では自作のレスポンスヘッダーポリシーとキャッシュポリシーを使えない
+    t.resourceCountIs('AWS::CloudFront::ResponseHeadersPolicy', 0);
+    t.resourceCountIs('AWS::CloudFront::CachePolicy', 0);
+  });
+
+  it('従量課金を選んだら、定額プランも WAF も付けない', () => {
+    const t = synth({ cloudFrontPlan: 'payg' });
+    t.resourceCountIs('AWS::PricingPlanManager::Subscription', 0);
+    t.hasResourceProperties('AWS::CloudFront::Distribution', { DistributionConfig: { WebACLId: Match.absent() } });
+  });
+
+  it('API と DynamoDB に流量の上限がある', () => {
+    const t = synth();
+    t.hasResourceProperties('AWS::ApiGatewayV2::Stage', { DefaultRouteSettings: { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 } });
+    t.hasResourceProperties('AWS::DynamoDB::GlobalTable', { WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 25 } });
+  });
+
+  it('宛先があれば予算アラートを作る。なければ警告だけ出す', () => {
+    synth({ alertEmail: 'a@example.com', monthlyBudgetUsd: 20 }).hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: { BudgetLimit: { Amount: 20, Unit: 'USD' } },
+      NotificationsWithSubscribers: Match.arrayWith([Match.objectLike({ Subscribers: [{ SubscriptionType: 'EMAIL', Address: 'a@example.com' }] })]),
+    });
+    synth().resourceCountIs('AWS::Budgets::Budget', 0);
+  });
+
+  it('自分で作る Lambda のログには期限がある', () => {
+    synth({ aiReview: 'mock' }).allResourcesProperties('AWS::Logs::LogGroup', { RetentionInDays: 90 });
+  });
+});
+
+describe('画面の配信', () => {
+  it('CSP を付ける', () => {
+    synth().hasResourceProperties('AWS::CloudFront::Function', {
+      FunctionCode: Match.stringLikeRegexp("content-security-policy.*default-src 'none'.*cognito-idp\\.ap-northeast-1\\.amazonaws\\.com"),
+    });
+  });
+});
+
+describe('AIレビュー', () => {
+  it('none では API を作らず、mock では AI を呼ぶ権限を付けない', () => {
+    const route = { RouteKey: 'POST /reviews' };
+    expect(Object.keys(synth().findResources('AWS::ApiGatewayV2::Route', { Properties: route }))).toHaveLength(0);
+    const mock = synth({ aiReview: 'mock' });
+    mock.hasResourceProperties('AWS::ApiGatewayV2::Route', route);
+    expect(JSON.stringify(mock.toJSON())).not.toContain('bedrock:InvokeModel');
+  });
+
+  it('使えないリージョンでは synth の時点で止まる', () => {
+    expect(() => synth({ aiReview: 'bedrock', alertEmail: 'a@example.com' }, 'us-west-2')).toThrow('ap-northeast-1');
+  });
+});
+
+describe('EdgeStack', () => {
+  it('CloudFront 用の WAF を、Free プランの上限（5個）に収まるルールで作る', () => {
+    const app = new App();
+    const t = Template.fromStack(new EdgeStack(app, 'Edge', { env: { account: '111122223333', region: 'us-east-1' } }));
+    const [acl] = Object.values(t.findResources('AWS::WAFv2::WebACL'));
+    expect(acl.Properties.Scope).toBe('CLOUDFRONT');
+    expect(acl.Properties.Rules.length).toBeLessThanOrEqual(5);
+  });
+});
