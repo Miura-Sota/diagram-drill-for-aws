@@ -3,13 +3,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SERVICES } from '@dojo/shared';
 import { ApiError, createApi } from './api';
+import type { Auth } from './auth';
 import { authErrorMessage } from './authErrors';
 import { About } from './components/About';
 import { ReviewBody, reviewErrorMessage } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
+import { AuthDialog } from './components/AuthDialog';
 import { serviceIcon } from './serviceIcons';
+import css from './styles.css?raw';
+import indexHtml from '../index.html?raw';
 
 const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/', userPoolId: 'ap-northeast-1_AbC123', userPoolClientId: 'abc123def' };
 
@@ -166,6 +170,18 @@ describe('About', () => {
     expect(html({ label: 'フォーム', url: 'https://example.com/form' })).toContain('href="https://example.com/form"');
     // 既定では、公開用に決めた連絡先が出る
     expect(renderToStaticMarkup(createElement(About))).toContain('href="https://x.com/sota_inf"');
+  });
+});
+
+describe('iPhone の自動拡大', () => {
+  it('入力欄は16px以上（小さいと、触れたときに画面が拡大して戻らない）', () => {
+    const size = /\.auth-dialog input \{[^}]*font-size: (\d+)px/.exec(css)?.[1];
+    expect(Number(size)).toBeGreaterThanOrEqual(16);
+    const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, onClose: () => {}, onSignedIn: () => {} }));
+    expect(html).toMatch(/<dialog class="auth-dialog"[\s\S]*<input/);
+  });
+  it('拡大操作は禁止しない', () => {
+    expect(indexHtml).not.toMatch(/user-scalable|maximum-scale/);
   });
 });
 
