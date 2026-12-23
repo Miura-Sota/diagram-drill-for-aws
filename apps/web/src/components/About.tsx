@@ -28,7 +28,7 @@ export function About({ contact = CONTACT }: { contact?: { label: string; url: s
 
       <h2>AIレビュー</h2>
       <p>
-        「AIに講評してもらう」を押したときだけ、お題と採点結果、図に置いたサービス・設定・矢印を、AWSのAIサービス（Amazon Bedrock）に送ります。
+        「AIに講評してもらう」を押したときだけ、お題と採点結果、図に置いたサービス・設定・矢印を、AWSのAIサービス（Amazon Bedrock）に送ります。処理は日本国内（東京か大阪）で行われます。
         メールアドレスは送りません。講評には誤りが含まれることがあります。
       </p>
 
