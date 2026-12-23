@@ -91,6 +91,20 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
    npm run bootstrap
    ```
 
+   前にこのアカウントで CDK を使ったことがあり、S3 バケットを手で消していると、準備の記録（`CDKToolkit` というスタック）だけが残り、`npm run bootstrap` をしてもバケットが作り直されない。先に次で確かめる
+
+   ```bash
+   for r in ap-northeast-1 us-east-1; do
+     echo "== $r"
+     aws cloudformation describe-stacks --stack-name CDKToolkit --region $r --query 'Stacks[0].StackStatus' --output text
+   done
+   aws s3 ls | grep cdk-
+   ```
+
+   - 両方とも `does not exist` と出る: 問題なし。そのまま `npm run bootstrap`
+   - `CREATE_COMPLETE` などの状態が出て、最後のコマンドにそのリージョンのバケット（`cdk-hnb659fds-assets-アカウント番号-リージョン`）がある: 問題なし
+   - 状態は出るのに、そのリージョンのバケットがない: そのリージョンの CloudFormation のコンソールで `CDKToolkit` を削除してから `npm run bootstrap`。ほかの CDK のアプリも同じものを使うので、このアカウントで動かしているものがあれば先に確かめる。消したばかりのバケットと同じ名前はすぐに作れないことがあり、名前の衝突で失敗したら時間をおいてやり直す
+
 5. **公開する**: 作られるものを確かめてから実行する。権限の確認が出たら `y`
 
    ```bash
