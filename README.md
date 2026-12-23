@@ -40,7 +40,7 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 ## 利用者への案内
 
 - パスワードを忘れた人は、ログイン画面の「パスワードを忘れた方」から、メールの確認コードで再設定できる
-- 保存する情報と使い道は、画面の「このアプリについて」（`apps/web/src/components/About.tsx`）に書いている。保存するものや送り先を変えたら、ここも直す。問い合わせ先は同じファイルの `CONTACT`
+- 保存する情報と使い道は、画面の「このアプリについて」（`apps/web/src/components/About.tsx`）に書いている。保存するものや送り先を変えたら、ここも直す。問い合わせ先（X のアカウント）は同じファイルの `CONTACT`
 
 ## バックエンドにつなぐ（ログイン・結果の保存）
 
@@ -59,13 +59,13 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
 ### 専用のアカウントを作る
 
-組織（AWS Organizations）の管理アカウントには置かない。組織のルール（SCP）が効かず、アプリの問題が組織全体に広がりうるため、AWS もアプリを置かないよう勧めている。アカウントを増やすこと自体は無料で、支払いは管理アカウントにまとまる。
+組織（AWS Organizations）の管理アカウントには置かない。組織のルール（SCP）が効かず、アプリの問題が組織全体に広がりうるため、AWS もアプリを置かないよう勧めている。アカウントを増やすこと自体は無料で、支払いは管理アカウントにまとまる。画面の名前は、AWS の更新で少し違うことがある。
 
 1. 管理アカウントのコンソールで **AWS Organizations** →「AWS アカウント」→「AWS アカウントを追加」
 2. 「AWS アカウントを作成」のまま、名前を `diagram-drill`、メールアドレスをAWSでまだ使っていないものにして作る。IAM ロール名は変えない
 3. できたアカウントは移動せず、作られた場所（Root）に置いておく。Control Tower に登録された OU へ移すと、監査用の設定が入って費用が増えることがある
 4. **IAM Identity Center** →「AWS アカウント」で `diagram-drill` を選び、「ユーザーまたはグループを割り当て」で自分のユーザーに管理者の許可セット（`AWSAdministratorAccess` など）を割り当てる
-5. PCにプロファイルを足す（`管理用` は、設定済みの管理アカウントのプロファイル名。`sso_role_name` は手順4で選んだ許可セットの名前）
+5. PCにプロファイルを足す（`管理用` は、設定済みの管理アカウントのプロファイル名。`sso_role_name` は手順4で選んだ許可セットの名前。`AWSAdministratorAccess` 以外を選んだら書き換える）
 
    ```bash
    aws sso login --profile 管理用
@@ -76,11 +76,11 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
    aws sts get-caller-identity --profile diagram-drill
    ```
 
-   最後に、管理アカウントとは違う番号（`Account`）が出れば完了
+   最後に、管理アカウントとは違う番号（`Account`）が出れば完了。エラーになるときは `aws configure get sso_account_id --profile diagram-drill` を見る。空か `None` なら、アカウント名が `diagram-drill` と違うので、3行目の名前を直してやり直す
 
 ### 初めての公開
 
-1. **道具**: Node.js 22、AWS CLI。どちらも公開する人のPCに入れる
+1. **道具**: Node.js 22 以降の LTS（自動テストは 22 で動かしている）、AWS CLI 2 の新しい版。どちらも公開する人のPCに入れる
 2. **AWSにサインインできるか確かめる**: 先に進む前に、最後のコマンドでアカウント番号（`Account`）が出るところまで済ませる。番号が公開先のものかも見る
 
    ```bash
@@ -106,7 +106,17 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
    | `aiReview` | `none` / `mock` / `bedrock`（「AIレビュー」を参照）。最初は `none` |
    | `cloudFrontPlan` | `free`（定額、月0ドル）。AWSアカウントが無料利用枠（Free Tier）のときは定額プランに入れないので `payg`（従量課金） |
 
-4. **CDKの準備**（アカウントごとに1回だけ）
+4. **公開先のアカウントを確かめる**（読み取りだけ。何も作らない）
+
+   ```bash
+   aws lambda get-account-settings --region ap-northeast-1 --query AccountLimit.ConcurrentExecutions
+   aws freetier get-account-plan-state --region us-east-1 --query accountPlanType --output text
+   ```
+
+   - 1行目は Lambda を同時に動かせる数。新しいアカウントでは `10` などに抑えられていることがあり、使ううちに AWS が自動で上げる。公開はこのままできる（このアプリは同時実行の予約を使っていない）。AIレビューは1回に最長29秒かかるので、`bedrock` にする前に `10` のままなら、Service Quotas の Lambda「Concurrent executions」で引き上げを頼む（無料）
+   - 2行目が `FREE` なら CloudFront の定額プランに入れない。組織の中に作ったアカウントは `PAID` になるはず
+
+5. **CDKの準備**（アカウントごとに1回だけ）
 
    ```bash
    npm run bootstrap
@@ -126,21 +136,21 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
    - `CREATE_COMPLETE` などの状態が出て、最後のコマンドにそのリージョンのバケット（`cdk-hnb659fds-assets-アカウント番号-リージョン`）がある: 問題なし
    - 状態は出るのに、そのリージョンのバケットがない: そのリージョンの CloudFormation のコンソールで `CDKToolkit` を削除してから `npm run bootstrap`。ほかの CDK のアプリも同じものを使うので、このアカウントで動かしているものがあれば先に確かめる。消したばかりのバケットと同じ名前はすぐに作れないことがあり、名前の衝突で失敗したら時間をおいてやり直す
 
-5. **公開する**: 作られるものを確かめてから実行する。権限の確認が出たら `y`
+6. **公開する**: 作られるものを確かめてから実行する。権限の確認が出たら `y`
 
    ```bash
    npm run diff -- --method=template
    npm run deploy
    ```
 
-   新しいアカウントでは、`Your account must be verified before you can add new CloudFront resources` と出て止まることがある。AWS の本人確認が済んでいないためで、AWS サポート（アカウントと請求の問い合わせは無料）に確認を頼み、済んでからもう一度 `npm run deploy` をする
+   新しいアカウントでは、`Your account must be verified before you can add new CloudFront resources` と出て止まることがある。AWS の本人確認が済んでいないためで、AWS サポート（アカウントと請求の問い合わせは無料）に確認を頼み、済んでからもう一度 `npm run deploy` をする。頼むときは、出た文をそのまま貼る。前もって調べるコマンドは見つかっていない。止まっても、先にできた WAF（`DiagramDrillEdge`）は残り、定額プランに入るまで1日約30円かかる。長く待つなら `npm run destroy` で消しておく
 
-6. **確かめる**: 最後に出る `SiteUrl` を開く
+7. **確かめる**: 最後に出る `SiteUrl` を開く
    - 新規登録 → 確認メール → ログイン → 採点 → 履歴に残る、までを PC とスマホで試す
    - ブラウザの開発者ツールのコンソールに `Content Security Policy` のエラーが出ていない
    - CloudFront のコンソールで、料金プランが Free になっている
    - 「請求とコスト管理」の予算に、設定した金額の予算がある
-7. **AIレビューを付ける**: `aiReview` を `mock` にして `npm run deploy` し、画面と回数制限を確かめる。次に下の「AIレビュー」にあるモデルの準備をしてから `bedrock` にして `npm run deploy`
+8. **AIレビューを付ける**: `aiReview` を `mock` にして `npm run deploy` し、画面と回数制限を確かめる。次に下の「AIレビュー」にあるモデルの準備をしてから `bedrock` にして `npm run deploy`
 
 2回目からは、main を取り込んで `npm ci` → `npm run diff` → `npm run deploy`。
 
