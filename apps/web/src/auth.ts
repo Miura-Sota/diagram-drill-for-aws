@@ -1,9 +1,11 @@
 import { Amplify } from 'aws-amplify';
 import {
+  confirmResetPassword,
   confirmSignUp,
   fetchAuthSession,
   getCurrentUser,
   resendSignUpCode,
+  resetPassword,
   signIn,
   signOut,
   signUp,
@@ -21,6 +23,9 @@ export interface Auth {
   signUp(email: string, password: string): Promise<'done' | 'confirm'>;
   confirm(email: string, code: string): Promise<void>;
   resend(email: string): Promise<void>;
+  /** パスワード再設定の確認コードをメールで送る */
+  forgot(email: string): Promise<void>;
+  resetPassword(email: string, code: string, newPassword: string): Promise<void>;
   signOut(): Promise<void>;
   idToken(): Promise<string | null>;
 }
@@ -54,6 +59,12 @@ export function createAuth(cfg: AppConfig): Auth {
     },
     async resend(email) {
       await resendSignUpCode({ username: email });
+    },
+    async forgot(email) {
+      await resetPassword({ username: email });
+    },
+    async resetPassword(email, code, newPassword) {
+      await confirmResetPassword({ username: email, confirmationCode: code, newPassword });
     },
     async signOut() {
       await signOut();

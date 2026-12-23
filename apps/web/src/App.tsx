@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PROBLEMS, findProblem } from '@dojo/shared';
+import { About } from './components/About';
 import { Account } from './components/Account';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useBestScores } from './hooks';
@@ -28,7 +29,8 @@ export function App() {
   const hash = useHash();
   const problem = hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
   // 一覧に最高点を出す（ログイン中のみ）。問題画面から戻ったときに読み直す
-  const best = useBestScores(!problem);
+  const about = hash === '#/about';
+  const best = useBestScores(!problem && !about);
 
   return (
     <div className="app">
@@ -40,6 +42,8 @@ export function App() {
         <ErrorBoundary key={problem.id}>
           <Practice problem={problem} />
         </ErrorBoundary>
+      ) : about ? (
+        <About />
       ) : (
         <main className="list">
           <h1>お題を選ぶ</h1>
@@ -66,6 +70,7 @@ export function App() {
         {' '}© Amazon.com, Inc. or its affiliates（
         <a href="https://creativecommons.org/licenses/by-nd/2.0/" target="_blank" rel="noreferrer license">CC BY-ND 2.0</a>
         、改変なし）。このアプリは個人が開発したもので、AWS による提供・承認・後援を受けたものではありません。
+        {' '}<a href="#/about">このアプリについて（保存する情報と使い道）</a>
       </footer>
     </div>
   );
