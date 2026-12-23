@@ -164,6 +164,8 @@ describe('About', () => {
     expect(html(null)).toContain('メールアドレス');
     expect(html(null)).not.toContain('お問い合わせ');
     expect(html({ label: 'フォーム', url: 'https://example.com/form' })).toContain('href="https://example.com/form"');
+    // 既定では、公開用に決めた連絡先が出る
+    expect(renderToStaticMarkup(createElement(About))).toContain('href="https://x.com/sota_inf"');
   });
 });
 

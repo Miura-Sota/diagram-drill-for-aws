@@ -1,5 +1,5 @@
-/** 問い合わせ先。公開する前に持ち主が決めて入れる（null の間は欄を出さない） */
-export const CONTACT: { label: string; url: string } | null = null;
+/** 問い合わせ先。変えるときはここだけ直す（null にすると欄を出さない） */
+export const CONTACT: { label: string; url: string } | null = { label: 'X（@sota_inf）', url: 'https://x.com/sota_inf' };
 
 /**
  * このアプリについて（保存する情報と使い道）。
@@ -36,7 +36,8 @@ export function About({ contact = CONTACT }: { contact?: { label: string; url: s
         <>
           <h2>お問い合わせ</h2>
           <p>
-            登録した情報の削除や、アプリへのご意見は <a href={contact.url} target="_blank" rel="noreferrer">{contact.label}</a> へお願いします。
+            登録した情報の削除や、アプリへのご意見は、<a href={contact.url} target="_blank" rel="noreferrer">{contact.label}</a> でご連絡ください。
+            ほかの人にも見える投稿には、メールアドレスなどの個人情報を書かないでください。
           </p>
         </>
       )}
