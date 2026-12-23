@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SERVICES } from '@dojo/shared';
 import { ApiError, createApi } from './api';
 import { authErrorMessage } from './authErrors';
+import { About } from './components/About';
 import { ReviewBody, reviewErrorMessage } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
@@ -146,9 +147,23 @@ describe('authErrorMessage', () => {
   it('既知のエラーは日本語にする', () => {
     expect(authErrorMessage({ name: 'NotAuthorizedException' })).toBe('メールアドレスかパスワードが違います');
   });
+  it('確認メールの1日の上限は、本人の試行回数の超過と分けて伝える', () => {
+    const limit = (message: string) => authErrorMessage(Object.assign(new Error(message), { name: 'LimitExceededException' }));
+    expect(limit('Exceeded daily email limit for the operation or the account.')).toContain('確認メールの上限');
+    expect(limit('Attempt limit exceeded, please try after some time.')).toContain('試行回数');
+  });
   it('未知のエラーやプロトタイプ名は汎用の文言', () => {
     expect(authErrorMessage({ name: 'constructor' })).toBe('うまくいきませんでした。もう一度試してください');
     expect(authErrorMessage(null)).toBe('うまくいきませんでした。もう一度試してください');
+  });
+});
+
+describe('About', () => {
+  const html = (contact: { label: string; url: string } | null) => renderToStaticMarkup(createElement(About, { contact }));
+  it('保存する情報を書き、連絡先があるときだけ出す', () => {
+    expect(html(null)).toContain('メールアドレス');
+    expect(html(null)).not.toContain('お問い合わせ');
+    expect(html({ label: 'フォーム', url: 'https://example.com/form' })).toContain('href="https://example.com/form"');
   });
 });
 
