@@ -55,7 +55,28 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
 ## AWSに公開する
 
-公開するのは持ち主だけ。東京リージョンに置く（CloudFront 用の WAF だけは、AWSの決まりで us-east-1）。
+公開するのは持ち主だけ。公開先は、このアプリ専用のAWSアカウント（下の「専用のアカウントを作る」）。東京リージョンに置く（CloudFront 用の WAF だけは、AWSの決まりで us-east-1）。
+
+### 専用のアカウントを作る
+
+組織（AWS Organizations）の管理アカウントには置かない。組織のルール（SCP）が効かず、アプリの問題が組織全体に広がりうるため、AWS もアプリを置かないよう勧めている。アカウントを増やすこと自体は無料で、支払いは管理アカウントにまとまる。
+
+1. 管理アカウントのコンソールで **AWS Organizations** →「AWS アカウント」→「AWS アカウントを追加」
+2. 「AWS アカウントを作成」のまま、名前を `diagram-drill`、メールアドレスをAWSでまだ使っていないものにして作る。IAM ロール名は変えない
+3. できたアカウントは移動せず、作られた場所（Root）に置いておく。Control Tower に登録された OU へ移すと、監査用の設定が入って費用が増えることがある
+4. **IAM Identity Center** →「AWS アカウント」で `diagram-drill` を選び、「ユーザーまたはグループを割り当て」で自分のユーザーに管理者の許可セット（`AWSAdministratorAccess` など）を割り当てる
+5. PCにプロファイルを足す（`管理用` は、設定済みの管理アカウントのプロファイル名。`sso_role_name` は手順4で選んだ許可セットの名前）
+
+   ```bash
+   aws sso login --profile 管理用
+   aws configure set sso_session "$(aws configure get sso_session --profile 管理用)" --profile diagram-drill
+   aws configure set sso_account_id "$(aws organizations list-accounts --profile 管理用 --query "Accounts[?Name=='diagram-drill'].Id" --output text)" --profile diagram-drill
+   aws configure set sso_role_name AWSAdministratorAccess --profile diagram-drill
+   aws configure set region ap-northeast-1 --profile diagram-drill
+   aws sts get-caller-identity --profile diagram-drill
+   ```
+
+   最後に、管理アカウントとは違う番号（`Account`）が出れば完了
 
 ### 初めての公開
 
@@ -64,7 +85,7 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
    ```bash
    aws configure list-profiles
-   export AWS_PROFILE=上で出た名前
+   export AWS_PROFILE=diagram-drill
    aws sso login
    aws sts get-caller-identity
    ```
@@ -108,9 +129,11 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 5. **公開する**: 作られるものを確かめてから実行する。権限の確認が出たら `y`
 
    ```bash
-   npm run diff
+   npm run diff -- --method=template
    npm run deploy
    ```
+
+   新しいアカウントでは、`Your account must be verified before you can add new CloudFront resources` と出て止まることがある。AWS の本人確認が済んでいないためで、AWS サポート（アカウントと請求の問い合わせは無料）に確認を頼み、済んでからもう一度 `npm run deploy` をする
 
 6. **確かめる**: 最後に出る `SiteUrl` を開く
    - 新規登録 → 確認メール → ログイン → 採点 → 履歴に残る、までを PC とスマホで試す
@@ -168,7 +191,7 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
 **急いで止めるとき**: Lambda のコンソールで、名前に `SubmissionsFn` と `ReviewsFn` が付く関数の「設定 → 同時実行 → 編集」を開き、「同時実行の予約」を `0` にする。結果の保存・履歴とAIレビューは止まるが、ログインと採点はそのまま動く。戻すときは予約を外す。
 
-**全部やめるとき**: `npm run destroy`。利用者のデータを誤って消さないよう、DynamoDB のテーブル・Cognito のユーザープール・画面用の S3 バケットは残る。要らなければコンソールで消す。
+**全部やめるとき**: `npm run destroy`。利用者のデータを誤って消さないよう、DynamoDB のテーブル・Cognito のユーザープール・画面用の S3 バケットは残る。要らなければコンソールで消す。アカウントごとやめるなら、管理アカウントの AWS Organizations で `diagram-drill` を選んで閉鎖する（90日間は再開でき、その後は中身ごと消える。使っていたメールアドレスは別のAWSアカウントに使い回せない）。
 
 ## AIレビュー
 
