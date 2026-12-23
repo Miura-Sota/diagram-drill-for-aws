@@ -6,6 +6,7 @@ import { ApiError, createApi } from './api';
 import { authErrorMessage } from './authErrors';
 import { ReviewBody, reviewErrorMessage } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
+import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
 import { serviceIcon } from './serviceIcons';
 
@@ -172,5 +173,72 @@ describe('nodeLayout', () => {
       expect(labelY).toBeGreaterThan(icon.y + icon.size);
       expect(hasOptions ? optionsY + 5 : labelY + 6).toBeLessThanOrEqual(20 + h);
     }
+  });
+});
+
+describe('図の表示範囲', () => {
+  const phone = { w: 350, h: 370 };
+  const pc = { w: 828, h: 560 };
+  const box = (x: number, y: number, w = 120, h = 64) => ({ x, y, w, h });
+
+  it('等倍で収まる図はそのまま、はみ出す図は全体が見えるまで縮める', () => {
+    expect(fitView([], phone)).toEqual(IDENTITY);
+    expect(fitView([box(40, 40)], phone)).toEqual(IDENTITY);
+    const wide = [box(40, 40), box(640, 300)];
+    const v = fitView(wide, phone);
+    expect(v.s).toBeLessThan(1);
+    expect(wide.every((n) => isVisible(n, v, phone))).toBe(true);
+  });
+
+  it('拡大しても、指の下にある図の場所はずれない', () => {
+    const at = { x: 100, y: 80 };
+    const world = toWorld({ x: 30, y: 20, s: 0.5 }, at);
+    expect(toWorld(viewWith(world, at, 1.7), at)).toEqual({ x: expect.closeTo(world.x), y: expect.closeTo(world.y) });
+  });
+
+  it('動かしすぎても図の端は見える', () => {
+    const v = clampView({ x: 9999, y: -50, s: 1 }, [box(40, 40)]);
+    expect(v).toEqual({ x: 80, y: 0, s: 1 });
+    expect(clampView({ x: 50, y: 50, s: 1 }, [])).toEqual(IDENTITY);
+  });
+
+  it('新しいアイコンは見えている範囲に、重ならずに並ぶ', () => {
+    for (const [size, visible] of [[phone, 6], [pc, 25]] as const) {
+      const nodes: ReturnType<typeof box>[] = [];
+      for (let i = 0; i < visible; i++) nodes.push(freeSpot(nodes, IDENTITY, size));
+      expect(nodes.every((n) => isVisible(n, IDENTITY, size))).toBe(true);
+      expect(new Set(nodes.map((n) => `${n.x},${n.y}`)).size).toBe(visible);
+    }
+    // PCでの並び方は以前と同じ
+    expect(freeSpot([], IDENTITY, pc)).toEqual(box(40, 40));
+    expect(freeSpot([box(40, 40)], IDENTITY, pc)).toEqual(box(190, 40));
+  });
+});
+
+describe('pickTarget', () => {
+  const node = (id: string, x: number, y: number) => ({ id, serviceId: 's3', x, y, w: 120, h: 64, options: {} });
+  const diagram = { nodes: [node('a', 0, 0), node('b', 300, 0)], edges: [{ id: 'e', from: 'a', to: 'b' }] };
+  const pick = (x: number, y: number, touch: boolean, selected?: string, s = 1) => {
+    const t = pickTarget(diagram, selected, { x, y }, s, touch);
+    return t.kind === 'edge' ? 'edge' : t.kind === 'empty' ? 'empty' : `${t.kind}:${t.node.id}`;
+  };
+
+  it('指ではつまみと矢印に少し外れても届く', () => {
+    expect(pick(134, 32, true)).toBe('connect:a');
+    expect(pick(134, 32, false)).toBe('edge');
+    expect(pick(200, 46, true)).toBe('edge');
+    expect(pick(200, 46, false)).toBe('empty');
+    expect(pick(135, 75, true, 'a')).toBe('resize:a');
+    expect(pick(135, 75, true)).toBe('empty');
+  });
+
+  it('縮小していても、画面上で同じ大きさの範囲に届く', () => {
+    expect(pick(150, 32, true, undefined, 0.5)).toBe('connect:a');
+    expect(pick(200, 60, true, undefined, 0.5)).toBe('edge');
+  });
+
+  it('縮小して選んでいても、アイコンの中央を押せば動かせる', () => {
+    expect(pick(60, 32, true, 'a', 0.3)).toBe('node:a');
+    expect(pick(300, 32, true)).toBe('node:b');
   });
 });

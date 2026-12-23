@@ -15,6 +15,7 @@ export function Practice({ problem }: { problem: Problem }) {
   const [result, setResult] = useState<ScoreResult | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
+  const resultRef = useRef<HTMLElement>(null);
   const session = useSession();
   const signedIn = session.status === 'ready' && Boolean(session.user);
   const history = useHistory(problem.id);
@@ -48,6 +49,8 @@ export function Practice({ problem }: { problem: Problem }) {
   // 採点はブラウザ内ですぐ出す。ログイン中なら提出として保存する（サーバーでも同じロジックで再採点）
   const grade = async () => {
     setResult(scoreProblem(diagram, problem));
+    // スマホでは結果が画面の下に隠れるので、見える位置まで動かす（見えていれば動かない）
+    requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
     if (session.status !== 'ready' || !session.user) return;
     const mine = ++attempt.current;
     setSaveState('saving');
@@ -89,7 +92,7 @@ export function Practice({ problem }: { problem: Problem }) {
       </div>
 
       {result && (
-        <section className="result">
+        <section className="result" ref={resultRef}>
           <h3>
             {result.score}点 <span className="muted">（{result.passed} / {result.total} 項目）</span>
           </h3>

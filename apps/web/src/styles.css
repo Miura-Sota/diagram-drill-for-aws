@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #111827; background: #f3f4f6; }
-button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; }
+button { touch-action: manipulation; font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; }
 button:hover { background: #f9fafb; }
 button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 button.primary:hover { background: #1d4ed8; }
@@ -16,21 +16,26 @@ button.danger { color: #b91c1c; }
 .problem-card:hover { border-color: #2563eb; }
 .stars { color: #f59e0b; font-size: 14px; }
 
-.practice { max-width: 1280px; margin: 0 auto; padding: 16px 24px 48px; display: grid; gap: 16px; }
+.practice { max-width: 1280px; margin: 0 auto; padding: 16px 24px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .brief, .result, .answer { background: #fff; border-radius: 10px; padding: 16px 20px; border: 1px solid #e5e7eb; }
 .brief h2 { margin-top: 0; }
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .editor { display: grid; grid-template-columns: 160px 1fr 220px; gap: 12px; }
 .answer .editor { grid-template-columns: 1fr; }
 .palette, .inspector { background: #fff; border-radius: 10px; padding: 12px; border: 1px solid #e5e7eb; display: flex; flex-direction: column; gap: 6px; }
 .palette h3, .inspector h3 { margin: 0 0 4px; font-size: 14px; }
+.palette-items { display: flex; flex-direction: column; gap: 6px; }
 .palette-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; text-align: left; font-size: 12px; }
 .palette-item img { flex: none; pointer-events: none; }
 .tip { font-size: 12px; color: #6b7280; margin: 8px 0 0; }
-.canvas-wrap { background: #fff; border-radius: 10px; border: 1px solid #e5e7eb; overflow: hidden;
+.canvas-wrap { position: relative; background: #fff; border-radius: 10px; border: 1px solid #e5e7eb; overflow: hidden;
   background-image: radial-gradient(#e5e7eb 1px, transparent 1px); background-size: 20px 20px; }
-.canvas { width: 100%; display: block; touch-action: none; user-select: none; }
+.canvas { width: 100%; display: block; -webkit-user-select: none; user-select: none; }
+/* 編集中の図の上では、画面のスクロールや拡大ではなく図の操作に指を使う */
+.canvas.editable { height: 560px; touch-action: none; -webkit-touch-callout: none; }
+.view-controls { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; }
+.view-controls button { min-width: 36px; min-height: 32px; padding: 2px 8px; font-size: 13px; background: rgba(255, 255, 255, .9); }
 .node-icon { pointer-events: none; }
 .node-label { font-size: 12px; font-weight: 600; fill: #111827; pointer-events: none; }
 .node-opts { font-size: 10px; fill: #6b7280; pointer-events: none; }
@@ -81,3 +86,41 @@ button.link { border: none; background: none; padding: 0; color: #2563eb; text-d
 .ai-review-body h4 { margin: 12px 0 4px; }
 .ai-review-body ul { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; }
 .ai-review-body .reason { display: block; }
+
+/* 指で操作する端末では、押すものを大きくする（当たり判定は components/view.ts の pickTarget） */
+@media (pointer: coarse) {
+  button:not(.link) { min-height: 44px; }
+  .view-controls button { min-width: 44px; min-height: 44px; }
+  .option { min-height: 44px; }
+  .option input { width: 22px; height: 22px; flex: none; }
+  .handle-connect { r: 9px; }
+  .handle-resize { width: 16px; height: 16px; }
+}
+
+/* 狭い画面: サービス → 図 → 設定 を縦に並べる。サービスは横にスクロールする1列にして、図の場所を広く取る */
+@media (max-width: 860px) {
+  .topbar { padding: 10px 12px; }
+  .list { padding: 16px 12px; }
+  .practice { padding: 12px 12px 32px; gap: 12px; }
+  .brief, .result, .answer, .history, .ai-review { padding: 12px 14px; }
+  .credits { padding: 0 12px 16px; }
+
+  .editor { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .palette { padding: 8px; }
+  .palette h3 { display: none; }
+  .palette-items { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .palette-item { flex: none; flex-direction: column; justify-content: center; gap: 2px; min-width: 72px; padding: 4px; text-align: center; font-size: 11px; }
+  .tip { margin: 0; }
+  /* 図の外側に、画面をスクロールするために触れる場所を必ず残す */
+  .canvas.editable { height: clamp(260px, 56vh, 560px); height: clamp(260px, 56svh, 560px); }
+
+  /* 削除は、オプションが多くてもスクロールせず押せるよう見出しの横に置く */
+  .inspector { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 68px; }
+  .inspector > * { grid-column: 1 / -1; margin: 0; }
+  .inspector > h3 { grid-area: 1 / 1; }
+  .inspector > .danger { grid-area: 1 / 2; }
+
+  /* 模範解答は、縮めすぎて文字が読めなくならない幅にして横スクロールで見る */
+  .answer .canvas-wrap { overflow-x: auto; }
+  .answer .canvas { min-width: 640px; }
+}

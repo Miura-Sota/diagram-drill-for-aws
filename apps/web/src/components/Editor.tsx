@@ -1,14 +1,17 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Diagram, DiagramNode } from '@dojo/shared';
 import { findService } from '@dojo/shared';
 import { serviceIcon } from '../serviceIcons';
-import { boundaryPoint, center, hit, nodeLayout } from './geometry';
+import { boundaryPoint, center, nodeLayout } from './geometry';
+import { clampScale, clampView, fitView, freeSpot, IDENTITY, isVisible, nodeAt, pickTarget, toWorld, viewWith, type View } from './view';
 
 type Selection = { kind: 'node' | 'edge'; id: string } | null;
 type Drag =
   | { mode: 'move'; id: string; dx: number; dy: number }
   | { mode: 'resize'; id: string; sx: number; sy: number; w: number; h: number }
   | { mode: 'connect'; from: string; x: number; y: number }
+  | { mode: 'pan'; x: number; y: number; view: View; edgeId?: string }
+  | { mode: 'pinch'; distance: number; world: { x: number; y: number }; s: number }
   | null;
 
 /** 10pxフォントでのおおよその幅（半角≒6px、全角≒10px） */
@@ -24,10 +27,9 @@ interface Props {
   onChange?: (d: Diagram) => void;
   palette?: string[];
   readOnly?: boolean;
-  height?: number;
 }
 
-export function Editor({ diagram, onChange, palette = [], readOnly = false, height = 560 }: Props) {
+export function Editor({ diagram, onChange, palette = [], readOnly = false }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   // 編集用と模範解答用のEditorが同時に表示されるので、マーカーIDをインスタンスごとに分ける
   const uid = useId().replace(/:/g, '');
@@ -35,6 +37,11 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
   const arrowSelId = `arrow-sel-${uid}`;
   const [sel, setSel] = useState<Selection>(null);
   const [drag, setDrag] = useState<Drag>(null);
+  const [view, setView] = useState<View>(IDENTITY);
+  // 触れている指（マウスも1本と数える）の、キャンバス内の位置
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  // 押し始めの位置。少し動くまではタップとみなす（指の震えで図が動いて、採点結果が消えるのを防ぐ）
+  const press = useRef({ x: 0, y: 0, touch: false, moved: false });
   const update = (d: Diagram) => onChange?.(d);
   // 未知のサービスのノードは描かない（壊れたデータでも落ちないように）
   const nodes = diagram.nodes.filter((n) => findService(n.serviceId));
@@ -44,24 +51,37 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
     ? `0 0 ${Math.max(400, ...nodes.map((n) => n.x + n.w + 40))} ${Math.max(200, ...nodes.map((n) => n.y + n.h + 40))}`
     : undefined;
 
+  /** キャンバスの左上からの位置（px） */
   const toLocal = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
+  const canvasSize = () => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  };
 
-  const addNode = (serviceId: string, x?: number, y?: number) => {
-    const i = diagram.nodes.length;
-    const node: DiagramNode = {
-      id: newId('n'),
-      serviceId,
-      x: x ?? 40 + (i % 5) * 150,
-      y: y ?? 40 + Math.floor(i / 5) * 110,
-      w: 120,
-      h: 64,
-      options: {},
-    };
+  // 開いたとき、描きかけの図が画面からはみ出していれば全体が見えるようにする
+  useLayoutEffect(() => {
+    if (!readOnly) setView(fitView(nodes, canvasSize()));
+  }, []);
+
+  const zoom = (factor: number) => {
+    const { w, h } = canvasSize();
+    const middle = { x: w / 2, y: h / 2 };
+    setView((v) => clampView(viewWith(toWorld(v, middle), middle, clampScale(v.s * factor)), nodes));
+  };
+
+  const addNode = (serviceId: string, at?: { x: number; y: number }) => {
+    const size = canvasSize();
+    // 空の図に置くときは、前の図で動かした表示を元に戻す
+    const v = nodes.length === 0 && !at ? IDENTITY : view;
+    const spot = { ...freeSpot(nodes, v, size), ...at };
+    const node: DiagramNode = { id: newId('n'), serviceId, ...spot, options: {} };
     update({ ...diagram, nodes: [...diagram.nodes, node] });
     setSel({ kind: 'node', id: node.id });
+    // 見えている範囲に空きがなければ、置いたものが見えるよう全体表示にする
+    setView(at || isVisible(node, v, size) ? v : fitView([...nodes, node], size));
   };
 
   const patchNode = (id: string, patch: Partial<DiagramNode>) =>
@@ -92,36 +112,92 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (readOnly || e.button !== 0) return;
+    const local = toLocal(e);
+    // 最初の指なら、取りこぼした前回の指が残っていても消す
+    if (e.isPrimary) pointers.current.clear();
+    pointers.current.set(e.pointerId, local);
+    svgRef.current?.setPointerCapture(e.pointerId);
+
+    if (pointers.current.size > 1) {
+      // 2本目の指が触れたら、1本目の操作をやめて拡大・縮小にする
+      const [a, b] = [...pointers.current.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      press.current.moved = true;
+      setDrag({ mode: 'pinch', distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), world: toWorld(view, mid), s: view.s });
+      return;
+    }
+
+    const touch = e.pointerType === 'touch';
+    press.current = { ...local, touch, moved: false };
+    const p = toWorld(view, local);
+    const target = pickTarget({ nodes, edges: diagram.edges }, sel?.kind === 'node' ? sel.id : undefined, p, view.s, touch);
+    // 矢印の上でもドラッグすれば表示が動く（狭い画面では、矢印のない空白が少ないため）。動かさずに離せば選択
+    if (target.kind === 'empty' || target.kind === 'edge')
+      return setDrag({ mode: 'pan', ...local, view, edgeId: target.kind === 'edge' ? target.id : undefined });
+    const n = target.node;
+    if (target.kind === 'connect') return setDrag({ mode: 'connect', from: n.id, ...p });
+    if (target.kind === 'resize') return setDrag({ mode: 'resize', id: n.id, sx: p.x, sy: p.y, w: n.w, h: n.h });
+    setSel({ kind: 'node', id: n.id });
+    setDrag({ mode: 'move', id: n.id, dx: p.x - n.x, dy: p.y - n.y });
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const p = toLocal(e);
+    if (!drag || !pointers.current.has(e.pointerId)) return;
+    const local = toLocal(e);
+    pointers.current.set(e.pointerId, local);
+    if (drag.mode === 'pinch') {
+      const [a, b] = [...pointers.current.values()];
+      if (!b) return;
+      const s = clampScale((drag.s * Math.hypot(a.x - b.x, a.y - b.y)) / drag.distance);
+      setView(clampView(viewWith(drag.world, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, s), nodes));
+      return;
+    }
+    const start = press.current;
+    if (!start.moved && Math.hypot(local.x - start.x, local.y - start.y) < (start.touch ? 6 : 3)) return;
+    start.moved = true;
+    if (drag.mode === 'pan') {
+      const { view: v } = drag;
+      setView(clampView({ ...v, x: v.x - (local.x - drag.x) / v.s, y: v.y - (local.y - drag.y) / v.s }, nodes));
+      return;
+    }
+    const p = toWorld(view, local);
     if (drag.mode === 'move') patchNode(drag.id, { x: Math.max(0, p.x - drag.dx), y: Math.max(0, p.y - drag.dy) });
     if (drag.mode === 'resize')
       patchNode(drag.id, { w: Math.max(MIN_W, drag.w + p.x - drag.sx), h: Math.max(MIN_H, drag.h + p.y - drag.sy) });
-    if (drag.mode === 'connect') setDrag({ ...drag, x: p.x, y: p.y });
+    if (drag.mode === 'connect') setDrag({ ...drag, ...p });
   };
 
+  /** 矢印を p で離したときにつながるアイコン。指では少し外れていてもよい */
+  const connectTarget = (from: string, p: { x: number; y: number }) =>
+    nodeAt(nodes.filter((n) => n.id !== from), p, press.current.touch ? 12 / view.s : 0);
+
   const onPointerUp = (e: React.PointerEvent) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    if (drag?.mode === 'pan' && !press.current.moved) setSel(drag.edgeId ? { kind: 'edge', id: drag.edgeId } : null);
     if (drag?.mode === 'connect') {
-      const p = toLocal(e);
-      const target = [...nodes].reverse().find((n) => n.id !== drag.from && hit(n, p));
-      const dup = target && diagram.edges.some((x) => x.from === drag.from && x.to === target.id);
-      if (target && !dup) {
-        const edge = { id: newId('e'), from: drag.from, to: target.id };
-        update({ ...diagram, edges: [...diagram.edges, edge] });
-        setSel({ kind: 'edge', id: edge.id });
+      if (press.current.moved) {
+        const target = connectTarget(drag.from, toWorld(view, toLocal(e)));
+        const dup = target && diagram.edges.some((x) => x.from === drag.from && x.to === target.id);
+        if (target && !dup) {
+          const edge = { id: newId('e'), from: drag.from, to: target.id };
+          update({ ...diagram, edges: [...diagram.edges, edge] });
+          setSel({ kind: 'edge', id: edge.id });
+        }
+      } else {
+        setSel({ kind: 'node', id: drag.from });
       }
     }
     setDrag(null);
   };
 
-  const startDrag = (e: React.PointerEvent, d: NonNullable<Drag>) => {
-    if (readOnly) return;
-    e.stopPropagation();
-    svgRef.current?.setPointerCapture(e.pointerId);
-    setDrag(d);
+  // 着信やOSの操作で中断されたら、途中の操作をやめる
+  const onPointerCancel = (e: React.PointerEvent) => {
+    if (pointers.current.delete(e.pointerId)) setDrag(null);
   };
 
+  const connecting = drag?.mode === 'connect' ? { from: byId.get(drag.from), to: connectTarget(drag.from, drag) } : undefined;
   const selectedNode = sel?.kind === 'node' ? byId.get(sel.id) : undefined;
   const selectedService = selectedNode ? findService(selectedNode.serviceId) : undefined;
 
@@ -130,45 +206,50 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
       {!readOnly && (
         <aside className="palette">
           <h3>サービス</h3>
-          {palette.map((id) => {
-            const s = findService(id);
-            if (!s) return null;
-            return (
-              <button
-                key={id}
-                className="palette-item"
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData('text/x-service', id)}
-                onClick={() => addNode(id)}
-                title={s.name}
-              >
-                <img src={serviceIcon(id)} alt="" width={28} height={28} />
-                {s.short}
-              </button>
-            );
-          })}
-          <p className="tip">クリックかドラッグで配置。右端の●から別のアイコンへドラッグで矢印。</p>
+          <div className="palette-items">
+            {palette.map((id) => {
+              const s = findService(id);
+              if (!s) return null;
+              return (
+                <button
+                  key={id}
+                  className="palette-item"
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData('text/x-service', id)}
+                  onClick={() => addNode(id)}
+                  title={s.name}
+                >
+                  <img src={serviceIcon(id)} alt="" width={28} height={28} />
+                  {s.short}
+                </button>
+              );
+            })}
+          </div>
+          <p className="tip">
+            押すかドラッグで配置。右端の●から別のアイコンへドラッグで矢印。何もない所をドラッグすると表示が動き、2本指で拡大・縮小できます。
+          </p>
         </aside>
       )}
 
       <div
         className="canvas-wrap"
+        style={readOnly ? undefined : { backgroundSize: `${20 * view.s}px ${20 * view.s}px`, backgroundPosition: `${-view.x * view.s}px ${-view.y * view.s}px` }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           const id = e.dataTransfer.getData('text/x-service');
           if (!id || readOnly) return;
-          const p = toLocal(e);
-          addNode(id, Math.max(0, p.x - 60), Math.max(0, p.y - 32));
+          const p = toWorld(view, toLocal(e));
+          addNode(id, { x: Math.max(0, p.x - 60), y: Math.max(0, p.y - 32) });
         }}
       >
         <svg
           ref={svgRef}
-          className="canvas"
-          style={readOnly ? undefined : { height }}
+          className={readOnly ? 'canvas' : 'canvas editable'}
           viewBox={viewBox}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerDown={() => setSel(null)}
+          onPointerCancel={onPointerCancel}
+          onPointerDown={onPointerDown}
         >
           <defs>
             <marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -179,20 +260,15 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
             </marker>
           </defs>
 
+          <g transform={readOnly ? undefined : `scale(${view.s}) translate(${-view.x} ${-view.y})`}>
           {nodes.map((n) => {
             const s = findService(n.serviceId)!;
-            const active = sel?.kind === 'node' && sel.id === n.id;
+            const active = (sel?.kind === 'node' && sel.id === n.id) || connecting?.to?.id === n.id;
             const opts = s.options.filter((o) => n.options[o.id]).map((o) => o.label);
             const { icon, labelY, optionsY } = nodeLayout(n, opts.length > 0);
             return (
               <g
                 key={n.id}
-                onPointerDown={(e) => {
-                  if (readOnly) return;
-                  setSel({ kind: 'node', id: n.id });
-                  const p = toLocal(e);
-                  startDrag(e, { mode: 'move', id: n.id, dx: p.x - n.x, dy: p.y - n.y });
-                }}
                 style={{ cursor: readOnly ? 'default' : 'move' }}
               >
                 <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={8} fill="#fff" stroke={active ? '#2563eb' : '#d1d5db'} strokeWidth={active ? 3 : 1.5} />
@@ -224,29 +300,20 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
             const p2 = boundaryPoint(b, center(a));
             const active = sel?.kind === 'edge' && sel.id === edge.id;
             return (
-              <g
+              <line
                 key={edge.id}
-                onPointerDown={(e) => {
-                  if (readOnly) return;
-                  e.stopPropagation();
-                  setSel({ kind: 'edge', id: edge.id });
-                }}
-              >
-                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="transparent" strokeWidth={14} />
-                <line
-                  x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
-                  stroke={active ? '#2563eb' : '#374151'}
-                  strokeWidth={active ? 2.5 : 1.6}
-                  markerEnd={`url(#${active ? arrowSelId : arrowId})`}
-                />
-              </g>
+                x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
+                stroke={active ? '#2563eb' : '#374151'}
+                strokeWidth={active ? 2.5 : 1.6}
+                markerEnd={`url(#${active ? arrowSelId : arrowId})`}
+              />
             );
           })}
 
-          {drag?.mode === 'connect' && byId.get(drag.from) && (
+          {drag?.mode === 'connect' && connecting?.from && (
             <line
-              x1={center(byId.get(drag.from)!).x}
-              y1={center(byId.get(drag.from)!).y}
+              x1={center(connecting.from).x}
+              y1={center(connecting.from).y}
               x2={drag.x}
               y2={drag.y}
               stroke="#2563eb"
@@ -255,44 +322,29 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, heig
             />
           )}
 
+          {/* つまみは見た目だけ。押した場所の判定は pickTarget でまとめて行う */}
           {!readOnly &&
-            nodes.map((n) => {
-              const active = sel?.kind === 'node' && sel.id === n.id;
-              return (
-                <g key={`h-${n.id}`}>
-                {!readOnly && (
-                  <circle
-                    cx={n.x + n.w}
-                    cy={n.y + n.h / 2}
-                    r={6}
-                    className="handle-connect"
-                    onPointerDown={(e) => {
-                      const p = toLocal(e);
-                      startDrag(e, { mode: 'connect', from: n.id, x: p.x, y: p.y });
-                    }}
-                  />
+            nodes.map((n) => (
+              <g key={`h-${n.id}`}>
+                <circle cx={n.x + n.w} cy={n.y + n.h / 2} r={6} className="handle-connect" />
+                {sel?.kind === 'node' && sel.id === n.id && (
+                  <rect x={n.x + n.w - 6} y={n.y + n.h - 6} width={10} height={10} className="handle-resize" />
                 )}
-                {active && !readOnly && (
-                  <rect
-                    x={n.x + n.w - 6}
-                    y={n.y + n.h - 6}
-                    width={10}
-                    height={10}
-                    className="handle-resize"
-                    onPointerDown={(e) => {
-                      const p = toLocal(e);
-                      startDrag(e, { mode: 'resize', id: n.id, sx: p.x, sy: p.y, w: n.w, h: n.h });
-                    }}
-                  />
-                )}
-                </g>
-              );
-            })}
+              </g>
+            ))}
+          </g>
         </svg>
+        {!readOnly && (
+          <div className="view-controls" role="group" aria-label="表示の大きさ">
+            <button onClick={() => zoom(1 / 1.25)} aria-label="縮小">−</button>
+            <button onClick={() => setView(fitView(nodes, canvasSize()))}>全体</button>
+            <button onClick={() => zoom(1.25)} aria-label="拡大">＋</button>
+          </div>
+        )}
       </div>
 
       {!readOnly && (
-        <aside className="inspector">
+        <aside className="inspector" aria-label="選んだアイコン・矢印の設定">
           {selectedNode && selectedService ? (
             <>
               <h3>{selectedService.name}</h3>
