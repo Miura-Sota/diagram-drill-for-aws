@@ -46,7 +46,7 @@ button.danger { color: #b91c1c; }
 
 .checklist { list-style: none; padding: 0; display: grid; gap: 8px; }
 .checklist li { display: flex; gap: 10px; align-items: flex-start; }
-.checklist .mark { font-weight: 700; width: 1.2em; }
+.checklist .mark { flex: none; font-weight: 700; width: 1.2em; }
 .checklist .ok .mark { color: #16a34a; }
 .checklist .ng .mark { color: #dc2626; }
 .hint { display: block; color: #b91c1c; }
