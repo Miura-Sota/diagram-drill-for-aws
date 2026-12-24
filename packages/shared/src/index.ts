@@ -6,3 +6,4 @@ export * from './build';
 export * from './problems';
 export * from './review';
 export * from './customProblem';
+export * from './signUp';

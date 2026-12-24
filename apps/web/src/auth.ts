@@ -1,6 +1,7 @@
 import { Amplify } from 'aws-amplify';
 import {
   confirmResetPassword,
+  confirmSignIn,
   confirmSignUp,
   fetchAuthSession,
   getCurrentUser,
@@ -8,8 +9,8 @@ import {
   resetPassword,
   signIn,
   signOut,
-  signUp,
 } from 'aws-amplify/auth';
+import { requestSignUp } from './api';
 import type { AppConfig } from './config';
 
 export interface User {
@@ -18,9 +19,15 @@ export interface User {
 
 export interface Auth {
   current(): Promise<User | null>;
-  /** 'confirm' はメールの確認コード入力が必要 */
-  signIn(email: string, password: string): Promise<'done' | 'confirm'>;
-  signUp(email: string, password: string): Promise<'done' | 'confirm'>;
+  /**
+   * - confirm: メールの確認コード入力が必要（前の登録方法で、確認が済んでいない人）
+   * - newPassword: 登録コードでログインしようとした。completeSignUp で本当のパスワードを決める
+   */
+  signIn(email: string, password: string): Promise<'done' | 'confirm' | 'newPassword'>;
+  /** 新規登録を申し込む。登録コードがメールで届く */
+  signUp(email: string): Promise<void>;
+  /** 登録コードを確かめ、パスワードを決めてログインする。コードが違えば name が InvalidSignUpCode のエラー */
+  completeSignUp(email: string, code: string, newPassword: string): Promise<void>;
   confirm(email: string, code: string): Promise<void>;
   resend(email: string): Promise<void>;
   /** パスワード再設定の確認コードをメールで送る */
@@ -29,6 +36,8 @@ export interface Auth {
   signOut(): Promise<void>;
   idToken(): Promise<string | null>;
 }
+
+const NEW_PASSWORD = 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED';
 
 /** Amplify（Cognito）を使う認証。設定があるときだけ動的に読み込まれる */
 export function createAuth(cfg: AppConfig): Auth {
@@ -48,11 +57,20 @@ export function createAuth(cfg: AppConfig): Auth {
       const r = await signIn({ username: email, password });
       if (r.isSignedIn) return 'done';
       if (r.nextStep.signInStep === 'CONFIRM_SIGN_UP') return 'confirm';
+      if (r.nextStep.signInStep === NEW_PASSWORD) return 'newPassword';
       throw new Error(`unsupported sign-in step: ${r.nextStep.signInStep}`);
     },
-    async signUp(email, password) {
-      const r = await signUp({ username: email, password, options: { userAttributes: { email } } });
-      return r.nextStep.signUpStep === 'CONFIRM_SIGN_UP' ? 'confirm' : 'done';
+    async signUp(email) {
+      await requestSignUp(cfg.apiUrl, email);
+    },
+    async completeSignUp(email, code, newPassword) {
+      // 登録コードは Cognito の仮のパスワード。本当のパスワードは、ここから Cognito へ直接送る（アプリの API は通らない）
+      const r = await signIn({ username: email, password: code }).catch((e: unknown) => {
+        throw (e as { name?: unknown } | null)?.name === 'NotAuthorizedException' ? Object.assign(new Error('invalid sign-up code'), { name: 'InvalidSignUpCode' }) : e;
+      });
+      if (r.nextStep.signInStep !== NEW_PASSWORD) throw new Error(`unsupported sign-in step: ${r.nextStep.signInStep}`);
+      const done = await confirmSignIn({ challengeResponse: newPassword });
+      if (!done.isSignedIn) throw new Error(`unsupported sign-in step: ${done.nextStep.signInStep}`);
     },
     async confirm(email, code) {
       await confirmSignUp({ username: email, confirmationCode: code });

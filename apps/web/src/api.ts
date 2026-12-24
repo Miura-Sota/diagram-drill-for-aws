@@ -52,6 +52,23 @@ const isSubmission = (v: unknown): v is Submission => {
   );
 };
 
+/** 断られたときの返事を ApiError にする */
+async function apiError(res: Response): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+  return new ApiError(res.status, `request failed: ${res.status}`, typeof body?.code === 'string' ? body.code : undefined);
+}
+
+/**
+ * 新規登録を申し込む（ログイン不要）。登録コードがメールで届く。
+ * 登録済みのメールアドレスでも同じように成功する（登録の有無を、ほかの人に知られないため）
+ */
+export async function requestSignUp(apiUrl: string, email: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const res = await fetchImpl(`${apiUrl}/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).catch(() => {
+    throw Object.assign(new Error('network error'), { name: 'NetworkError' });
+  });
+  if (!res.ok) throw await apiError(res);
+}
+
 /** API Gateway（Cognito の IDトークンで認可）を呼ぶ */
 export function createApi(apiUrl: string, getToken: () => Promise<string | null>, fetchImpl: typeof fetch = fetch): Api {
   const call = async (path: string, init: RequestInit = {}) => {
@@ -61,10 +78,7 @@ export function createApi(apiUrl: string, getToken: () => Promise<string | null>
       ...init,
       headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
-      throw new ApiError(res.status, `request failed: ${res.status}`, typeof body?.code === 'string' ? body.code : undefined);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.json() as Promise<unknown>;
   };
 

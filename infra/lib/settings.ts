@@ -10,6 +10,14 @@ export type AiReviewProvider = (typeof AI_REVIEW_PROVIDERS)[number];
 export const CLOUDFRONT_PLANS = ['free', 'payg'] as const;
 export type CloudFrontPlan = (typeof CLOUDFRONT_PLANS)[number];
 
+/**
+ * 新規登録を受け付けるか。
+ * - closed: 受け付けない。利用者を作れるのは、AWS の画面から作る持ち主だけになる。登録済みの人はそのまま使える
+ * - open: だれでも登録できる（1日の数と回数に上限がある。README の「新規登録を開ける・閉じる」）
+ */
+export const SIGN_UP = ['closed', 'open'] as const;
+export type SignUp = (typeof SIGN_UP)[number];
+
 export interface DeploySettings {
   /** 請求の警告メールの宛先。無ければ予算アラートを作らない */
   alertEmail?: string;
@@ -17,9 +25,10 @@ export interface DeploySettings {
   monthlyBudgetUsd: number;
   aiReview: AiReviewProvider;
   cloudFrontPlan: CloudFrontPlan;
+  signUp: SignUp;
 }
 
-const KEYS = ['alertEmail', 'monthlyBudgetUsd', 'aiReview', 'cloudFrontPlan'];
+const KEYS = ['alertEmail', 'monthlyBudgetUsd', 'aiReview', 'cloudFrontPlan', 'signUp'];
 
 function oneOf<T extends string>(name: string, allowed: readonly T[], v: unknown, fallback: T): T {
   if (v === undefined) return fallback;
@@ -81,5 +90,6 @@ export function parseSettings(input: unknown): DeploySettings {
     monthlyBudgetUsd,
     aiReview,
     cloudFrontPlan: oneOf('cloudFrontPlan', CLOUDFRONT_PLANS, raw.cloudFrontPlan, 'free'),
+    signUp: oneOf('signUp', SIGN_UP, raw.signUp, 'closed'),
   };
 }

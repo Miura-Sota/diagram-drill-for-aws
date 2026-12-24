@@ -2,19 +2,25 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Auth } from '../auth';
 import { authErrorMessage } from '../authErrors';
 
-/** forgot はパスワード再設定のメールを頼む画面、reset は届いたコードと新しいパスワードを入れる画面 */
-type Mode = 'signin' | 'signup' | 'confirm' | 'forgot' | 'reset';
+/**
+ * signup は登録コードのメールを頼む画面、complete は届いた登録コードと、これから使うパスワードを入れる画面。
+ * forgot はパスワード再設定のメールを頼む画面、reset は届いたコードと新しいパスワードを入れる画面。
+ * confirm は、前の登録方法で確認が済んでいない人だけが通る
+ */
+type Mode = 'signin' | 'signup' | 'complete' | 'confirm' | 'forgot' | 'reset';
 
 const TITLES: Record<Mode, string> = {
   signin: 'ログイン',
   signup: '新規登録',
+  complete: '新規登録',
   confirm: 'メールアドレスの確認',
   forgot: 'パスワードの再設定',
   reset: 'パスワードの再設定',
 };
 const SUBMIT: Record<Mode, string> = {
   signin: 'ログイン',
-  signup: '登録する',
+  signup: '登録コードを送る',
+  complete: '登録してログイン',
   confirm: '確認する',
   forgot: '確認コードを送る',
   reset: '変更してログイン',
@@ -22,12 +28,14 @@ const SUBMIT: Record<Mode, string> = {
 
 interface Props {
   auth: Auth;
+  /** 新規登録を受け付けているか */
+  signUpOpen: boolean;
   onClose: () => void;
   onSignedIn: () => void;
 }
 
 /** ログイン・新規登録・確認コード入力・パスワードの再設定 */
-export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
+export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
@@ -69,6 +77,14 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
       setInfo('メールに届いた確認コードを入力してください');
       return;
     }
+    if (step === 'newPassword') {
+      // 登録の画面を閉じたあと、登録コードをパスワードの欄に入れて続きをする人
+      setMode('complete');
+      setCode(password);
+      setPassword('');
+      setInfo('登録コードを確かめました。これから使うパスワードを決めてください');
+      return;
+    }
     onSignedIn();
   };
 
@@ -77,13 +93,18 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
     if (mode === 'signin') return run(signInNow);
     if (mode === 'signup')
       return run(async () => {
-        const step = await auth.signUp(email, password);
-        if (step === 'confirm') {
-          setMode('confirm');
-          setInfo('メールに確認コードを送りました');
-        } else {
-          await signInNow();
-        }
+        await auth.signUp(email);
+        setMode('complete');
+        // ログインの画面で入れたパスワードを、これから使うパスワードの欄に残さない
+        setPassword('');
+        setCode('');
+        // 登録の有無が分かる言い方をしない
+        setInfo('まだ登録していないメールアドレスなら、登録コードが届きます。数分待っても届かないときは、迷惑メールのフォルダを確かめるか、日本時間の18時以降に送り直してください（1日に送れるメールの数に上限があります）');
+      });
+    if (mode === 'complete')
+      return run(async () => {
+        await auth.completeSignUp(email, code, password);
+        onSignedIn();
       });
     if (mode === 'forgot')
       return run(async () => {
@@ -115,8 +136,8 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
     });
   };
 
-  const needsCode = mode === 'confirm' || mode === 'reset';
-  const newPassword = mode === 'signup' || mode === 'reset';
+  const needsCode = mode === 'complete' || mode === 'confirm' || mode === 'reset';
+  const newPassword = mode === 'complete' || mode === 'reset';
 
   return (
     <dialog ref={ref} className="auth-dialog" onClose={onClose} aria-labelledby="auth-title">
@@ -129,14 +150,14 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
         </label>
         {needsCode && (
           <label>
-            確認コード
-            <input inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value.trim())} />
+            {mode === 'complete' ? '登録コード' : '確認コード'}
+            <input inputMode={mode === 'complete' ? 'text' : 'numeric'} autoCapitalize="none" spellCheck={false} autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value.trim())} />
           </label>
         )}
-        {mode !== 'confirm' && mode !== 'forgot' && (
+        {(mode === 'signin' || newPassword) && (
           <label>
             <span>
-              {mode === 'reset' ? '新しいパスワード' : 'パスワード'}{newPassword && <span className="muted small">（8文字以上・英大文字／英小文字／数字／記号を含む）</span>}
+              {mode === 'reset' ? '新しいパスワード' : mode === 'complete' ? 'これから使うパスワード' : 'パスワード'}{newPassword && <span className="muted small">（8文字以上・英大文字／英小文字／数字／記号を含む）</span>}
             </span>
             <input
               type="password"
@@ -161,15 +182,24 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
             保存する情報と使い道は「<a href="#/about" target="_blank" rel="noreferrer">このアプリについて</a>」に書いています。
           </p>
         )}
+        {mode === 'signin' && !signUpOpen && (
+          <p className="muted small">今は新規登録を受け付けていません。ログインしなくても、お題を解いて採点できます。</p>
+        )}
         <p className="small dialog-links">
           {mode === 'signin' && (
             <>
-              <button type="button" className="link" onClick={() => go('signup')}>はじめての方は新規登録</button>
+              {signUpOpen && <button type="button" className="link" onClick={() => go('signup')}>はじめての方は新規登録</button>}
               <button type="button" className="link" onClick={() => go('forgot')}>パスワードを忘れた方</button>
             </>
           )}
           {mode === 'signup' && (
             <button type="button" className="link" onClick={() => go('signin')}>登録済みの方はログイン</button>
+          )}
+          {mode === 'complete' && (
+            <>
+              <button type="button" className="link" disabled={busy} onClick={() => go('signup')}>コードが届かない場合は送り直す</button>
+              <button type="button" className="link" disabled={busy} onClick={() => go('signin')}>登録済みの方はログイン</button>
+            </>
           )}
           {mode === 'forgot' && (
             <button type="button" className="link" onClick={() => go('signin')}>ログインに戻る</button>

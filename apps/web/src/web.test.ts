@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { findProblem, SERVICES, type ReasonReview } from '@dojo/shared';
-import { ApiError, createApi, type Api } from './api';
+import { ApiError, createApi, requestSignUp, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage } from './authErrors';
 import { CustomStatus } from './App';
@@ -22,7 +22,12 @@ const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/',
 
 describe('parseConfig', () => {
   it('正しい設定を受け付け、末尾のスラッシュを落とす', () => {
-    expect(parseConfig(valid)).toEqual({ ...valid, apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com', aiReview: false });
+    expect(parseConfig(valid)).toEqual({ ...valid, apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com', aiReview: false, signUp: true });
+  });
+
+  it('新規登録は、false のときだけ入口を閉じる', () => {
+    expect(parseConfig({ ...valid, signUp: false })?.signUp).toBe(false);
+    expect(parseConfig({ ...valid, signUp: true })?.signUp).toBe(true);
   });
 
   it('AIレビューは true のときだけ有効', () => {
@@ -210,6 +215,15 @@ describe('authErrorMessage', () => {
     expect(limit('Exceeded daily email limit for the operation or the account.')).toContain('確認メールの上限');
     expect(limit('Attempt limit exceeded, please try after some time.')).toContain('試行回数');
   });
+  it('新規登録を断られた理由を伝える。流量の上限は理由が付かないので、状態の番号で見分ける', () => {
+    const refused = (status: number, code?: string) => authErrorMessage(new ApiError(status, '', code));
+    expect(refused(429, 'signup_daily_limit')).toContain('新規登録の受付は上限');
+    expect(refused(429, 'signup_ip_limit')).toContain('接続元');
+    expect(refused(429, 'signup_email_limit')).toContain('このメールアドレス');
+    expect(refused(403, 'signup_closed')).toContain('今は新規登録を受け付けていません');
+    expect(refused(429)).toContain('混み合っています');
+    expect(refused(500, 'constructor')).toBe('うまくいきませんでした。もう一度試してください');
+  });
   it('未知のエラーやプロトタイプ名は汎用の文言', () => {
     expect(authErrorMessage({ name: 'constructor' })).toBe('うまくいきませんでした。もう一度試してください');
     expect(authErrorMessage(null)).toBe('うまくいきませんでした。もう一度試してください');
@@ -276,12 +290,41 @@ describe('ReasonReviewBody', () => {
   });
 });
 
+describe('新規登録の入口', () => {
+  const html = (signUpOpen: boolean) => renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, signUpOpen, onClose: () => {}, onSignedIn: () => {} }));
+  it('閉じている間は入口の代わりに案内を出し、ログインと再設定は残す', () => {
+    expect(html(true)).toContain('はじめての方は新規登録');
+    expect(html(true)).not.toContain('受け付けていません');
+    expect(html(false)).not.toContain('はじめての方は新規登録');
+    expect(html(false)).toContain('今は新規登録を受け付けていません');
+    expect(html(false)).toContain('パスワードを忘れた方');
+  });
+});
+
+describe('requestSignUp', () => {
+  it('ログインなしで、メールアドレスだけを送る', async () => {
+    const f = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('{}', { status: 202 }));
+    await requestSignUp('https://api.example.com', 'a@example.com', f as typeof fetch);
+    const [url, init] = f.mock.calls[0];
+    expect(url).toBe('https://api.example.com/signup');
+    expect(init).toMatchObject({ method: 'POST', body: '{"email":"a@example.com"}' });
+    expect(init!.headers).not.toHaveProperty('Authorization');
+  });
+  it('断られた理由と、つながらなかったことを伝える', async () => {
+    const reply = (async () => new Response('{"code":"signup_ip_limit"}', { status: 429 })) as typeof fetch;
+    await expect(requestSignUp('https://api.example.com', 'a@example.com', reply)).rejects.toMatchObject({ status: 429, code: 'signup_ip_limit' });
+    const offline = (async () => Promise.reject(new TypeError('Failed to fetch'))) as typeof fetch;
+    const e = await requestSignUp('https://api.example.com', 'a@example.com', offline).catch((x: unknown) => x);
+    expect(authErrorMessage(e)).toContain('通信できませんでした');
+  });
+});
+
 describe('iPhone の自動拡大', () => {
   it('入力欄は16px以上（小さいと、触れたときに画面が拡大して戻らない）', () => {
     for (const field of [/\.auth-dialog input \{[^}]*font-size: (\d+)px/, /\.reason textarea \{[^}]*font-size: (\d+)px/]) {
       expect(Number(field.exec(css)?.[1])).toBeGreaterThanOrEqual(16);
     }
-    const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, onClose: () => {}, onSignedIn: () => {} }));
+    const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, signUpOpen: true, onClose: () => {}, onSignedIn: () => {} }));
     expect(html).toMatch(/<dialog class="auth-dialog"[\s\S]*<input/);
   });
   it('拡大操作は禁止しない', () => {
