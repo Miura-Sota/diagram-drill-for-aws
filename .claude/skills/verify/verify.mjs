@@ -152,7 +152,7 @@ async function openPage(browser, view, slow = 1) {
   browser.listen((m) => {
     if (m.sessionId !== sessionId) return;
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => String(a.value ?? a.description).split('\n')[0]).filter((t) => t && !t.startsWith('%')).join(' '));
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(`${m.params.entry.text} ${m.params.entry.url ?? ''}`);
     if (m.method === 'Page.javascriptDialogOpening') {
       errors.push(`思わぬ確認が出た: ${m.params.message}`);
@@ -187,13 +187,13 @@ async function openPage(browser, view, slow = 1) {
       : send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1 });
 
   /** 見える位置まで動かして、本当に押せる場所か（何かに隠れていないか）を確かめてから押す */
-  const tap = async (what, selector, text) => {
+  const tap = async (what, selector, text, block = 'center') => {
     const at = await run(
-      async (selector, text) => {
+      async (selector, text, block) => {
         const el = [...document.querySelectorAll(selector)].find((e) => !text || (e.title || e.textContent.trim()) === text);
         if (!el) return { error: '見つからない' };
         if (el.disabled) return { error: '押せない状態になっている' };
-        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        el.scrollIntoView({ block, behavior: 'instant' });
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const r = el.getBoundingClientRect();
         const p = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -203,6 +203,7 @@ async function openPage(browser, view, slow = 1) {
       },
       selector,
       text,
+      block,
     );
     if (at.error) throw new Fail(`${what}が${at.error}`);
     await point('down', at);
@@ -275,7 +276,8 @@ async function flow(page, view, url, shared, problem) {
     await page.until(`${label} の矢印が増えない`, (s, n) => document.querySelectorAll(s).length === n, EDGES, before + 1);
   };
   const grade = async (want) => {
-    await page.tap('「採点する」', '.actions button', '採点する');
+    // ボタンが画面のいちばん下にあるとき（結果が隠れる位置）に押す
+    await page.tap('「採点する」', '.actions button', '採点する', 'end');
     const got = await page.until('採点の結果が出ない', () => {
       const r = document.querySelector('.result');
       return r && { score: Number(r.querySelector('.score-value b').textContent), ng: [...r.querySelectorAll('.checklist .ng')].map((e) => e.querySelector('.hint')?.textContent ?? ''), ok: r.querySelectorAll('.checklist .ok').length };
@@ -283,9 +285,12 @@ async function flow(page, view, url, shared, problem) {
     if (got.score !== want.score || got.ok !== want.passed || got.ng.length !== want.total - want.passed)
       throw new Fail(`画面は${got.score}点（満たした${got.ok}・足りない${got.ng.length}）、採点ロジックでは${want.score}点（${want.passed}・${want.total - want.passed}）`);
     if (got.ng.some((h) => !h)) throw new Fail('足りない項目に、理由のひとことが出ていない');
-    await page.until('点数が画面の中に見えない', () => {
-      const r = document.querySelector('.result .score').getBoundingClientRect();
-      return r.top >= 0 && r.bottom <= innerHeight;
+    await page.until('点数が画面の中に見えない', async () => {
+      const at = () => document.querySelector('.result .score').getBoundingClientRect();
+      const before = at().top;
+      await new Promise((r) => setTimeout(r, 100));
+      const r = at();
+      return r.top === before && r.top >= 0 && r.bottom <= innerHeight; // 動き終わってから見る
     });
     return `${got.score}点`;
   };
@@ -376,7 +381,8 @@ async function measure(page, view, url, shared) {
     times.first.push(
       await page.run(() => new Promise((r) => new PerformanceObserver((l) => r(l.getEntries().at(-1).startTime)).observe({ type: 'largest-contentful-paint', buffered: true }))),
     );
-    await page.run((k, v) => localStorage.setItem(k, v), `dojo:draft:${problem.id}`, draft);
+    // 前の回に採点した図と同じだと白紙から始まるので、採点した記録は消しておく
+    await page.run((id, v) => (localStorage.removeItem(`dojo:graded:${id}`), localStorage.setItem(`dojo:draft:${id}`, v)), problem.id, draft);
 
     await watch(page, () => document.querySelector('.practice h1'));
     await openProblem(page, problem);
@@ -392,7 +398,7 @@ async function measure(page, view, url, shared) {
       return still && r.top >= 0 && r.bottom <= innerHeight;
     });
     await page.run(() => addEventListener('click', (e) => (window.verifyClick = e.timeStamp), { once: true, capture: true }));
-    await page.tap('「採点する」', '.actions button', '採点する');
+    await page.tap('「採点する」', '.actions button', '採点する', 'end');
     times.settled.push(await elapsed(page));
     times.result.push(await page.run(() => window.verifyShown - window.verifyClick));
 

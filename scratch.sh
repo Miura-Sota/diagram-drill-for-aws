@@ -18,10 +18,11 @@ case $1 in
   twice) x "" "await sleep(1000); await page.tap('「採点する」', '.actions button', '採点する');";;
   ok) time $V --shots; fc-list :lang=ja | wc -l
       for f in /tmp/diagram-drill-verify/*.jpg; do echo "@@$(basename $f) $(base64 -w0 $f)"; done;;
-  speed|speed2) time $V --speed;;
+  speed|speed2|speed3) time $V --speed;;
   stale) sub $W/components/Practice.tsx "    setResult(null);
     setSaveState('idle');" "    setSaveState('idle');";;
   all|all2) for p in $(grep -oP "^    id: '\K[^']+" packages/shared/src/problems.ts | awk -v m=$1 'NR%2==(m=="all")'); do $V --problem $p > /tmp/$p.log 2>&1 || echo "FAIL $p"; grep -E "■|NG|Error|すべて" /tmp/$p.log; done;;
+  again) for i in 1 2 3 4 5 6 7 8; do $V --problem $([ $((i%2)) = 0 ] && echo static-site || echo ec-three-tier) | grep -E 'NG|すべて'; done;;
   place) sub $W/components/Editor.tsx "update({ ...diagram, nodes: [...diagram.nodes, node] });" "";;
   connect) sub $W/components/Editor.tsx "if (target && !dup)" "if (target && dup)";;
   touch) sub $W/styles.css "height: 560px; touch-action: none;" "height: 560px;";;
@@ -32,4 +33,4 @@ case $1 in
   score) sub $W/components/Practice.tsx "<b>{result.score}</b>" "<b>{Math.min(result.score, 99)}</b>";;
   slow) sub $W/components/Practice.tsx "setResult(scoreDiagram(diagram, problem.checks));" "await new Promise((r) => setTimeout(r, 1500)); setResult(scoreDiagram(diagram, problem.checks));"; $V --speed;;
 esac
-case $1 in ok|speed|speed2|all|all2|slow|x0|dwell|after|twice) ;; *) $V; echo "exit $?";; esac
+case $1 in ok|speed|speed2|speed3|again|all|all2|slow|x0|dwell|after|twice) ;; *) $V; echo "exit $?";; esac
