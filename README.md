@@ -23,6 +23,19 @@ npm run typecheck
 npm run synth      # CDK テンプレート生成（公開の手順は「AWSに公開する」）
 ```
 
+## 画面を操作して確かめる
+
+`npm test` は画面を動かさないので、作図から採点までは別に確かめる。Claude Code で `/verify` と頼むか、次を動かす（手順と、確かめられないことは `.claude/skills/verify/SKILL.md`）。
+
+```bash
+node .claude/skills/verify/verify.mjs           # PCとスマホの幅で、お題を開く → 作図 → 採点 → 結果
+node .claude/skills/verify/verify.mjs --speed   # 一覧や採点の結果が出るまでの時間
+```
+
+- PCに入っている Chrome を、ふだんとは別の空の状態で裏で動かす。足した依存ライブラリはない
+- 画面・採点・お題を変えるPRでは、GitHub Actions の「画面の確認」（`.github/workflows/verify.yml`）が同じものを自動で動かす
+- 本物の AWS でのログインと保存、iPhone の Safari での動きは確かめられないので、これまでどおり人が試す
+
 ## お題
 
 いまは15問。採点はサービス名ではなく役割で見るので、書いてある以外の組み方でも満点になる。

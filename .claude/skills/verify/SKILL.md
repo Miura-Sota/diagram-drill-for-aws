@@ -28,12 +28,12 @@ node .claude/skills/verify/verify.mjs
 R=repos/Miura-Sota/diagram-drill-for-aws
 gh api "$R/actions/runs?head_sha=$(git rev-parse HEAD)" --jq '.workflow_runs[] | select(.name=="画面の確認") | "\(.id) \(.status) \(.conclusion)"'
 gh api "$R/actions/runs/<上の番号>/jobs" --jq '.jobs[0].id'
-gh api "$R/actions/jobs/<上の番号>/logs" | grep -E '■|OK|NG|--|失敗|ms'
+gh api "$R/actions/jobs/<上の番号>/logs" | grep -E '■|  (OK|NG|--) |失敗|ms（'
 ```
 
 ## 結果の読み方
 
-- `NG` の行に理由と、そのときの画面の写真の場所が出る。写真は `NG` のときだけ開く（トークンの節約）。`--` は、前の失敗のせいで試していない項目
+- `NG` の行に理由と、そのときの画面の写真の場所が出る。写真は `NG` のときだけ開く（トークンの節約。GitHub Actions では写真は残らないので、理由の文で判断する）。`--` は、前の失敗のせいで試していない項目
 - 画面の文言や部品の名前を変えて `NG` になったときは、`verify.mjs` の探し方も同じPRで直す
 - 速さは、PCが10Mbps、スマホが1.6Mbps・CPU 1/4 の条件（PageSpeed Insights と同じ）。動かす機械で変わるので、同じ場所で測った変更前の数字と比べる
 

@@ -363,7 +363,11 @@ const watch = (page, fn, ...params) =>
     String(fn),
     params,
   );
-const elapsed = (page) => page.run(() => Promise.race([window.verifyTime, new Promise((_, j) => setTimeout(() => j(new Error('10秒待っても終わらない')), 10000))]));
+const elapsed = async (page, what) => {
+  const ms = await page.run(() => Promise.race([window.verifyTime, new Promise((r) => setTimeout(() => r(null), 10000))]));
+  if (ms === null) throw new Fail(`${what}（10秒待っても終わらない）`);
+  return ms;
+};
 
 async function measure(page, view, url, shared) {
   const size = (p) => p.modelAnswer.nodes.length + p.modelAnswer.edges.length + p.checks.length;
@@ -386,7 +390,7 @@ async function measure(page, view, url, shared) {
 
     await watch(page, () => document.querySelector('.practice h1'));
     await openProblem(page, problem);
-    times.open.push(await elapsed(page));
+    times.open.push(await elapsed(page, 'お題の画面が出ない'));
 
     // 結果が出た時刻と、画面が動き終わって点数が読める時刻の両方を測る
     await watch(page, () => {
@@ -399,12 +403,12 @@ async function measure(page, view, url, shared) {
     });
     await page.run(() => addEventListener('click', (e) => (window.verifyClick = e.timeStamp), { once: true, capture: true }));
     await page.tap('「採点する」', '.actions button', '採点する', 'end');
-    times.settled.push(await elapsed(page));
+    times.settled.push(await elapsed(page, '採点の結果が画面の中に出ない'));
     times.result.push(await page.run(() => window.verifyShown - window.verifyClick));
 
     await watch(page, (s, n) => document.querySelectorAll(s).length === n, NODES, problem.modelAnswer.nodes.length + 1);
     await page.tap('サービス', '.palette-item');
-    times.place.push(await elapsed(page));
+    times.place.push(await elapsed(page, 'アイコンが置かれない'));
   }
   const row = (name, xs) => ({ name, median: Math.round(median(xs)), max: Math.round(Math.max(...xs)) });
   return {
@@ -457,6 +461,10 @@ try {
   }
   if (!args.speed) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
   if (args.shots) console.log(`画面の写真: ${args.out}`);
+} catch (e) {
+  if (!(e instanceof Fail)) throw e;
+  console.log(`失敗: ${e.message}`);
+  failed = 1;
 } finally {
   await browser?.close();
   site?.close();
