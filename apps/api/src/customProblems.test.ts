@@ -24,7 +24,8 @@ const send = (async (cmd: unknown) => {
   if (cmd instanceof TransactWriteCommand) {
     const items = cmd.input.TransactItems!;
     const count = (u: NonNullable<(typeof items)[number]['Update']>) => Number(rows.get(at(u.Key!))?.count ?? 0);
-    const ok = items.map(({ Put, Delete, Update }) => {
+    const ok = items.map(({ Put, Delete, Update, ConditionCheck }) => {
+      if (ConditionCheck) return exists(at(ConditionCheck.Key!), ConditionCheck.ConditionExpression);
       if (Put) return exists(at(Put.Item!), Put.ConditionExpression);
       if (Delete) return exists(at(Delete.Key!), Delete.ConditionExpression);
       const { ':by': by, ':limit': limit } = Update!.ExpressionAttributeValues!;
@@ -146,6 +147,13 @@ describe('自分のお題の保存', () => {
     fail = [missing, conflict, conflict, conflict, conflict];
     await expect(save(mine('my-b'))).rejects.toBe(conflict);
     expect(await titles()).toEqual(['題']);
+  });
+
+  it('退会を始めた人には、新しいお題を作らせない', async () => {
+    rows.set('LEFT#user-1|LEFT', { pk: 'LEFT#user-1', sk: 'LEFT' });
+    expect(await save(mine('my-a'))).toMatchObject({ status: 409, body: { code: 'account_leaving' } });
+    expect(await titles()).toEqual([]);
+    expect((await save(mine('my-a'), 'user-2')).status).toBe(201);
   });
 
   it('提出の履歴や最高点と混ざらない', async () => {

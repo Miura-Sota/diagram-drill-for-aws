@@ -48,6 +48,7 @@ export function CustomProblemForm({ problem, store }: { problem?: CustomProblem;
         return;
       }
       if (result === 'limit') found.save = `自分のお題は${CUSTOM_MAX}問までです。使わないお題を消してから保存してください`;
+      else if (result === 'leaving') found.save = '退会の途中なので、保存できません。アカウントの画面（右上）で、退会を終わらせてください';
       else if (inAccount) found.save = 'アカウントに保存できませんでした。書いた内容はこの画面に残っています。通信を確かめて、もう一度押してください';
       else found.save = 'お題を保存できませんでした。ブラウザの空き容量が足りないか、保存が止められています';
     }

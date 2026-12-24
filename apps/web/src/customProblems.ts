@@ -13,8 +13,8 @@ export function loadCustomProblems(): CustomProblem[] {
   return [...byId.values()];
 }
 
-/** 保存の結果。limit は、保存できる数を超えた */
-export type SaveResult = 'ok' | 'limit' | 'failed';
+/** 保存の結果。limit は、保存できる数を超えた。leaving は、退会の途中 */
+export type SaveResult = 'ok' | 'limit' | 'leaving' | 'failed';
 
 /** 同じ id があれば置き換え、なければ先頭に足す */
 export const upsert = (all: CustomProblem[], p: CustomProblem): CustomProblem[] =>

@@ -11,7 +11,10 @@ export function Account() {
   if (session.user) {
     return (
       <div className="account">
-        <span className="account-email" title={session.user.email}>{session.user.email}</span>
+        <a href="#/account" className="account-link" title={session.user.email} aria-label={`アカウント（${session.user.email}）`}>
+          <span className="account-email">{session.user.email}</span>
+          <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7" /></svg>
+        </a>
         <button
           onClick={async () => {
             await session.auth.signOut().catch(() => undefined);

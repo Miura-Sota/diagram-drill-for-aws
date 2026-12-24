@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CustomProblem } from '@dojo/shared';
+import { ACCOUNT_LEAVING, type CustomProblem } from '@dojo/shared';
 import { ApiError } from './api';
 import { deleteCustomProblem, forgetLocal, loadCustomProblems, mergeProblems, moveToAccount, saveCustomProblem, upsert, type SaveResult } from './customProblems';
 import { useSession } from './session';
@@ -11,6 +11,7 @@ const MOVE_INTERVAL_MS = 300;
 /** お題そのものが断られた。やり直しても同じなので、ほかのお題を先に進める */
 const isRefused = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 413);
 const isLimit = (e: unknown) => e instanceof ApiError && e.code === 'custom_limit';
+const isLeaving = (e: unknown) => e instanceof ApiError && e.code === ACCOUNT_LEAVING;
 
 export interface CustomProblems {
   items: CustomProblem[];
@@ -139,7 +140,7 @@ export function useCustomProblems(hash: string, onList: boolean): CustomProblems
         return 'ok';
       });
     } catch (e) {
-      return isLimit(e) ? 'limit' : 'failed';
+      return isLimit(e) ? 'limit' : isLeaving(e) ? 'leaving' : 'failed';
     }
   };
 

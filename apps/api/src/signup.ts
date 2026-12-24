@@ -1,9 +1,10 @@
-import { createHash, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import type { AdminCreateUserInput } from '@aws-sdk/client-cognito-identity-provider';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { SignUpErrorCode } from '@dojo/shared';
+import { dailyHash } from './db';
 import { json, readBody } from './http';
 
 /**
@@ -124,7 +125,7 @@ export function createHandler({ count, createUser, table, userPoolId, open, tota
     if (!email) return refuse(400, 'invalid_email');
 
     // 接続元とメールアドレスは、数えるためだけに使う。そのままは残さず、日付と混ぜて変換した値にする（別の日の値とは結び付かない）
-    const key = (kind: string, value: string) => `SIGNUP_${kind}#${createHash('sha256').update(`${day}\n${value}`).digest('hex')}`;
+    const key = (kind: string, value: string) => `SIGNUP_${kind}#${dailyHash(day, value)}`;
     try {
       // 全体の分は最後に数える。先に数えると、断る連打だけで全体の枠がなくなる
       if (!(await take(key('IP', event.requestContext.http.sourceIp), day, PER_IP, at))) return refuse(429, 'signup_ip_limit');

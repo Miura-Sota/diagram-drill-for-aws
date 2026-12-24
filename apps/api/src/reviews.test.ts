@@ -15,12 +15,12 @@ const reasonBody = { problemId: problem.id, questionId: question.id, answer: 'S3
 const REASON_REVIEW = { summary: '全体', good: ['良い'], missing: ['足りない'], tip: '直し方', example: '例' };
 const REVIEW = { summary: '全体', good: ['良い'], improve: [{ point: '直す', reason: '理由' }] };
 
-const event = (method: string, payload?: unknown, sub: string | null = 'user-1') =>
+const event = (method: string, payload?: unknown, sub: string | null = 'user-1', email: string | null = `${sub}@example.com`) =>
   ({
     routeKey: `${method} /reviews`,
     body: payload === undefined ? undefined : JSON.stringify(payload),
     isBase64Encoded: false,
-    requestContext: { http: { method }, authorizer: { jwt: { claims: sub ? { sub } : {} } } },
+    requestContext: { http: { method }, authorizer: { jwt: { claims: { ...(sub && { sub }), ...(email && { email }) } } } },
   }) as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
 
 /** 条件付き加算・減算だけをまねた小さな DynamoDB */
@@ -117,6 +117,21 @@ describe('POST /reviews', () => {
     expect(t.review).toHaveBeenCalledTimes(5);
   });
 
+  it('退会して登録し直しても、同じメールアドレスなら回数は戻らない。メールアドレスは残さない', async () => {
+    const t = setup({ limits: { user: 2, total: 100 } });
+    for (let i = 0; i < 2; i++) await t.call(event('POST', body, 'user-1', 'Someone@example.com'));
+    // 退会で USER# の下は消え、登録し直すと sub が変わる
+    t.items.delete(MINE);
+    expect((await t.call(event('GET', undefined, 'user-9', 'someone@example.com'))).body.usage).toMatchObject({ used: 2, limit: 2 });
+    expect((await t.call(event('POST', body, 'user-9', 'someone@example.com'))).body.code).toBe('daily_limit');
+    // メールアドレスだけを変えても、その人の回数は戻らない
+    t.items.set(MINE, 2);
+    const other = await t.call(event('POST', body, 'user-1', 'other@example.com'));
+    expect(other.body.code).toBe('daily_limit');
+    expect(t.review).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify([...t.items.keys()]).toLowerCase()).not.toContain('someone');
+  });
+
   it('アプリ全体の上限に達したら断り、本人の回数は減らさない', async () => {
     const t = setup({ limits: { user: 5, total: 1 } });
     await t.call(event('POST', body, 'user-2'));
@@ -196,9 +211,10 @@ describe('POST /reviews', () => {
     expect(t.review).not.toHaveBeenCalled();
   });
 
-  it('subが無ければ 401', async () => {
+  it('sub かメールアドレスが無ければ 401', async () => {
     const t = setup();
     expect((await t.call(event('POST', body, null))).status).toBe(401);
+    expect((await t.call(event('POST', body, 'user-1', null))).status).toBe(401);
     expect(t.send).not.toHaveBeenCalled();
   });
 });

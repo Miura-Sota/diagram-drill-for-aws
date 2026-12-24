@@ -61,6 +61,16 @@ export function removeDiagrams(problemId: string) {
   }
 }
 
+/** このブラウザに保存したもの（図、答え、自分のお題）をすべて消す。退会したときに使う */
+export function clearBrowserData() {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) if (key?.startsWith('dojo:')) localStorage.removeItem(key);
+  } catch {
+    /* 保存が止められているブラウザ。残っているものも無い */
+  }
+}
+
 /** 「なぜ？」の答え。compared は、最後に回答例と見比べた答え */
 export interface ReasonAnswer {
   text: string;

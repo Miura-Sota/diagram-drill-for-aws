@@ -1,7 +1,7 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { CUSTOM_MAX, CUSTOM_MAX_BYTES, isCustomId, parseCustomProblem } from '@dojo/shared';
-import { cancelCodes, type Send } from './db';
+import { ACCOUNT_LEAVING, CUSTOM_MAX, CUSTOM_MAX_BYTES, isCustomId, parseCustomProblem } from '@dojo/shared';
+import { cancelCodes, notLeft, type Send } from './db';
 import { json, readBody } from './http';
 
 const MAX_ATTEMPTS = 4;
@@ -28,12 +28,12 @@ export function createCustomProblems(send: Send, table: string) {
     ExpressionAttributeValues: { ':by': by, ':limit': by > 0 ? CUSTOM_MAX : 0 },
   });
 
-  /** まとめて書く。ほかの保存とぶつかったら少し待ってやり直す。条件に合わなければ、合わなかったものを [お題, 件数] で返す */
+  /** まとめて書く。ほかの保存とぶつかったら少し待ってやり直す。条件に合わなければ、合わなかったものを items の順に返す */
   const transact = async (items: NonNullable<TransactWriteCommand['input']['TransactItems']>): Promise<boolean[]> => {
     for (let attempt = 1; ; attempt++) {
       try {
         await send(new TransactWriteCommand({ TransactItems: items }));
-        return [false, false];
+        return [];
       } catch (e) {
         const codes = cancelCodes(e);
         const failed = codes.map((c) => c === 'ConditionalCheckFailed');
@@ -56,10 +56,13 @@ export function createCustomProblems(send: Send, table: string) {
       } catch (e) {
         if (!conditionFailed(e)) throw e;
       }
-      const [exists, full] = await transact([
+      const [exists, full, left] = await transact([
         { Put: { ...put, ConditionExpression: 'attribute_not_exists(pk)' } },
         { Update: countBy(userPk, 1) },
+        // 上の置き換えには付けない。退会の途中でも、もとからあるお題の中身が変わるだけで、そのあと消える
+        notLeft(table, userPk),
       ]);
+      if (left) return json(409, { message: 'account is being deleted', code: ACCOUNT_LEAVING });
       // 同じお題が別のタブから先に保存された。置き換えとしてやり直す
       if (exists && attempt < MAX_ATTEMPTS) continue;
       if (exists) throw new Error('custom problem keeps changing');
