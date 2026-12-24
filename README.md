@@ -11,7 +11,7 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 | `packages/shared` | 型・サービスカタログ・採点エンジン・問題データ（フロント/API共通） |
 | `apps/web` | TypeScript + React + Vite。構成図エディタと採点画面 |
 | `apps/api` | Lambda ハンドラ（提出の保存、履歴・最高点の取得、AIレビュー。採点はサーバーでも再計算） |
-| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / WAF / 予算アラート / Bedrock（AIレビューを有効にしたとき） |
+| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / WAF / 予算アラート / Bedrock（AIレビューを有効にしたとき） / 自動公開の権限 |
 
 ## 使い方
 
@@ -96,16 +96,18 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
    うまくいかないときは、下の「サインインでつまずいたとき」を見る。`export` はターミナルを開き直すと消えるので、そのたびに実行する
 
-3. **設定ファイルを作る**: コピーして `alertEmail` に自分のメールアドレスを書く（このファイルは Git に入らない）
+3. **設定する**: メールアドレスだけは Git に入れないファイルに書く。コピーして `alertEmail` に自分のメールアドレスを入れる
 
    ```bash
    npm ci
    cp infra/deploy.example.json infra/deploy.local.json
    ```
 
+   ほかの項目は `infra/deploy.json` にある（PC からの公開と自動公開で同じ値を使うため、Git に入れている）
+
    | 項目 | 意味 |
    | --- | --- |
-   | `alertEmail` | 請求の警告メールの宛先。空だと予算アラートができない |
+   | `alertEmail`（`deploy.local.json`） | 請求の警告メールの宛先。空だと予算アラートができない |
    | `monthlyBudgetUsd` | 警告の基準になる月額（米ドル）。AWSアカウント全体の利用額で見る |
    | `aiReview` | `none` / `mock` / `bedrock`（「AIレビュー」を参照）。最初は `none` |
    | `cloudFrontPlan` | `free`（定額、月0ドル）。AWSアカウントが無料利用枠（Free Tier）のときは定額プランに入れないので `payg`（従量課金） |
@@ -154,9 +156,41 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
    - ブラウザの開発者ツールのコンソールに `Content Security Policy` のエラーが出ていない
    - CloudFront のコンソールで、料金プランが Free になっている
    - 「請求とコスト管理」の予算に、設定した金額の予算がある
-8. **AIレビューを付ける**: `aiReview` を `mock` にして `npm run deploy` し、画面と回数制限を確かめる。次に下の「AIレビュー」にあるモデルの準備をしてから `bedrock` にして `npm run deploy`
+8. **AIレビューを付ける**: `infra/deploy.json` の `aiReview` を `mock` にして公開し、画面と回数制限を確かめる。次に下の「AIレビュー」にあるモデルの準備をしてから `bedrock` にして公開する
 
-2回目からは、main を取り込んで `npm ci` → `npm run diff` → `npm run deploy`。
+2回目からは、main に入ると自動で公開される（下の「自動で公開する」）。PC から公開するときは、main を取り込んで `npm ci` → `npm run diff` → `npm run deploy`。
+
+### 自動で公開する
+
+main に入った変更は、テストが通ったあと GitHub Actions（`.github/workflows/ci.yml` の `deploy`）が公開する。PR のマージがそのまま公開になる。
+
+**準備**（1回だけ）
+
+1. PC から `npm run deploy` する。自動公開のための権限（`DiagramDrillGitHub`）ができ、`DeployRoleArn` が最後のほうに出る
+2. GitHub のリポジトリの **Settings → Secrets and variables → Actions** で、次の2つを登録する
+
+   | タブ | 名前 | 値 |
+   | --- | --- | --- |
+   | Secrets | `ALERT_EMAIL` | 請求の警告メールの宛先（`deploy.local.json` の `alertEmail` と同じもの） |
+   | Variables | `AWS_DEPLOY_ROLE_ARN` | 手順1で出た `DeployRoleArn` の値（`arn:aws:iam::` で始まる） |
+
+3. **Actions → CI → Run workflow** で main を選んで動かし、`deploy` が成功するか確かめる
+
+**公開しない・止まる場合**
+
+| 場合 | 動き |
+| --- | --- |
+| テストが失敗した | 公開しない |
+| 今あるものの削除・置き換えを含む（データやURLを失うおそれがある） | 公開せずに失敗し、対象が記録に出る。中身を確かめ、進めてよければ **Run workflow** で `allow_destructive` にチェックを入れて動かす |
+| `ALERT_EMAIL` が空、`infra/deploy.json` の項目が足りない | 公開せずに失敗する（予算アラートなどが消えるのを防ぐ） |
+| 古い実行をやり直した | 公開しない（前の版に戻さない） |
+| 続けてマージした | 1つずつ順に公開する。待っている間に新しいものが来たら、新しいほうだけを公開する |
+
+- **自動公開だけを止めたいとき**: 変数 `AWS_DEPLOY_ROLE_ARN` を消す。テストはそのまま動く
+- **前の版に戻したいとき**: 戻したい PR の画面の **Revert** で取り消しの PR を作り、マージする
+- 権限は、このリポジトリの main で動く `ci.yml` だけに、実行のたびに1時間だけ渡す（OIDC）。アクセスキーは作らない。PR や自動レビューからは使えない
+- その代わり、main に書き込める人は、この AWS アカウントのほぼすべてを変えられる。公開先を専用のアカウントに分けているのは、このためでもある
+- リポジトリの名前や持ち主を変えたら、`infra/lib/github-deploy-stack.ts` を直して PC から公開し直す（自動公開は、自分の権限を変えない）
 
 ### サインインでつまずいたとき
 
@@ -212,7 +246,7 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 描いた図の講評をAIが文章で返す（ログインが必要）。点数はこれまでどおりチェック項目だけで決まり、採点に回数制限はない。
 
 - 使うAIは Amazon Bedrock の Claude Haiku 5.5。東京・大阪で処理される推論プロファイル（`jp.`）を使う。APIキーは不要で、Lambda の IAM ロールで呼ぶ
-- 既定では無効。`infra/deploy.local.json` の `aiReview` を変えてデプロイしたときだけ、API（`/reviews`）と画面の欄ができる
+- 既定では無効。`infra/deploy.json` の `aiReview` を変えて公開したときだけ、API（`/reviews`）と画面の欄ができる
 
   | 値 | 動き | 費用 |
   | --- | --- | --- |

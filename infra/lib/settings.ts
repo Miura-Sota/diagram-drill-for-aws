@@ -28,7 +28,31 @@ function oneOf<T extends string>(name: string, allowed: readonly T[], v: unknown
   return found;
 }
 
-/** deploy.local.json の中身を確かめる。打ち間違いを既定値扱いにして黙って進めない */
+/**
+ * 公開の設定を1つにまとめる。
+ * - shared: `infra/deploy.json`。PC からの公開と自動公開で同じ値を使うため、Git に入れる
+ * - local: `infra/deploy.local.json`。Git に入れないメールアドレスだけを書く。ほかの項目が残っていても、同じ値なら受け付ける
+ * - ciAlertEmail: 自動公開のときの宛先（GitHub のシークレット）。未設定だと空文字で届くので、その場合は止める
+ */
+export function combineSettings(shared: object, local: object, ciAlertEmail?: string): Record<string, unknown> {
+  const base = shared as Record<string, unknown>;
+  const missing = KEYS.filter((k) => k !== 'alertEmail' && base[k] === undefined);
+  if (missing.length > 0) throw new Error(`infra/deploy.json に項目が足りません: ${missing.join(', ')}`);
+  if (base.alertEmail !== undefined) throw new Error('alertEmail は infra/deploy.json に書かないでください（Git に入るため）');
+
+  if (ciAlertEmail !== undefined) {
+    if (ciAlertEmail.trim() === '') throw new Error('GitHub のシークレット ALERT_EMAIL が空です。このまま公開すると予算アラートが消えるので止めました');
+    return { ...base, alertEmail: ciAlertEmail.trim() };
+  }
+  const different = Object.entries(local).filter(([k, v]) => k !== 'alertEmail' && k in base && base[k] !== v);
+  if (different.length > 0) {
+    const names = different.map(([k]) => k).join(', ');
+    throw new Error(`infra/deploy.local.json と infra/deploy.json で値が違います: ${names}。deploy.json のほうを直し、deploy.local.json は alertEmail だけにしてください`);
+  }
+  return { ...base, ...local };
+}
+
+/** まとめた設定の中身を確かめる。打ち間違いを既定値扱いにして黙って進めない */
 export function parseSettings(input: unknown): DeploySettings {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('デプロイの設定は { } の形で書いてください');
   const raw = input as Record<string, unknown>;

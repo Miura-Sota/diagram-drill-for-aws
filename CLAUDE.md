@@ -6,7 +6,8 @@
 
 - 説明・コミットメッセージ・PR本文は日本語で、簡潔に書く
 - main へ直接プッシュしない。作業ブランチを切ってプルリクエストで出す
-- AWS へのデプロイ（`cdk deploy`）は、デプロイ時期とAWSアカウントについて持ち主（三浦さん）の明示の了承があるまで行わない
+- main に入ると、テストのあと GitHub Actions が AWS に公開する（README の「自動で公開する」）。マージは公開と同じ重さで扱う
+- それ以外の公開（手元やブランチからの `cdk deploy`、Actions の手動実行、`allow_destructive`）は、持ち主（三浦さん）の明示の了承なしに行わない
 - PR を出す前に `npm test`・`npm run typecheck`・`npm run build` を通す（`infra/` を変えたら `npm run synth` も）
 - 機能・設定・手順を変えるPRでは、同じPRで `README.md` も更新する（合わなくなった古い記述も直す）
 - 問題を追加・変更したら、`packages/shared/src/problems.test.ts` に崩した図（`BROKEN`）と補足の別解（`ALTERNATIVES`）のテストも書く
