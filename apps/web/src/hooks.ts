@@ -4,11 +4,12 @@ import { ApiError, type Api, type Reviewed, type Submission } from './api';
 import { useSession } from './session';
 
 /**
- * ログイン中のユーザーの、この問題の最近の提出（50件まで）。遅れて返った古いリクエストの結果は捨てる
+ * ログイン中のユーザーの、この問題の最近の提出（50件まで）。遅れて返った古いリクエストの結果は捨てる。
+ * active=false（自分のお題）では読み込まない
  */
-export function useHistory(problemId: string) {
+export function useHistory(problemId: string, active = true) {
   const session = useSession();
-  const api = session.status === 'ready' && session.user ? session.api : null;
+  const api = active && session.status === 'ready' && session.user ? session.api : null;
   const [items, setItems] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -77,10 +78,10 @@ export interface ReviewQuota {
   setUsage: (u: ReviewUsage) => void;
 }
 
-/** バックエンドにAIレビューが無ければ null */
-export function useReviewQuota(): ReviewQuota | null {
+/** バックエンドにAIレビューが無いか、active=false（自分のお題）なら null */
+export function useReviewQuota(active = true): ReviewQuota | null {
   const session = useSession();
-  const api = session.status === 'ready' && session.aiReview ? session.api : null;
+  const api = active && session.status === 'ready' && session.aiReview ? session.api : null;
   const email = session.status === 'ready' ? (session.user?.email ?? null) : null;
   const [usage, setUsage] = useState<ReviewUsage | null>(null);
 

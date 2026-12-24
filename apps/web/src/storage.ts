@@ -8,7 +8,7 @@ const gradedKey = (problemId: string) => `dojo:graded:${problemId}`;
 const reasonKey = (problemId: string, questionId: string) => `dojo:reason:${problemId}:${questionId}`;
 
 /** 形が壊れた・古い形式のものは parse で null にして捨てる */
-function read<T>(key: string, parse: (v: unknown) => T | null): T | null {
+export function read<T>(key: string, parse: (v: unknown) => T | null): T | null {
   try {
     const raw = localStorage.getItem(key);
     return raw ? parse(JSON.parse(raw)) : null;
@@ -17,12 +17,13 @@ function read<T>(key: string, parse: (v: unknown) => T | null): T | null {
   }
 }
 
-/** 容量切れなどで保存できなくても、採点や提出は止めない */
-function write(key: string, value: unknown) {
+/** 容量切れなどで保存できなくても、採点や提出は止めない。保存できたかを返す */
+export function write(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* 次に開いたとき続きから描けないだけ */
+    return false;
   }
 }
 
@@ -48,6 +49,16 @@ export function saveDraft(problemId: string, d: Diagram) {
 /** 採点した図を覚える。白紙の採点では、前回の図を消さない */
 export function saveGraded(problemId: string, d: Diagram) {
   if (d.nodes.length > 0) write(gradedKey(problemId), d);
+}
+
+/** お題ごと消すときに、描いた図も消す */
+export function removeDiagrams(problemId: string) {
+  try {
+    localStorage.removeItem(draftKey(problemId));
+    localStorage.removeItem(gradedKey(problemId));
+  } catch {
+    /* 残っても、どの画面からも開かれない */
+  }
 }
 
 /** 「なぜ？」の答え。compared は、最後に回答例と見比べた答え */

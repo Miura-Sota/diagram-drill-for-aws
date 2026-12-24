@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Diagram, Problem, ScoreResult } from '@dojo/shared';
-import { scoreProblem } from '@dojo/shared';
+import type { Diagram, PracticeProblem, Problem, ScoreResult } from '@dojo/shared';
+import { scoreDiagram } from '@dojo/shared';
 import { useHistory, useReviewQuota } from '../hooks';
 import { useSession } from '../session';
 import { openDraft, saveDraft, saveGraded } from '../storage';
@@ -11,7 +11,9 @@ import { Reasons } from './Reasons';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-export function Practice({ problem }: { problem: Problem }) {
+export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
+  // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない（サーバーはお題の中身を知らない）
+  const official = 'modelAnswer' in problem ? problem : null;
   const [opened] = useState(() => openDraft(problem.id));
   const [diagram, setDiagram] = useState<Diagram>(opened.diagram);
   const [previous, setPrevious] = useState(opened.previous);
@@ -23,8 +25,8 @@ export function Practice({ problem }: { problem: Problem }) {
   const resultRef = useRef<HTMLElement>(null);
   const session = useSession();
   const signedIn = session.status === 'ready' && Boolean(session.user);
-  const history = useHistory(problem.id);
-  const quota = useReviewQuota();
+  const history = useHistory(problem.id, Boolean(official));
+  const quota = useReviewQuota(Boolean(official));
 
   // ドラッグ中は毎フレーム変わるので、止まってから保存する
   const latest = useRef(diagram);
@@ -54,12 +56,12 @@ export function Practice({ problem }: { problem: Problem }) {
 
   // 採点はブラウザ内ですぐ出す。ログイン中なら提出として保存する（サーバーでも同じロジックで再採点）
   const grade = async () => {
-    setResult(scoreProblem(diagram, problem));
+    setResult(scoreDiagram(diagram, problem.checks));
     saveGraded(problem.id, diagram);
     if (diagram.nodes.length > 0) setPrevious(diagram);
     // スマホでは結果が画面の下に隠れるので、見える位置まで動かす（見えていれば動かない）
     requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
-    if (session.status !== 'ready' || !session.user) return;
+    if (!official || session.status !== 'ready' || !session.user) return;
     const mine = ++attempt.current;
     setSaveState('saving');
     try {
@@ -75,7 +77,10 @@ export function Practice({ problem }: { problem: Problem }) {
     <main className="practice">
       <section className="brief">
         <h1>{problem.title}</h1>
-        <p>{problem.scenario}</p>
+        <div className="scenario">
+          {problem.scenario && <p>{problem.scenario}</p>}
+          {!official && <p><a href={`#/my/${problem.id}/edit`}>このお題を直す・消す</a></p>}
+        </div>
         <div className="requirements">
           <h2>要件</h2>
           <ul>
@@ -104,7 +109,7 @@ export function Practice({ problem }: { problem: Problem }) {
 
       <div className="actions">
         <button className="primary" onClick={grade} disabled={saveState === 'saving'}>採点する</button>
-        <button onClick={() => setShowAnswer((v) => !v)}>{showAnswer ? '模範解答を閉じる' : '模範解答を見る'}</button>
+        {official && <button onClick={() => setShowAnswer((v) => !v)}>{showAnswer ? '模範解答を閉じる' : '模範解答を見る'}</button>}
         <button
           className="danger"
           onClick={() => {
@@ -127,7 +132,7 @@ export function Practice({ problem }: { problem: Problem }) {
           {saveState === 'saving' && <p className="muted small">結果を保存しています…</p>}
           {saveState === 'saved' && <p className="small" role="status">結果を保存しました</p>}
           {saveState === 'error' && <p className="error small" role="alert">結果を保存できませんでした（採点結果は表示しています）</p>}
-          {session.status === 'ready' && !signedIn && <p className="muted small">ログインすると採点結果が保存されます</p>}
+          {official && session.status === 'ready' && !signedIn && <p className="muted small">ログインすると採点結果が保存されます</p>}
           <div className="checks">
             <CheckGroup title="足りない項目" results={result.results.filter((r) => !r.passed)} />
             <CheckGroup title="満たした項目" results={result.results.filter((r) => r.passed)} />
@@ -135,17 +140,17 @@ export function Practice({ problem }: { problem: Problem }) {
         </section>
       )}
 
-      <AiReview quota={quota} problemId={problem.id} diagram={diagram} />
+      {official && <AiReview quota={quota} problemId={problem.id} diagram={diagram} />}
 
-      {showAnswer && (
+      {official && showAnswer && (
         <section className="answer">
           <h2>模範解答（1パターンの例）</h2>
           <p className="muted">正解はひとつではありません。チェック項目を満たしていれば別の組み方でもOKです。</p>
-          <Editor diagram={problem.modelAnswer} readOnly />
-          {problem.modelAnswerNote && <p><strong>補足</strong>　{problem.modelAnswerNote}</p>}
+          <Editor diagram={official.modelAnswer} readOnly />
+          {official.modelAnswerNote && <p><strong>補足</strong>　{official.modelAnswerNote}</p>}
         </section>
       )}
-      <Reasons problem={problem} hidden={!result} quota={quota} />
+      {official && <Reasons problem={official} hidden={!result} quota={quota} />}
       {history.enabled && <History items={history.items} loading={history.loading} error={history.error} />}
     </main>
   );

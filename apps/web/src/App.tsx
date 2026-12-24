@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { PROBLEMS, findProblem } from '@dojo/shared';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PROBLEMS, findProblem, toPracticeProblem } from '@dojo/shared';
 import { About } from './components/About';
 import { Account } from './components/Account';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { CustomProblemForm } from './components/CustomProblemForm';
+import { loadCustomProblems } from './customProblems';
 import { useBestScores } from './hooks';
 import { Practice } from './components/Practice';
 
@@ -39,10 +41,15 @@ function safeDecode(s: string) {
 
 export function App() {
   const hash = useHash();
-  const problem = hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
+  // 自分のお題。作る・直す・消すと画面が移るので、移るたびに読み直す
+  const custom = useMemo(loadCustomProblems, [hash]);
+  const [, myId, edit] = /^#\/my\/([^/]+)(\/edit)?$/.exec(hash) ?? [];
+  const mine = custom.find((p) => p.id === myId);
+  const editing = hash === '#/new' || Boolean(mine && edit);
+  const problem = mine ? toPracticeProblem(mine) : hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
   // 一覧に最高点を出す（ログイン中のみ）。問題画面から戻ったときに読み直す
   const about = hash === '#/about';
-  const best = useBestScores(!problem && !about);
+  const best = useBestScores(!problem && !about && !editing);
 
   return (
     <div className="app">
@@ -50,7 +57,9 @@ export function App() {
         <a href="#/" className="brand">構成図ドリル for AWS</a>
         <Account />
       </header>
-      {problem ? (
+      {editing ? (
+        <CustomProblemForm key={hash} problem={mine} />
+      ) : problem ? (
         <ErrorBoundary key={problem.id}>
           <Practice problem={problem} />
         </ErrorBoundary>
@@ -61,7 +70,27 @@ export function App() {
           <div className="list-head">
             <h1>AWS構成図のお題 {PROBLEMS.length}問</h1>
             <p className="muted">要件を読んで構成図を描くと、お題ごとのチェック項目で採点します。難易度は3段階です。</p>
+            <p><a href="#/new">自分でお題を作る</a></p>
           </div>
+          {custom.length > 0 && (
+            <section className="level" aria-labelledby="level-custom">
+              <div className="level-head">
+                <h2 id="level-custom">自分のお題</h2>
+                <span className="muted small">{custom.length}問</span>
+              </div>
+              <ul className="problem-list">
+                {custom.map((p) => (
+                  <li key={p.id}>
+                    <a href={`#/my/${p.id}`} className="problem">
+                      <span className="problem-title">{p.title}</span>
+                      <span className="muted">{p.scenario || p.requirements.join('、')}</span>
+                      <span className="muted small">要件{p.requirements.length}つ、チェック{p.checks.length}項目</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {LEVELS.map(({ difficulty, problems }) => (
             <section key={difficulty} className="level" aria-labelledby={`level-${difficulty}`}>
               <div className="level-head">
