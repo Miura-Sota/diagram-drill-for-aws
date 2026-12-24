@@ -7,6 +7,7 @@ import { openDraft, saveDraft, saveGraded } from '../storage';
 import { AiReview } from './AiReview';
 import { Editor } from './Editor';
 import { History } from './History';
+import { Reasons } from './Reasons';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -143,6 +144,7 @@ export function Practice({ problem }: { problem: Problem }) {
           {problem.modelAnswerNote && <p><strong>補足</strong>　{problem.modelAnswerNote}</p>}
         </section>
       )}
+      <Reasons problem={problem} hidden={!result} />
       {history.enabled && <History items={history.items} loading={history.loading} error={history.error} />}
     </main>
   );

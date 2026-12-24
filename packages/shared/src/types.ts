@@ -72,6 +72,28 @@ export interface Check {
   rule: CheckRule;
 }
 
+/** 用語の一言説明 */
+export interface Term {
+  name: string;
+  note: string;
+}
+
+/**
+ * 採点後に、構成の理由を自分の言葉で答える練習の1問。点数には入れない。
+ * 図の組み方で答えが変わるので、どの構成を選んだ人でも答えられる聞き方にする
+ */
+export interface ReasonQuestion {
+  /** 書いた答えを端末に残すときの名前にも使う。公開後は変えない */
+  id: string;
+  question: string;
+  /** 回答例（1つの例）。結論から、口で話せる長さで書く */
+  answer: string;
+  /** どの構成を選んでも触れたいこと。自分の答えと見比べる目安 */
+  points: string[];
+  /** 質問か回答例に出てくる言葉の説明。質問に出てくるものは、書く前から見せる */
+  terms: Term[];
+}
+
 export interface Problem {
   id: string;
   title: string;
@@ -83,6 +105,7 @@ export interface Problem {
   checks: Check[];
   modelAnswer: Diagram;
   modelAnswerNote?: string;
+  reasons: ReasonQuestion[];
 }
 
 export interface CheckResult {

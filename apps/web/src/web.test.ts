@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SERVICES } from '@dojo/shared';
+import { findProblem, SERVICES } from '@dojo/shared';
 import { ApiError, createApi } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage } from './authErrors';
 import { About } from './components/About';
 import { ReviewBody, reviewErrorMessage } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
+import { Reasons } from './components/Reasons';
 import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
@@ -173,10 +174,28 @@ describe('About', () => {
   });
 });
 
+describe('Reasons', () => {
+  const html = (hidden: boolean) => renderToStaticMarkup(createElement(Reasons, { problem: findProblem('serverless-image-api')!, hidden }));
+  it('採点するまでは隠し、回答例は開くまで出さない', () => {
+    expect(html(true)).toMatch(/^<section class="reasons" hidden=""/);
+    expect(html(false)).toMatch(/^<section class="reasons"><h2>構成の理由を答える（3問）/);
+    expect(html(false)).toContain('書かずに回答例を見る');
+    expect(html(false)).not.toContain('回答例（1つの例）');
+  });
+  it('質問に出てくる用語だけ、書く前から説明する', () => {
+    expect(html(false)).toContain('<dt>テナント</dt>');
+    expect(html(false)).not.toContain('<dt>署名付きURL</dt>');
+  });
+  it('display を付けても hidden で隠れる', () => {
+    expect(css).toMatch(/\.reasons\[hidden\] \{ display: none; \}/);
+  });
+});
+
 describe('iPhone の自動拡大', () => {
   it('入力欄は16px以上（小さいと、触れたときに画面が拡大して戻らない）', () => {
-    const size = /\.auth-dialog input \{[^}]*font-size: (\d+)px/.exec(css)?.[1];
-    expect(Number(size)).toBeGreaterThanOrEqual(16);
+    for (const field of [/\.auth-dialog input \{[^}]*font-size: (\d+)px/, /\.reason textarea \{[^}]*font-size: (\d+)px/]) {
+      expect(Number(field.exec(css)?.[1])).toBeGreaterThanOrEqual(16);
+    }
     const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, onClose: () => {}, onSignedIn: () => {} }));
     expect(html).toMatch(/<dialog class="auth-dialog"[\s\S]*<input/);
   });

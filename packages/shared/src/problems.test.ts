@@ -373,6 +373,20 @@ describe('問題データ', () => {
     expect(scoreProblem({ nodes: [], edges: [] }, p).score).toBeLessThan(50);
   });
 
+  it.each(cases)('%s: 「なぜ？」の質問に、回答例と見比べる目安がある', (_, p) => {
+    expect(p.reasons.length).toBeGreaterThanOrEqual(2);
+    expect(p.reasons.length).toBeLessThanOrEqual(3);
+    expect(new Set(p.reasons.map((r) => r.id)).size).toBe(p.reasons.length);
+    for (const r of p.reasons) {
+      expect(r.question).toMatch(/か$/);
+      expect(r.points.length).toBeGreaterThanOrEqual(2);
+      // 口で30秒ほどで話せる長さ
+      expect(r.answer.length).toBeLessThanOrEqual(170);
+      // 説明する用語は、質問か回答例に出てくるものだけ
+      for (const t of r.terms) expect(r.question + r.answer).toContain(t.name);
+    }
+  });
+
   it.each(cases)('%s: 崩した図のテストと別解のテストがある', (id) => {
     expect(BROKEN[id]?.length).toBeGreaterThan(0);
     expect(ALTERNATIVES[id]?.length).toBeGreaterThan(0);
