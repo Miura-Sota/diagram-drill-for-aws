@@ -34,8 +34,9 @@ function oneOf<T extends string>(name: string, allowed: readonly T[], v: unknown
  * - local: `infra/deploy.local.json`。Git に入れないメールアドレスだけを書く。ほかの項目が残っていても、同じ値なら受け付ける
  * - ciAlertEmail: 自動公開のときの宛先（GitHub のシークレット）。未設定だと空文字で届くので、その場合は止める
  */
-export function combineSettings(shared: object, local: object, ciAlertEmail?: string): Record<string, unknown> {
-  const base = shared as Record<string, unknown>;
+export function combineSettings(shared: unknown, local: unknown, ciAlertEmail?: string): Record<string, unknown> {
+  const base = asRecord(shared);
+  const own = asRecord(local);
   const missing = KEYS.filter((k) => k !== 'alertEmail' && base[k] === undefined);
   if (missing.length > 0) throw new Error(`infra/deploy.json に項目が足りません: ${missing.join(', ')}`);
   if (base.alertEmail !== undefined) throw new Error('alertEmail は infra/deploy.json に書かないでください（Git に入るため）');
@@ -44,18 +45,22 @@ export function combineSettings(shared: object, local: object, ciAlertEmail?: st
     if (ciAlertEmail.trim() === '') throw new Error('GitHub のシークレット ALERT_EMAIL が空です。このまま公開すると予算アラートが消えるので止めました');
     return { ...base, alertEmail: ciAlertEmail.trim() };
   }
-  const different = Object.entries(local).filter(([k, v]) => k !== 'alertEmail' && Object.hasOwn(base, k) && base[k] !== v);
+  const different = Object.entries(own).filter(([k, v]) => k !== 'alertEmail' && Object.hasOwn(base, k) && base[k] !== v);
   if (different.length > 0) {
     const names = different.map(([k]) => k).join(', ');
     throw new Error(`infra/deploy.local.json と infra/deploy.json で値が違います: ${names}。deploy.json のほうを直し、deploy.local.json は alertEmail だけにしてください`);
   }
-  return { ...base, ...local };
+  return { ...base, ...own };
+}
+
+function asRecord(input: unknown): Record<string, unknown> {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('デプロイの設定は { } の形で書いてください');
+  return input as Record<string, unknown>;
 }
 
 /** まとめた設定の中身を確かめる。打ち間違いを既定値扱いにして黙って進めない */
 export function parseSettings(input: unknown): DeploySettings {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('デプロイの設定は { } の形で書いてください');
-  const raw = input as Record<string, unknown>;
+  const raw = asRecord(input);
   const unknown = Object.keys(raw).filter((k) => !KEYS.includes(k));
   if (unknown.length > 0) throw new Error(`デプロイの設定に知らない項目があります: ${unknown.join(', ')}`);
 

@@ -23,6 +23,8 @@
 
 AI がマージしてよいのは**小さいPRだけ**。迷うものは持ち主に回す。
 
+自動公開を有効にしている間は、AI がマージしたPRも、持ち主への確認なしで公開まで進む。問題データとドキュメントは、下の条件を満たせばそれでよい。
+
 - **AI がマージしてよい**: 次の変更だけでできているPR
   - 問題データの追加・修正（`packages/shared/src/problems.ts` と `packages/shared/src/problems.test.ts`）
   - ドキュメント（`README.md`、`docs/` などの Markdown。ただし `CLAUDE.md` は除く）

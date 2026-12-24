@@ -52,6 +52,11 @@ describe('combineSettings', () => {
     expect(() => combineSettings(shared, {}, '')).toThrow('ALERT_EMAIL');
   });
 
+  it('{ } の形でなければ止める', () => {
+    expect(() => combineSettings(shared, null)).toThrow('{ }');
+    expect(() => combineSettings(shared, [])).toThrow('{ }');
+  });
+
   it('手元の打ち間違いは、まとめたあとの確認で止まる', () => {
     expect(() => parseSettings(combineSettings(shared, { alertMail: email }))).toThrow('alertMail');
   });

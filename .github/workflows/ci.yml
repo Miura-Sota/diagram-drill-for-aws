@@ -69,7 +69,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      # 公開の権限を取れるジョブなので、依存ライブラリのインストール時の処理は動かさない（ビルドには要らない）
+      - run: npm ci --ignore-scripts
 
       - run: npm run build
 
