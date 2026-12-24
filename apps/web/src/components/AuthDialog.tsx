@@ -148,7 +148,7 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
             />
           </label>
         )}
-        {info && <p className="info" role="status">{info}</p>}
+        {info && <p role="status">{info}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="submit" className="primary" disabled={busy}>

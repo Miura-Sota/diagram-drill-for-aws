@@ -72,14 +72,16 @@ export function Practice({ problem }: { problem: Problem }) {
   return (
     <main className="practice">
       <section className="brief">
-        <h2>{problem.title}</h2>
+        <h1>{problem.title}</h1>
         <p>{problem.scenario}</p>
-        <h4>要件</h4>
-        <ul>
-          {problem.requirements.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
+        <div className="requirements">
+          <h2>要件</h2>
+          <ul>
+            {problem.requirements.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </div>
       </section>
 
       {previous && diagram.nodes.length === 0 && (
@@ -113,24 +115,21 @@ export function Practice({ problem }: { problem: Problem }) {
 
       {result && (
         <section className="result" ref={resultRef}>
-          <h3>
-            {result.score}点 <span className="muted">（{result.passed} / {result.total} 項目）</span>
-          </h3>
+          <h2>採点結果</h2>
+          <p className="score">
+            <span className="score-value"><b>{result.score}</b>点</span>
+            <span>
+              {result.passed === result.total ? `${result.total}項目すべてを満たしています` : `${result.total}項目のうち${result.passed}項目を満たしています`}
+            </span>
+          </p>
           {saveState === 'saving' && <p className="muted small">結果を保存しています…</p>}
-          {saveState === 'saved' && <p className="info small" role="status">結果を保存しました</p>}
+          {saveState === 'saved' && <p className="small" role="status">結果を保存しました</p>}
           {saveState === 'error' && <p className="error small" role="alert">結果を保存できませんでした（採点結果は表示しています）</p>}
           {session.status === 'ready' && !signedIn && <p className="muted small">ログインすると採点結果が保存されます</p>}
-          <ul className="checklist">
-            {result.results.map((r) => (
-              <li key={r.id} className={r.passed ? 'ok' : 'ng'}>
-                <span className="mark">{r.passed ? '✓' : '✗'}</span>
-                <span>
-                  {r.label}
-                  {r.hint && <small className="hint">{r.hint}</small>}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="checks">
+            <CheckGroup title="足りない項目" results={result.results.filter((r) => !r.passed)} />
+            <CheckGroup title="満たした項目" results={result.results.filter((r) => r.passed)} />
+          </div>
         </section>
       )}
 
@@ -138,13 +137,36 @@ export function Practice({ problem }: { problem: Problem }) {
 
       {showAnswer && (
         <section className="answer">
-          <h3>模範解答（1パターンの例）</h3>
+          <h2>模範解答（1パターンの例）</h2>
           <p className="muted">正解はひとつではありません。チェック項目を満たしていれば別の組み方でもOKです。</p>
           <Editor diagram={problem.modelAnswer} readOnly />
-          {problem.modelAnswerNote && <p className="note">💡 {problem.modelAnswerNote}</p>}
+          {problem.modelAnswerNote && <p><strong>補足</strong>　{problem.modelAnswerNote}</p>}
         </section>
       )}
       {history.enabled && <History items={history.items} loading={history.loading} error={history.error} />}
     </main>
+  );
+}
+
+/** 採点した項目のまとまり。足りない項目を先に読めるよう、満たした項目と分けて出す */
+function CheckGroup({ title, results }: { title: string; results: ScoreResult['results'] }) {
+  if (results.length === 0) return null;
+  return (
+    <div>
+      <h3>{title}（{results.length}）</h3>
+      <ul className="checklist">
+        {results.map((r) => (
+          <li key={r.id} className={r.passed ? 'ok' : 'ng'}>
+            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={r.passed ? 'M5 12.5l4.5 4.5L19 7.5' : 'M6.5 6.5l11 11M17.5 6.5l-11 11'} />
+            </svg>
+            <span>
+              {r.label}
+              {r.hint && <span className="hint">{r.hint}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

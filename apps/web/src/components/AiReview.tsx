@@ -28,7 +28,7 @@ export function ReviewBody({ review, stale }: { review: Review; stale: boolean }
       <p>{review.summary}</p>
       {review.good.length > 0 && (
         <>
-          <h4>良い点</h4>
+          <h3>良い点</h3>
           <ul>
             {review.good.map((g, i) => (
               <li key={i}>{g}</li>
@@ -38,12 +38,12 @@ export function ReviewBody({ review, stale }: { review: Review; stale: boolean }
       )}
       {review.improve.length > 0 && (
         <>
-          <h4>直すとよい点</h4>
+          <h3>直すとよい点</h3>
           <ul>
             {review.improve.map((a, i) => (
               <li key={i}>
                 {a.point}
-                {a.reason && <small className="muted reason">{a.reason}</small>}
+                {a.reason && <span className="muted reason">{a.reason}</span>}
               </li>
             ))}
           </ul>
@@ -60,7 +60,7 @@ export function AiReview({ problemId, diagram }: { problemId: string; diagram: D
   if (session.status !== 'ready' || !session.aiReview) return null;
   return (
     <section className="ai-review">
-      <h3>AIレビュー</h3>
+      <h2>AIレビュー</h2>
       {session.user ? (
         // 別の人でログインし直したら、前の人の講評と回数を残さない
         <ReviewPanel key={session.user.email} api={session.api} problemId={problemId} diagram={diagram} />

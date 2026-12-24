@@ -204,8 +204,13 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
   return (
     <div className="editor">
       {!readOnly && (
+        <p className="tip">
+          サービスを押すかドラッグして置き、右端の●から別のアイコンへドラッグして矢印を引きます。何もない所のドラッグで表示が動き、2本指で拡大・縮小できます。
+        </p>
+      )}
+      {!readOnly && (
         <aside className="palette">
-          <h3>サービス</h3>
+          <h2>サービス</h2>
           <div className="palette-items">
             {palette.map((id) => {
               const s = findService(id);
@@ -225,9 +230,6 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
               );
             })}
           </div>
-          <p className="tip">
-            押すかドラッグで配置。右端の●から別のアイコンへドラッグで矢印。何もない所をドラッグすると表示が動き、2本指で拡大・縮小できます。
-          </p>
         </aside>
       )}
 
@@ -253,10 +255,10 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
         >
           <defs>
             <marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="#374151" />
+              <path d="M0,0 L10,5 L0,10 z" className="arrow" />
             </marker>
             <marker id={arrowSelId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="#2563eb" />
+              <path d="M0,0 L10,5 L0,10 z" className="arrow active" />
             </marker>
           </defs>
 
@@ -271,7 +273,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
                 key={n.id}
                 style={{ cursor: readOnly ? 'default' : 'move' }}
               >
-                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={8} fill="#fff" stroke={active ? '#2563eb' : '#d1d5db'} strokeWidth={active ? 3 : 1.5} />
+                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={4} className={active ? 'node-box active' : 'node-box'} />
                 <image href={serviceIcon(s.id)} x={icon.x} y={icon.y} width={icon.size} height={icon.size} className="node-icon" />
                 <text x={n.x + n.w / 2} y={labelY} textAnchor="middle" dominantBaseline="middle" className="node-label">
                   {s.short}
@@ -303,8 +305,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
               <line
                 key={edge.id}
                 x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
-                stroke={active ? '#2563eb' : '#374151'}
-                strokeWidth={active ? 2.5 : 1.6}
+                className={active ? 'edge active' : 'edge'}
                 markerEnd={`url(#${active ? arrowSelId : arrowId})`}
               />
             );
@@ -316,8 +317,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
               y1={center(connecting.from).y}
               x2={drag.x}
               y2={drag.y}
-              stroke="#2563eb"
-              strokeDasharray="4 4"
+              className="edge drawing"
               markerEnd={`url(#${arrowSelId})`}
             />
           )}
@@ -347,8 +347,8 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
         <aside className="inspector" aria-label="選んだアイコン・矢印の設定">
           {selectedNode && selectedService ? (
             <>
-              <h3>{selectedService.name}</h3>
-              {selectedService.options.length === 0 && <p className="muted">設定できるオプションはありません</p>}
+              <h2>{selectedService.name}</h2>
+              {selectedService.options.length === 0 && <p className="muted small">設定できるオプションはありません</p>}
               {selectedService.options.map((o) => (
                 <label key={o.id} className="option">
                   <input
@@ -363,7 +363,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
             </>
           ) : sel?.kind === 'edge' ? (
             <>
-              <h3>矢印</h3>
+              <h2>矢印</h2>
               <button
                 onClick={() => {
                   const cur = diagram.edges.find((e) => e.id === sel.id);
@@ -384,7 +384,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
               <button className="danger" onClick={deleteSelection}>削除</button>
             </>
           ) : (
-            <p className="muted">アイコンか矢印を選ぶと、ここで設定できます</p>
+            <p className="muted small">アイコンか矢印を選ぶと、ここで設定できます</p>
           )}
         </aside>
       )}

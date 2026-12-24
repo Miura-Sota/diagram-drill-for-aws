@@ -6,6 +6,11 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useBestScores } from './hooks';
 import { Practice } from './components/Practice';
 
+/** 難易度ごとにまとめる。お題のない難易度は出さない */
+const LEVELS = [1, 2, 3]
+  .map((difficulty) => ({ difficulty, problems: PROBLEMS.filter((p) => p.difficulty === difficulty) }))
+  .filter((l) => l.problems.length > 0);
+
 function useHash() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
@@ -53,22 +58,30 @@ export function App() {
         <About />
       ) : (
         <main className="list">
-          <h1>お題を選ぶ</h1>
-          <p className="muted">要件を読んで構成図を描き、チェック項目で採点します。</p>
-          <ul className="problem-list">
-            {[...PROBLEMS].sort((a, b) => a.difficulty - b.difficulty).map((p) => (
-              <li key={p.id}>
-                <a href={`#/p/${p.id}`} className="problem-card">
-                  <span className="stars">{'★'.repeat(p.difficulty)}{'☆'.repeat(3 - p.difficulty)}</span>
-                  <strong>
-                    {p.title}
-                    {best.has(p.id) && <span className="best">最高 {best.get(p.id)}点</span>}
-                  </strong>
-                  <span className="muted">{p.scenario}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+          <div className="list-head">
+            <h1>AWS構成図のお題 {PROBLEMS.length}問</h1>
+            <p className="muted">要件を読んで構成図を描くと、お題ごとのチェック項目で採点します。難易度は3段階です。</p>
+          </div>
+          {LEVELS.map(({ difficulty, problems }) => (
+            <section key={difficulty} className="level" aria-labelledby={`level-${difficulty}`}>
+              <div className="level-head">
+                <h2 id={`level-${difficulty}`}>難易度{difficulty}</h2>
+                <span className="muted small">{problems.length}問</span>
+              </div>
+              <ul className="problem-list">
+                {problems.map((p) => (
+                  <li key={p.id}>
+                    <a href={`#/p/${p.id}`} className="problem">
+                      <span className="problem-title">{p.title}</span>
+                      <span className="muted">{p.scenario}</span>
+                      <span className="muted small">要件{p.requirements.length}つ、チェック{p.checks.length}項目</span>
+                      {best.has(p.id) && <span className="best">最高 <span className="best-score">{best.get(p.id)}点</span></span>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </main>
       )}
       {/* アイコンの利用条件（CC BY-ND 2.0）で必要な出典表示。消さないこと */}
