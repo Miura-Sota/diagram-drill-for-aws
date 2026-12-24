@@ -1,19 +1,19 @@
 import type { Diagram } from '@dojo/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDraft, saveDraft, saveGraded } from './storage';
+import { openDraft, openReason, REASON_MAX, saveDraft, saveGraded, saveReason } from './storage';
 
 const node = (id: string, serviceId: string, options: Record<string, boolean> = {}, x = 0) => ({ id, serviceId, x, y: 0, w: 120, h: 64, options });
 const drawn: Diagram = { nodes: [node('u', 'user'), node('s', 's3', { versioning: true })], edges: [{ id: 'e', from: 'u', to: 's' }] };
 const blank: Diagram = { nodes: [], edges: [] };
 
-describe('openDraft', () => {
-  const store = new Map<string, string>();
-  beforeEach(() => {
-    store.clear();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
-    return () => vi.unstubAllGlobals();
-  });
+const store = new Map<string, string>();
+beforeEach(() => {
+  store.clear();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+  return () => vi.unstubAllGlobals();
+});
 
+describe('openDraft', () => {
   it('採点前の途中の図は、続きから開く', () => {
     saveDraft('p', drawn);
     expect(openDraft('p')).toEqual({ diagram: drawn, previous: null });
@@ -48,5 +48,24 @@ describe('openDraft', () => {
     store.set('dojo:draft:p', '{');
     store.set('dojo:graded:p', '{"nodes":1}');
     expect(openDraft('p')).toEqual({ diagram: blank, previous: null });
+  });
+});
+
+describe('openReason', () => {
+  it('書いている途中の答えは続きから、見比べた答えは白紙から開く', () => {
+    saveReason('p', 'q', { text: '途中', compared: '' });
+    expect(openReason('p', 'q')).toEqual({ text: '途中', compared: '' });
+    expect(openReason('p', 'other')).toEqual({ text: '', compared: '' });
+    saveReason('p', 'q', { text: '答え', compared: '答え' });
+    expect(openReason('p', 'q')).toEqual({ text: '', compared: '答え' });
+  });
+
+  it('壊れたデータは無視し、長すぎるものは切る', () => {
+    for (const bad of ['{', 'null', '"a"', '{"text":1,"compared":""}', '{"text":"a"}']) {
+      store.set('dojo:reason:p:q', bad);
+      expect(openReason('p', 'q')).toEqual({ text: '', compared: '' });
+    }
+    store.set('dojo:reason:p:q', JSON.stringify({ text: 'あ'.repeat(5000), compared: '' }));
+    expect(openReason('p', 'q').text).toHaveLength(REASON_MAX);
   });
 });

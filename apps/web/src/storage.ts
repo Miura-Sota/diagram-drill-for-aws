@@ -4,21 +4,26 @@ import { normalizeDiagram, type Diagram } from '@dojo/shared';
 const draftKey = (problemId: string) => `dojo:draft:${problemId}`;
 /** 最後に採点した図 */
 const gradedKey = (problemId: string) => `dojo:graded:${problemId}`;
+/** 「なぜ？」の練習で書いた答え */
+const reasonKey = (problemId: string, questionId: string) => `dojo:reason:${problemId}:${questionId}`;
 
-function read(key: string): Diagram | null {
+/** 「なぜ？」の答えに書ける長さ */
+export const REASON_MAX = 1000;
+
+/** 形が壊れた・古い形式のものは parse で null にして捨てる */
+function read<T>(key: string, parse: (v: unknown) => T | null): T | null {
   try {
     const raw = localStorage.getItem(key);
-    // 形が壊れた・古い形式のものは捨てる
-    return raw ? normalizeDiagram(JSON.parse(raw)) : null;
+    return raw ? parse(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
 }
 
 /** 容量切れなどで保存できなくても、採点や提出は止めない */
-function write(key: string, d: Diagram) {
+function write(key: string, value: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(d));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* 次に開いたとき続きから描けないだけ */
   }
@@ -33,8 +38,8 @@ const content = (d: Diagram) =>
  * 採点前や、採点後に描き直している途中の図は、そのまま続きから開く
  */
 export function openDraft(problemId: string): { diagram: Diagram; previous: Diagram | null } {
-  const draft = read(draftKey(problemId)) ?? { nodes: [], edges: [] };
-  const previous = read(gradedKey(problemId));
+  const draft = read(draftKey(problemId), normalizeDiagram) ?? { nodes: [], edges: [] };
+  const previous = read(gradedKey(problemId), normalizeDiagram);
   const graded = previous !== null && content(draft) === content(previous);
   return { diagram: graded ? { nodes: [], edges: [] } : draft, previous };
 }
@@ -46,4 +51,29 @@ export function saveDraft(problemId: string, d: Diagram) {
 /** 採点した図を覚える。白紙の採点では、前回の図を消さない */
 export function saveGraded(problemId: string, d: Diagram) {
   if (d.nodes.length > 0) write(gradedKey(problemId), d);
+}
+
+/** 「なぜ？」の答え。compared は、最後に回答例と見比べた答え */
+export interface ReasonAnswer {
+  text: string;
+  compared: string;
+}
+
+function parseReason(v: unknown): ReasonAnswer | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { text, compared } = v as Record<string, unknown>;
+  if (typeof text !== 'string' || typeof compared !== 'string') return null;
+  return { text: text.slice(0, REASON_MAX), compared: compared.slice(0, REASON_MAX) };
+}
+
+/**
+ * お題を開いたときの答え。図と同じで、見比べ終わった答えなら白紙から始め（compared で呼び出せる）、書いている途中なら続きから開く
+ */
+export function openReason(problemId: string, questionId: string): ReasonAnswer {
+  const saved = read(reasonKey(problemId, questionId), parseReason) ?? { text: '', compared: '' };
+  return saved.text === saved.compared ? { ...saved, text: '' } : saved;
+}
+
+export function saveReason(problemId: string, questionId: string, answer: ReasonAnswer) {
+  write(reasonKey(problemId, questionId), answer);
 }
