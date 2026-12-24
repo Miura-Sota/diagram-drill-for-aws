@@ -711,7 +711,7 @@ export const PROBLEMS: Problem[] = [
       { id: 'receive', label: 'CSVをオブジェクトストレージで受け取っている', hint: 'ユーザー（取扱店）からオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' } } },
       {
         id: 'trigger',
-        label: 'ファイルが置かれたことをきっかけに処理を動かしている（常時起動のサーバーなし）',
+        label: 'ファイルが置かれたことをきっかけに、サーバーレスかコンテナの処理を動かしている',
         hint: 'オブジェクトストレージからサーバーレスやコンテナの処理への経路がありません。矢印は、きっかけを送る側から処理へ向けます',
         rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] }, via: [{ role: 'object-storage' }] },
       },
@@ -996,7 +996,7 @@ export const PROBLEMS: Problem[] = [
     scenario:
       '会社向けの安否確認サービスを運営している。大きな地震のときにこそ使われるのに、システムは東京リージョンにしかない。東京リージョンが丸ごと止まっても、大阪リージョンで続けられるようにしたい。',
     requirements: [
-      '利用者が開くURLは変えずに、数分以内に大阪へ切り替えたい',
+      '利用者が開くURLは変えずに、DNSで行き先を切り替えて、数分以内に大阪へ移りたい',
       '大阪にも、東京と同じように動く入口と処理を用意したい',
       '回答は社員番号で1件ずつ読み書きするだけ。災害の直後は大量に届くので、それに耐えるデータベースにしたい',
       '切り替えた直後から、それまでの回答が見えて、新しい回答も登録できるようにしたい',
@@ -1005,12 +1005,12 @@ export const PROBLEMS: Problem[] = [
     ],
     palette: ['user', 'route53', 'cloudfront', 'apigw', 'alb', 'lambda', 'ec2', 'dynamodb', 'rds', 's3', 'sqs'],
     checks: [
-      { id: 'dns', label: 'DNSで、同じURLのまま行き先を切り替えられる', hint: 'ユーザーからDNSサービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'dns' } } },
+      { id: 'dns', label: '利用者がDNSで行き先を調べている', hint: 'ユーザーからDNSサービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'dns' } } },
       {
         id: 'two-entrances',
-        label: '入口を2つのリージョンに用意している',
-        hint: 'ユーザーから届く入口（APIサービスやロードバランサー）が2つ以上ありません。東京用と大阪用を描きましょう',
-        rule: { type: 'reachableCount', from: { role: 'client' }, target: { anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }, min: 2 },
+        label: 'DNSから、2つのリージョンの入口へ案内している',
+        hint: 'DNSサービスから矢印をたどって届く入口（APIサービスやロードバランサー）が2つ以上ありません。DNSから、東京用と大阪用の入口へ矢印を引きましょう',
+        rule: { type: 'reachableCount', from: { role: 'dns' }, target: { anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }, min: 2 },
       },
       { id: 'two-computes', label: '処理を2つのリージョンに用意している', hint: 'ユーザーから届く処理（コンピュート）が2つ以上ありません。東京用と大阪用を描きましょう', rule: { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 2 } },
       {
@@ -1037,7 +1037,7 @@ export const PROBLEMS: Problem[] = [
       [['u', 'dns'], ['dns', 'apiT'], ['apiT', 'fnT'], ['fnT', 'ddbT'], ['dns', 'apiO'], ['apiO', 'fnO'], ['fnO', 'ddbO']],
     ),
     modelAnswerNote:
-      '上が東京、下が大阪です。Route 53が東京の入口を見張り、応答がなくなると大阪へ案内します。グローバルテーブルは、1つのアイコンにまとめて描いても構いません。CloudFrontを前に置く形もありますが、CloudFrontだけの自動切り替えは回答の登録（POST）に効かないので、Route 53での切り替えと組み合わせます。',
+      '上が東京、下が大阪です。Route 53が東京の入口を見張り、応答がなくなると大阪へ案内します。どちらのリージョンに置くかは図に書けないので、採点では入口と処理が2組あるかを見ます。グローバルテーブルは、1つのアイコンにまとめて描いても構いません。CloudFrontを前に置く形もありますが、CloudFrontだけの自動切り替えは回答の登録（POST）に効かないので、Route 53での切り替えと組み合わせます。',
     reasons: [
       {
         id: 'switch-time',

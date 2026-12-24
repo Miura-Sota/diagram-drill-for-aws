@@ -393,6 +393,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'multi-region-dr': [
     {
+      name: 'DNSは描いただけで、入口を案内していない',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['u', 'a1'], ['a1', 'f1'], ['f1', 'ddb'], ['u', 'a2'], ['a2', 'f2'], ['f2', 'ddb']],
+      ),
+      fails: ['two-entrances'],
+    },
+    {
       name: '大阪は入口だけで、処理は東京の1つを使う',
       diagram: graphOf(
         [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['a2', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
@@ -607,10 +615,10 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
   ],
   'multi-region-dr': [
     {
-      name: 'グローバルテーブルを1つのアイコンにまとめ、ユーザーから入口へ直接つなぐ',
+      name: 'グローバルテーブルを1つのアイコンにまとめ、ユーザーから入口への矢印も描く',
       diagram: graphOf(
         [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
-        [['u', 'dns'], ['u', 'a1'], ['a1', 'f1'], ['f1', 'ddb'], ['u', 'a2'], ['a2', 'f2'], ['f2', 'ddb']],
+        [['u', 'dns'], ['dns', 'a1'], ['dns', 'a2'], ['u', 'a1'], ['a1', 'f1'], ['f1', 'ddb'], ['u', 'a2'], ['a2', 'f2'], ['f2', 'ddb']],
       ),
     },
     {
