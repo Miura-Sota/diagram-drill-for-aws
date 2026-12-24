@@ -56,7 +56,7 @@ npm run synth      # CDK テンプレート生成（公開の手順は「AWSに�
 - 作ったお題は一覧の先頭に並ぶ。直す・消すは、お題の画面の「このお題を直す・消す」から
 - 模範解答・理由の質問・AIレビュー・点数の履歴はない。お題の中身をサーバーに送らないため
 - お題と図は localStorage だけに残し、50問まで。ほかの端末には引き継がれず、ブラウザのデータを消すとなくなる。Safari は、7日間このサイトを使わないと自動で消すことがある
-- 採点する項目は `packages/shared/src/customProblem.ts` の `CUSTOM_CHECKS`。足したら `customProblem.test.ts` の `GOOD` に満たす図を書く（無いとテストが落ちる）。`id` は保存したお題が参照するので、公開後は変えない・消さない
+- 採点する項目は `packages/shared/src/customProblem.ts` の `CUSTOM_CHECKS`。1つだけ選ばれることもあるので、白紙でも成立するルール（`mustPass`・`noDirectEdge`）は `allOf` で `path` と組み合わせる。足したら `customProblem.test.ts` の `GOOD` に満たす図を書く（無いとテストが落ちる）。`id` は保存したお題が参照するので、公開後は変えない・消さない
 - 画面は `apps/web/src/components/CustomProblemForm.tsx`、保存は `apps/web/src/customProblems.ts`
 
 ## 図の描き方
@@ -334,7 +334,7 @@ AWS 公式アイコンを、問題で使うサービスの分だけ入れてい�
   - `reachableCount`: 到達できるノードが N 個以上（ファンアウトなど）
   - `noDirectEdge`: 直接つないでいない
   - `anyOf`: いずれかを満たす（別解の許容）。ノード指定にも `anyOf` が使える
-  - `allOf`: すべてを満たす。`mustPass` や `noDirectEdge` は白紙でも成立するので、1つだけ選ばれうる「自分のお題」の項目では `path` と組み合わせる
+  - `allOf`: すべてを満たす。1つの抜けで2つの項目が不合格にならないよう、ほかの項目で見ている抜けは `anyOf` で除く
 - `path` は間に何が挟まっても到達できればOK。矢印は「リクエストの向き」
 - 経路は入口（ユーザー、スケジューラー、ストリームなど）から辿る。起点を「コンピュート全般」にすると、入口とつながっていない飾りの処理でも合格してしまうため
 - API は受け取った図を `normalizeDiagram` で検証・正規化してから採点・保存する

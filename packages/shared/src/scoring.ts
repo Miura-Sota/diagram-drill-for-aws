@@ -129,7 +129,7 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     case 'anyOf':
       return rule.rules.some((r) => evaluateRule(d, r));
     case 'allOf':
-      return rule.rules.length > 0 && rule.rules.every((r) => evaluateRule(d, r));
+      return rule.rules.every((r) => evaluateRule(d, r));
   }
 }
 

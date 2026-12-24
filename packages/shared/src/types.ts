@@ -63,7 +63,7 @@ export type CheckRule =
   | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
   /** いずれかのルールを満たす（別解の許容） */
   | { type: 'anyOf'; rules: CheckRule[] }
-  /** すべてのルールを満たす。「迂回路が無い」のように白紙でも成立するルールは、経路があることと組み合わせる */
+  /** すべてのルールを満たす（1つの項目で、合わせて見たいとき） */
   | { type: 'allOf'; rules: CheckRule[] };
 
 export interface Check {
