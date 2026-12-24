@@ -143,7 +143,7 @@ async function launch(profile) {
 }
 
 /** ページを1つ開き、人と同じ入力（マウスか指）で操作する道具を返す */
-async function openPage(browser, view) {
+async function openPage(browser, view, slow = 1) {
   const { browserContextId } = await browser.send('Target.createBrowserContext');
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
@@ -171,11 +171,11 @@ async function openPage(browser, view) {
   };
   /** 条件が成り立つまで待つ */
   const until = async (what, fn, ...params) => {
-    const end = Date.now() + 5000;
+    const end = Date.now() + 5000 * slow;
     for (;;) {
       const v = await run(fn, ...params).catch(() => false);
       if (v) return v;
-      if (Date.now() > end) throw new Fail(`${what}（5秒待っても変わらない）`);
+      if (Date.now() > end) throw new Fail(`${what}（${5 * slow}秒待っても変わらない）`);
       await sleep(30);
     }
   };
@@ -285,7 +285,7 @@ async function flow(page, view, url, shared, problem) {
     return `${got.score}点`;
   };
   const noOverflow = () =>
-    page.run(() => document.documentElement.scrollWidth - innerWidth).then((over) => {
+    page.run((w) => document.documentElement.scrollWidth - w, view.width).then((over) => {
       if (over > 0) throw new Fail(`横に${over}pxはみ出している`);
     });
 
@@ -426,7 +426,7 @@ try {
   if (!problem) throw new Error(`お題がありません: ${args.problem}（${shared.PROBLEMS.map((p) => p.id).join(', ')}）`);
   const each = async (id) => {
     const view = { id, ...VIEWS[id] };
-    const page = await openPage(browser, view);
+    const page = await openPage(browser, view, args.speed ? 4 : 1);
     return { view, out: args.speed ? await measure(page, view, site.url, shared) : await flow(page, view, site.url, shared, problem) };
   };
   // 速さは互いに邪魔しないよう1つずつ、操作の確認は同時に
