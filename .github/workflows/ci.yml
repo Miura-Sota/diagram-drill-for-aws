@@ -4,10 +4,18 @@ on:
   pull_request:
   push:
     branches: [main]
+  # 手で動かすとき（公開のやり直しなど）。Actions の画面の「Run workflow」から main を選ぶ
+  workflow_dispatch:
+    inputs:
+      allow_destructive:
+        description: 削除・置き換えを含む変更も公開する（止まった記録で中身を確かめてから）
+        type: boolean
+        default: false
 
+# PR は新しいプッシュが来たら古い実行をやめる。main は公開の途中で止めないよう、終わるのを待って1つずつ動かす
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -41,3 +49,63 @@ jobs:
       - name: Build
         if: hashFiles('package-lock.json') != ''
         run: npm run build
+
+  # main に入った変更を AWS に公開する（準備と止め方は README の「自動で公開する」）。
+  # AWS 側でも main のこのファイルからの実行だけを許している（infra/lib/github-deploy-stack.ts）
+  deploy:
+    needs: test
+    # 変数 AWS_DEPLOY_ROLE_ARN を消すと、自動公開だけが止まる
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 公開の権限を取れるジョブなので、依存ライブラリのインストール時の処理は動かさない（ビルドには要らない）
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
+
+      # 古い実行をやり直したときなどに、前の版へ戻さない
+      - name: Check that this is the latest main
+        id: latest
+        shell: bash
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main がこの実行より進んでいるため、公開しません（新しいほうの実行が公開します）"
+          fi
+
+      - name: Deploy
+        if: steps.latest.outputs.deploy == 'true'
+        shell: bash
+        working-directory: infra
+        env:
+          AWS_REGION: ap-northeast-1
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          CI_ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          # 既定では、今あるものの削除・置き換えを含む変更は公開せずに失敗する
+          # （確認を求める設定にしておくと、答える人がいない CI では失敗になる。destructive は CDK CLI 2.1151.0 で確認）
+          APPROVAL: ${{ inputs.allow_destructive && 'never' || 'destructive' }}
+        run: |
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value)
+          echo "::add-mask::$token"
+          creds=$(aws sts assume-role-with-web-identity --role-arn "$ROLE_ARN" --role-session-name "github-$GITHUB_RUN_ID" \
+            --web-identity-token "$token" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<< "$creds"
+          echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
+          echo "::add-mask::$AWS_SESSION_TOKEN"
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+          # DiagramDrill と、それが使う DiagramDrillEdge（WAF）を公開する。自動公開の権限そのもの（DiagramDrillGitHub）は対象にしない。
+          # LayerVersion は CDK の部品で、更新のたびに入れ替わるのが普通（データは持たない）
+          npx cdk deploy DiagramDrill --require-approval="$APPROVAL" --allow-change='destructive=AWS::Lambda::LayerVersion'
