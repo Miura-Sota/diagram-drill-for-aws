@@ -128,6 +128,8 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
       return !d.edges.some((e) => matches(byId.get(e.from), rule.from) && matches(byId.get(e.to), rule.to));
     case 'anyOf':
       return rule.rules.some((r) => evaluateRule(d, r));
+    case 'allOf':
+      return rule.rules.length > 0 && rule.rules.every((r) => evaluateRule(d, r));
   }
 }
 

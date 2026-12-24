@@ -3,11 +3,12 @@ import type { Submission } from './api';
 import { useSession } from './session';
 
 /**
- * ログイン中のユーザーの、この問題の最近の提出（50件まで）。遅れて返った古いリクエストの結果は捨てる
+ * ログイン中のユーザーの、この問題の最近の提出（50件まで）。遅れて返った古いリクエストの結果は捨てる。
+ * active=false（自分のお題）では読み込まない
  */
-export function useHistory(problemId: string) {
+export function useHistory(problemId: string, active = true) {
   const session = useSession();
-  const api = session.status === 'ready' && session.user ? session.api : null;
+  const api = active && session.status === 'ready' && session.user ? session.api : null;
   const [items, setItems] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

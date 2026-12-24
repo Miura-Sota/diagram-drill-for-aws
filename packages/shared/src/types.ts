@@ -62,7 +62,9 @@ export type CheckRule =
   /** from から to への直接の矢印が無い（途中に何か挟むべき） */
   | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
   /** いずれかのルールを満たす（別解の許容） */
-  | { type: 'anyOf'; rules: CheckRule[] };
+  | { type: 'anyOf'; rules: CheckRule[] }
+  /** すべてのルールを満たす。「迂回路が無い」のように白紙でも成立するルールは、経路があることと組み合わせる */
+  | { type: 'allOf'; rules: CheckRule[] };
 
 export interface Check {
   id: string;
