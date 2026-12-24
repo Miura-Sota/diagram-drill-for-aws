@@ -94,6 +94,7 @@ jobs:
           ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           CI_ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
           # 既定では、今あるものの削除・置き換えを含む変更は公開せずに失敗する
+          # （確認を求める設定にしておくと、答える人がいない CI では失敗になる。destructive は CDK CLI 2.1151.0 で確認）
           APPROVAL: ${{ inputs.allow_destructive && 'never' || 'destructive' }}
         run: |
           token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value)

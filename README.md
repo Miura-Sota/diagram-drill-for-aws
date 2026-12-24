@@ -166,7 +166,7 @@ main に入った変更は、テストが通ったあと GitHub Actions（`.gith
 
 **準備**（1回だけ）
 
-1. PC から `npm run deploy` する。自動公開のための権限（`DiagramDrillGitHub`）ができ、`DeployRoleArn` が最後のほうに出る
+1. PC から `npm run deploy` する。自動公開のための権限（`DiagramDrillGitHub`）ができ、`DeployRoleArn` が最後のほうに出る。GitHub 用の OIDC プロバイダーはアカウントに1つしか作れないので、ほかのアプリで作ってあるアカウントでは失敗する（専用のアカウントなら問題ない）
 2. GitHub のリポジトリの **Settings → Secrets and variables → Actions** で、次の2つを登録する
 
    | タブ | 名前 | 値 |

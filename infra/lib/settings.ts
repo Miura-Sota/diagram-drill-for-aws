@@ -44,7 +44,7 @@ export function combineSettings(shared: object, local: object, ciAlertEmail?: st
     if (ciAlertEmail.trim() === '') throw new Error('GitHub のシークレット ALERT_EMAIL が空です。このまま公開すると予算アラートが消えるので止めました');
     return { ...base, alertEmail: ciAlertEmail.trim() };
   }
-  const different = Object.entries(local).filter(([k, v]) => k !== 'alertEmail' && k in base && base[k] !== v);
+  const different = Object.entries(local).filter(([k, v]) => k !== 'alertEmail' && Object.hasOwn(base, k) && base[k] !== v);
   if (different.length > 0) {
     const names = different.map(([k]) => k).join(', ');
     throw new Error(`infra/deploy.local.json と infra/deploy.json で値が違います: ${names}。deploy.json のほうを直し、deploy.local.json は alertEmail だけにしてください`);
