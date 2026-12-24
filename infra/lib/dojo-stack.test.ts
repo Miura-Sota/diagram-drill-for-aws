@@ -54,6 +54,26 @@ describe('請求の歯止め', () => {
   });
 });
 
+describe('利用者のデータ', () => {
+  it('ユーザープールとテーブルは、削除保護を付け、スタックから外れても残す', () => {
+    const t = synth();
+    const keep = { DeletionPolicy: 'RetainExceptOnCreate', UpdateReplacePolicy: 'Retain' };
+    t.hasResource('AWS::Cognito::UserPool', { ...keep, Properties: { DeletionProtection: 'ACTIVE' } });
+    t.hasResource('AWS::DynamoDB::GlobalTable', {
+      ...keep,
+      Properties: { Replicas: [Match.objectLike({ DeletionProtectionEnabled: true, PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } })] },
+    });
+  });
+
+  it('API の Lambda に、全員分を読む権限（Scan）やまとめ読みの権限を付けない', () => {
+    const actions = Object.values(synth({ aiReview: 'mock' }).findResources('AWS::IAM::Policy'))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .flatMap((s) => s.Action)
+      .filter((a: string) => a.startsWith('dynamodb:'));
+    expect([...new Set(actions)].sort()).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem']);
+  });
+});
+
 describe('画面の配信', () => {
   it('CSP を付ける', () => {
     synth().hasResourceProperties('AWS::CloudFront::Function', {
