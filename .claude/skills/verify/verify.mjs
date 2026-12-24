@@ -1,0 +1,479 @@
+// 画面を実際に操作して確かめる。使い方は同じフォルダの SKILL.md。
+// Chrome を DevTools の通信（CDP）で直接動かすので、依存ライブラリは足していない。
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer as createHttp } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { brotliCompressSync, constants } from 'node:zlib';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const WEB = path.join(REPO, 'apps/web');
+
+const { values: args } = parseArgs({
+  options: {
+    view: { type: 'string', default: 'all' },
+    problem: { type: 'string', default: 'static-site' },
+    speed: { type: 'boolean', default: false },
+    shots: { type: 'boolean', default: false },
+    out: { type: 'string', default: path.join(tmpdir(), 'diagram-drill-verify') },
+  },
+});
+
+// 速さを測るときの条件は、PageSpeed Insights（Lighthouse）のスマホ・PCの標準にそろえる
+const VIEWS = {
+  pc: { name: 'PC', width: 1280, height: 800, touch: false, scale: 1, cpu: 1, mbps: 10, rtt: 40 },
+  phone: { name: 'スマホ', width: 390, height: 844, touch: true, scale: 2, cpu: 4, mbps: 1.6, rtt: 150 },
+};
+
+// 速さの目標（ミリ秒）。2026-12-24 に三浦さんが決めた。5回の中央値を、スマホとPCの両方で比べる
+const GOALS = { first: 2000, open: 300, result: 200 };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+class Fail extends Error {}
+
+// ---- アプリを組み立てて配る ----
+
+/** いまの作業中のコードを本番と同じ形に組み立てる。お題と採点は、答え合わせに使うので直接読み込む */
+async function prepare(outDir) {
+  const viteEntry = createRequire(path.join(WEB, 'package.json')).resolve('vite');
+  const { build, createServer } = await import(pathToFileURL(path.join(path.dirname(viteEntry), 'index.js')).href)
+    .catch(() => import(pathToFileURL(viteEntry).href));
+  const load = async () => {
+    const vite = await createServer({ root: WEB, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true }, appType: 'custom' });
+    try {
+      return await vite.ssrLoadModule(path.join(REPO, 'packages/shared/src/index.ts'));
+    } finally {
+      await vite.close();
+    }
+  };
+  const [shared] = await Promise.all([load(), build({ root: WEB, logLevel: 'error', build: { outDir, emptyOutDir: true } })]);
+  return shared;
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const PACKED = new Set(['.html', '.js', '.css', '.svg', '.json']);
+
+/** 公開サイトと同じく圧縮して配る。接続先は偽物なので、ログインしていない人の画面になる */
+async function serve(dir) {
+  const cache = new Map();
+  const server = createHttp(async (req, res) => {
+    try {
+      const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const file = path.join(dir, name === '/' ? 'index.html' : name);
+      const ext = path.extname(file);
+      if (!file.startsWith(dir + path.sep)) throw new Error('outside');
+      if (!cache.has(file)) {
+        const body = name === '/config.json'
+          ? Buffer.from(JSON.stringify({ apiUrl: `http://localhost:${server.address().port}/api`, userPoolId: 'ap-northeast-1_verify000', userPoolClientId: 'verify000', aiReview: false, signUp: true }))
+          : await readFile(file);
+        cache.set(file, PACKED.has(ext) ? brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }) : body);
+      }
+      res.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream', ...(PACKED.has(ext) ? { 'content-encoding': 'br' } : {}) });
+      res.end(cache.get(file));
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://localhost:${server.address().port}/`, close: () => server.close() };
+}
+
+// ---- ブラウザ ----
+
+function findChrome() {
+  const names = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+  const found = [
+    process.env.CHROME_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ...(process.env.PATH ?? '').split(path.delimiter).flatMap((d) => names.map((n) => path.join(d, n))),
+  ].find((p) => p && existsSync(p));
+  if (!found) throw new Error('Chrome が見つかりません。CHROME_PATH で場所を渡すか、PR の自動実行「画面の確認」の結果を見てください（SKILL.md）');
+  return found;
+}
+
+/** ふだんの Chrome とは別の、空のプロファイルで開く。外のサイトにはつながらないようにする */
+async function launch(profile) {
+  const chrome = spawn(findChrome(), [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--disable-background-networking', '--hide-scrollbars', '--lang=ja',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost', 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const ws = await new Promise((resolve, reject) => {
+    let log = '';
+    const timer = setTimeout(() => reject(new Error(`Chrome が起動しません\n${log.slice(-1000)}`)), 20000);
+    chrome.stderr.on('data', (d) => {
+      log += d;
+      const m = /DevTools listening on (ws:\S+)/.exec(log);
+      if (m) (clearTimeout(timer), resolve(m[1]));
+    });
+    chrome.on('error', reject);
+    chrome.on('exit', () => reject(new Error(`Chrome が終了しました\n${log.slice(-1000)}`)));
+  });
+  const socket = new WebSocket(ws);
+  await new Promise((r, j) => ((socket.onopen = r), (socket.onerror = () => j(new Error('Chrome に接続できません')))));
+  const waiting = new Map();
+  const listeners = new Set();
+  let seq = 0;
+  socket.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (!m.id) return listeners.forEach((f) => f(m));
+    const w = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (m.error) w.reject(new Error(`${w.method}: ${m.error.message}`));
+    else w.resolve(m.result);
+  };
+  const send = (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
+      const id = ++seq;
+      waiting.set(id, { resolve, reject, method });
+      socket.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+  return {
+    send,
+    listen: (f) => listeners.add(f),
+    close: async () => {
+      const gone = new Promise((r) => chrome.once('exit', r));
+      await Promise.race([send('Browser.close').catch(() => {}), sleep(2000)]);
+      await Promise.race([gone, sleep(3000)]);
+      chrome.kill('SIGKILL');
+    },
+  };
+}
+
+/** ページを1つ開き、人と同じ入力（マウスか指）で操作する道具を返す */
+async function openPage(browser, view, slow = 1) {
+  const { browserContextId } = await browser.send('Target.createBrowserContext');
+  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
+  const send = (method, params) => browser.send(method, params, sessionId);
+  const errors = [];
+  browser.listen((m) => {
+    if (m.sessionId !== sessionId) return;
+    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => String(a.value ?? a.description).split('\n')[0]).filter((t) => t && !t.startsWith('%')).join(' '));
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(`${m.params.entry.text} ${m.params.entry.url ?? ''}`);
+    if (m.method === 'Page.javascriptDialogOpening') {
+      errors.push(`思わぬ確認が出た: ${m.params.message}`);
+      void send('Page.handleJavaScriptDialog', { accept: false });
+    }
+  });
+  await Promise.all(['Page', 'Runtime', 'Log', 'Network'].map((d) => send(`${d}.enable`)));
+  await send('Emulation.setDeviceMetricsOverride', { width: view.width, height: view.height, deviceScaleFactor: view.scale, mobile: view.touch });
+  if (view.touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+
+  /** ページの中で関数を動かす */
+  const run = async (fn, ...params) => {
+    const r = await send('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(params)})`, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  /** 条件が成り立つまで待つ */
+  const until = async (what, fn, ...params) => {
+    const end = Date.now() + 5000 * slow;
+    let error = '';
+    for (;;) {
+      // ページの切り替わりの途中では失敗することがあるので、時間いっぱいまで試す
+      const v = await run(fn, ...params).catch((e) => void (error = `、${e.message}`));
+      if (v) return v;
+      if (Date.now() > end) throw new Fail(`${what}（${5 * slow}秒待っても変わらない${error}）`);
+      await sleep(30);
+    }
+  };
+  const point = (type, { x, y }) =>
+    view.touch
+      ? send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type], touchPoints: type === 'up' ? [] : [{ x, y }] })
+      : send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1 });
+
+  /** 見える位置まで動かして、本当に押せる場所か（何かに隠れていないか）を確かめてから押す */
+  const tap = async (what, selector, text, block = 'center') => {
+    const at = await run(
+      async (selector, text, block) => {
+        const el = [...document.querySelectorAll(selector)].find((e) => !text || (e.title || e.textContent.trim()) === text);
+        if (!el) return { error: '見つからない' };
+        if (el.disabled) return { error: '押せない状態になっている' };
+        el.scrollIntoView({ block, behavior: 'instant' });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const r = el.getBoundingClientRect();
+        const p = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        const top = document.elementFromPoint(p.x, p.y);
+        if (!top || !(el.contains(top) || top.contains(el))) return { error: `ほかのもの（${top ? `${top.tagName.toLowerCase()}.${top.getAttribute('class') ?? ''}` : '画面の外'}）に隠れて押せない` };
+        return p;
+      },
+      selector,
+      text,
+      block,
+    );
+    if (at.error) throw new Fail(`${what}が${at.error}`);
+    await point('down', at);
+    await point('up', at);
+  };
+  const drag = async (from, to) => {
+    await point('down', from);
+    for (let i = 1; i <= 6; i++) await point('move', { x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 });
+    // 人と同じく、止めてから離す。動かしたまま離すと Chrome は「はじいた」とみなし、直後のタップを捨てる
+    await sleep(100);
+    await point('move', to);
+    await point('up', to);
+  };
+  const shot = async (file) => {
+    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+    await mkdir(args.out, { recursive: true });
+    await writeFile(path.join(args.out, file), Buffer.from(data, 'base64'));
+    return path.join(args.out, file);
+  };
+  return { send, run, until, tap, drag, shot, errors };
+}
+
+// ---- 作図から採点まで ----
+
+const NODES = 'svg.canvas.editable rect.node-box';
+const EDGES = 'svg.canvas.editable line.edge:not(.drawing)';
+const count = (selector) => document.querySelectorAll(selector).length;
+
+async function openProblem(page, problem) {
+  await page.tap(`お題「${problem.title}」`, `a.problem[href="#/p/${problem.id}"]`);
+  await page.until('お題の画面が開かない', (t) => document.querySelector('.practice h1')?.textContent === t, problem.title);
+}
+
+async function flow(page, view, url, shared, problem) {
+  const { nodes, edges } = problem.modelAnswer;
+  const score = (edges) => shared.scoreDiagram({ nodes, edges }, problem.checks);
+  // 1本足りない図も採点するため、外すと点が下がる矢印を最後に引く
+  const last = edges.findLast((e) => score(edges.filter((x) => x !== e)).passed < problem.checks.length);
+  const partial = edges.filter((e) => e !== last);
+  const results = [];
+  let stopped = false;
+  /** 失敗したら画面を残す。続けられない失敗なら、そこから先は試さない */
+  const step = async (name, fn, { keepGoing = false } = {}) => {
+    if (stopped) return results.push({ name, state: 'skip' });
+    try {
+      results.push({ name, state: 'ok', note: await fn() });
+    } catch (e) {
+      stopped = !keepGoing;
+      const file = await page.shot(`${problem.id}-${view.id}-ng${results.length + 1}.jpg`).catch(() => '撮れなかった');
+      results.push({ name, state: 'ng', note: `${e.message.split('\n')[0]}（画面: ${file}）` });
+    }
+  };
+  const connect = async (e) => {
+    const [from, to] = [e.from, e.to].map((id) => nodes.findIndex((n) => n.id === id));
+    const label = `${shared.findService(nodes[from].serviceId).short} → ${shared.findService(nodes[to].serviceId).short}`;
+    const before = await page.run(count, EDGES);
+    const at = await page.run(
+      async (NODES, from, to) => {
+        const svg = document.querySelector('svg.canvas.editable');
+        svg.scrollIntoView({ block: 'center', behavior: 'instant' });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const mid = (el) => ((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(el.getBoundingClientRect());
+        const points = [mid(svg.querySelectorAll('circle.handle-connect')[from]), mid(document.querySelectorAll(NODES)[to])];
+        return points.every((p) => svg.contains(document.elementFromPoint(p.x, p.y))) ? points : null;
+      },
+      NODES, from, to,
+    );
+    if (!at) throw new Fail(`${label} のアイコンが、図の見えている範囲にない`);
+    await page.drag(...at);
+    await page.until(`${label} の矢印が増えない`, (s, n) => document.querySelectorAll(s).length === n, EDGES, before + 1);
+  };
+  const grade = async (want) => {
+    // ボタンが画面のいちばん下にあるとき（結果が隠れる位置）に押す
+    await page.tap('「採点する」', '.actions button', '採点する', 'end');
+    const got = await page.until('採点の結果が出ない', () => {
+      const r = document.querySelector('.result');
+      return r && { score: Number(r.querySelector('.score-value b').textContent), ng: [...r.querySelectorAll('.checklist .ng')].map((e) => e.querySelector('.hint')?.textContent ?? ''), ok: r.querySelectorAll('.checklist .ok').length };
+    });
+    if (got.score !== want.score || got.ok !== want.passed || got.ng.length !== want.total - want.passed)
+      throw new Fail(`画面は${got.score}点（満たした${got.ok}・足りない${got.ng.length}）、採点ロジックでは${want.score}点（${want.passed}・${want.total - want.passed}）`);
+    if (got.ng.some((h) => !h)) throw new Fail('足りない項目に、理由のひとことが出ていない');
+    await page.until('点数が画面の中に見えない', async () => {
+      const at = () => document.querySelector('.result .score').getBoundingClientRect();
+      const before = at().top;
+      await new Promise((r) => setTimeout(r, 100));
+      const r = at();
+      return r.top === before && r.top >= 0 && r.bottom <= innerHeight; // 動き終わってから見る
+    });
+    return `${got.score}点`;
+  };
+  const noOverflow = () =>
+    page.run((w) => document.documentElement.scrollWidth - w, view.width).then((over) => {
+      if (over > 0) throw new Fail(`横に${over}pxはみ出している`);
+    });
+
+  await step('一覧が出る', async () => {
+    await page.send('Page.navigate', { url });
+    await page.until(`お題が${shared.PROBLEMS.length}問並ばない`, (n) => document.querySelectorAll('a.problem').length === n, shared.PROBLEMS.length);
+    if (args.shots) await page.shot(`${problem.id}-${view.id}-1-list.jpg`);
+    return `${shared.PROBLEMS.length}問`;
+  });
+  await step('一覧が横にはみ出さない', noOverflow, { keepGoing: true });
+  await step('お題を開く', () => openProblem(page, problem));
+  await step('アイコンを置き、オプションを選ぶ', async () => {
+    for (const [i, n] of nodes.entries()) {
+      const s = shared.findService(n.serviceId);
+      await page.tap(`サービス「${s.short}」`, '.palette-item', s.name);
+      await page.until(`「${s.short}」を押してもアイコンが増えない`, (sel, n) => document.querySelectorAll(sel).length === n, NODES, i + 1);
+      for (const o of s.options.filter((o) => n.options[o.id])) {
+        await page.tap(`オプション「${o.label}」`, '.inspector label.option', o.label);
+        await page.until(`オプション「${o.label}」にチェックが付かない`, (t) => [...document.querySelectorAll('.inspector label.option')].some((e) => e.textContent.trim() === t && e.querySelector('input').checked), o.label);
+      }
+    }
+    return `${nodes.length}個`;
+  });
+  await step('矢印を引く', async () => {
+    for (const e of partial) await connect(e);
+    return `${partial.length}本`;
+  });
+  await step('足りない図を採点すると、理由が出る', () => grade(score(partial)));
+  await step('図を直すと、前の結果が消える', async () => {
+    await connect(last);
+    await page.until('前の採点結果が残っている', () => !document.querySelector('.result'));
+  });
+  await step('読み込み直しても、描いた図が残る', async () => {
+    await sleep(400); // 図の保存は、手が止まって0.3秒後
+    await page.send('Page.reload');
+    await page.until('アイコンか矢印の数が変わった', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
+  });
+  await step('完成した図を採点すると、満点になる', async () => {
+    const got = await grade({ score: 100, passed: problem.checks.length, total: problem.checks.length });
+    if (args.shots) await page.shot(`${problem.id}-${view.id}-2-result.jpg`);
+    return got;
+  });
+  await step('お題の画面が横にはみ出さない', noOverflow, { keepGoing: true });
+  const errors = [...new Set(page.errors)].slice(0, 3).join(' ／ ');
+  results.push({ name: '画面の裏でエラーが出ていない', state: errors ? 'ng' : 'ok', note: errors });
+  return results;
+}
+
+// ---- 速さ ----
+
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+/** 押してから、条件を満たした画面が描かれるまでの時間（ミリ秒）。ページの中で測るので、操作を送る時間は入らない */
+const watch = (page, fn, ...params) =>
+  page.run(
+    (src, params) => {
+      const done = (0, eval)(`(${src})`);
+      window.verifyTime = new Promise((resolve) => {
+        addEventListener('click', (e) => {
+          const look = () => (done(...params) ? setTimeout(() => resolve(performance.now() - e.timeStamp)) : requestAnimationFrame(look));
+          requestAnimationFrame(look);
+        }, { once: true, capture: true });
+      });
+    },
+    String(fn),
+    params,
+  );
+const elapsed = async (page, what) => {
+  const ms = await page.run(() => Promise.race([window.verifyTime, new Promise((r) => setTimeout(() => r(null), 10000))]));
+  if (ms === null) throw new Fail(`${what}（10秒待っても終わらない）`);
+  return ms;
+};
+
+async function measure(page, view, url, shared) {
+  const size = (p) => p.modelAnswer.nodes.length + p.modelAnswer.edges.length + p.checks.length;
+  const problem = shared.PROBLEMS.reduce((a, b) => (size(b) > size(a) ? b : a));
+  const draft = JSON.stringify(problem.modelAnswer);
+  const times = { first: [], open: [], place: [], result: [], settled: [] };
+  await page.send('Emulation.setCPUThrottlingRate', { rate: view.cpu });
+  const bytes = (view.mbps * 1024 * 1024) / 8;
+  await page.send('Network.emulateNetworkConditions', { offline: false, latency: view.rtt, downloadThroughput: bytes, uploadThroughput: bytes });
+  for (let i = 0; i < 5; i++) {
+    await page.send('Network.clearBrowserCache');
+    await page.send('Page.navigate', { url: `${url}?${i}` });
+    await page.until('一覧が出ない', () => Boolean(document.querySelector('a.problem')));
+    await sleep(500);
+    times.first.push(
+      await page.run(() => new Promise((r) => new PerformanceObserver((l) => r(l.getEntries().at(-1).startTime)).observe({ type: 'largest-contentful-paint', buffered: true }))),
+    );
+    // 前の回に採点した図と同じだと白紙から始まるので、採点した記録は消しておく
+    await page.run((id, v) => (localStorage.removeItem(`dojo:graded:${id}`), localStorage.setItem(`dojo:draft:${id}`, v)), problem.id, draft);
+
+    await watch(page, () => document.querySelector('.practice h1'));
+    await openProblem(page, problem);
+    times.open.push(await elapsed(page, 'お題の画面が出ない'));
+
+    // 結果が出た時刻と、画面が動き終わって点数が読める時刻の両方を測る
+    await watch(page, () => {
+      const r = document.querySelector('.result .score')?.getBoundingClientRect();
+      if (!r) return false;
+      window.verifyShown ??= performance.now();
+      const still = window.verifyTop === r.top;
+      window.verifyTop = r.top;
+      return still && r.top >= 0 && r.bottom <= innerHeight;
+    });
+    await page.run(() => addEventListener('click', (e) => (window.verifyClick = e.timeStamp), { once: true, capture: true }));
+    await page.tap('「採点する」', '.actions button', '採点する', 'end');
+    times.settled.push(await elapsed(page, '採点の結果が画面の中に出ない'));
+    times.result.push(await page.run(() => window.verifyShown - window.verifyClick));
+
+    await watch(page, (s, n) => document.querySelectorAll(s).length === n, NODES, problem.modelAnswer.nodes.length + 1);
+    await page.tap('サービス', '.palette-item');
+    times.place.push(await elapsed(page, 'アイコンが置かれない'));
+  }
+  const row = (name, key) => ({ name, median: Math.round(median(times[key])), max: Math.round(Math.max(...times[key])), goal: GOALS[key] });
+  return {
+    problem,
+    rows: [
+      row('サイトを開いてから、一覧が出るまで', 'first'),
+      row('お題を押してから、お題の画面が出るまで', 'open'),
+      row('サービスを押してから、図に置かれるまで', 'place'),
+      row('「採点する」を押してから、結果が出るまで', 'result'),
+      row('　同じく、画面が動き終わって点数が読めるまで', 'settled'),
+    ],
+  };
+}
+
+// ---- 実行 ----
+
+const ids = args.view === 'all' ? Object.keys(VIEWS) : [args.view];
+if (!ids.every((id) => Object.hasOwn(VIEWS, id))) throw new Error('--view は pc / phone / all のどれか');
+const work = await mkdtemp(path.join(tmpdir(), 'verify-'));
+let site;
+let browser;
+let failed = 0;
+try {
+  const chrome = launch(path.join(work, 'profile'));
+  chrome.catch(() => {});
+  const shared = await prepare(path.join(work, 'dist'));
+  browser = await chrome;
+  site = await serve(path.join(work, 'dist'));
+  const problem = shared.findProblem(args.problem);
+  if (!problem) throw new Error(`お題がありません: ${args.problem}（${shared.PROBLEMS.map((p) => p.id).join(', ')}）`);
+  const each = async (id) => {
+    const view = { id, ...VIEWS[id] };
+    const page = await openPage(browser, view, args.speed ? 4 : 1);
+    return { view, out: args.speed ? await measure(page, view, site.url, shared) : await flow(page, view, site.url, shared, problem) };
+  };
+  // 速さは互いに邪魔しないよう1つずつ、操作の確認は同時に
+  const all = [];
+  if (args.speed) for (const id of ids) all.push(await each(id));
+  else all.push(...(await Promise.all(ids.map(each))));
+
+  for (const { view, out } of all) {
+    if (args.speed) {
+      console.log(`\n■ ${view.name}（${view.width}×${view.height}、${view.mbps}Mbps・往復${view.rtt}ms、CPU ${view.cpu === 1 ? 'そのまま' : `1/${view.cpu}`}） お題: ${out.problem.title}`);
+      for (const r of out.rows) {
+        const goal = r.goal ? `、目標 ${r.goal}ms ${r.median <= r.goal ? '以内' : '【目標より遅い】'}` : '';
+        console.log(`  ${r.name}: ${r.median}ms（5回の中央値。いちばん遅い回 ${r.max}ms${goal}）`);
+      }
+    } else {
+      console.log(`\n■ ${view.name}（${view.width}×${view.height}） お題: ${problem.title}`);
+      for (const r of out) console.log(`  ${{ ok: 'OK', ng: 'NG', skip: '--' }[r.state]} ${r.name}${r.state === 'skip' ? '（前の失敗のため未確認）' : r.note ? `: ${r.note}` : ''}`);
+      failed += out.filter((r) => r.state === 'ng').length;
+    }
+  }
+  if (!args.speed) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
+  if (args.shots) console.log(`画面の写真: ${args.out}`);
+} catch (e) {
+  if (!(e instanceof Fail)) throw e;
+  console.log(`失敗: ${e.message}`);
+  failed = 1;
+} finally {
+  await browser?.close();
+  site?.close();
+  await rm(work, { recursive: true, force: true, maxRetries: 3 });
+}
+process.exit(failed ? 1 : 0);

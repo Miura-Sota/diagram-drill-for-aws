@@ -1,0 +1,42 @@
+name: 画面の確認
+
+# 画面を実際に操作して、作図から採点までを PC とスマホの幅で確かめ、速さも測る（.claude/skills/verify）。
+# AWS には触らない
+on:
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - 'packages/shared/**'
+      - '.claude/skills/verify/**'
+      - '.github/workflows/verify.yml'
+      - 'package-lock.json'
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      # Chrome は GitHub の実行環境に最初から入っているものを使う
+      - name: Operate the screen
+        shell: bash
+        run: node .claude/skills/verify/verify.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure speed
+        shell: bash
+        run: node .claude/skills/verify/verify.mjs --speed | tee -a "$GITHUB_STEP_SUMMARY"
