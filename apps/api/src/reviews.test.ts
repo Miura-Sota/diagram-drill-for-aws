@@ -26,11 +26,12 @@ const event = (method: string, payload?: unknown, sub: string | null = 'user-1')
 /** 条件付き加算・減算だけをまねた小さな DynamoDB */
 function fakeTable() {
   const items = new Map<string, number>();
+  const tries = new Map<string, number>();
   const send = vi.fn(async (cmd: GetCommand | UpdateCommand) => {
     const { pk, sk } = cmd.input.Key as { pk: string; sk: string };
     const key = `${pk}|${sk}`;
     const cur = items.get(key);
-    if (cmd instanceof GetCommand) return cur === undefined ? {} : { Item: { used: cur } };
+    if (cmd instanceof GetCommand) return cur === undefined ? {} : { Item: { used: cur, tries: tries.get(key) } };
     const v = cmd.input.ExpressionAttributeValues!;
     const failed = Object.assign(new Error('condition'), { name: 'ConditionalCheckFailedException' });
     if (cmd.input.UpdateExpression!.includes('- :one')) {
@@ -38,7 +39,8 @@ function fakeTable() {
       items.set(key, cur - 1);
       return {};
     }
-    if (cur !== undefined && cur >= v[':limit']) throw failed;
+    if (cur !== undefined && (cur >= v[':limit'] || (tries.get(key) ?? 0) >= v[':maxTries'])) throw failed;
+    tries.set(key, (tries.get(key) ?? 0) + 1);
     items.set(key, (cur ?? 0) + 1);
     return { Attributes: { used: items.get(key) } };
   });
@@ -135,6 +137,18 @@ describe('POST /reviews', () => {
     expect(r.body.code).toBe('review_failed');
     expect(t.items.get(MINE)).toBe(0);
     expect(t.items.get(TOTAL)).toBe(1);
+  });
+
+  it('失敗させ続けても、1人で頼めるのは上限の2倍まで（全体の枠を1人で使い切らせない）', async () => {
+    const t = setup({ limits: { user: 2, total: 100 }, review: async () => Promise.reject(new Error('boom')) });
+    for (let i = 0; i < 4; i++) expect((await t.call(event('POST', body))).status).toBe(502);
+    expect((await t.call(event('GET'))).body.usage).toMatchObject({ used: 2, limit: 2 });
+    const r = await t.call(event('POST', body));
+    expect([r.status, r.body.code]).toEqual([429, 'daily_limit']);
+    expect(t.items.get(TOTAL)).toBe(4);
+    expect((await t.call(event('POST', body, 'user-2'))).status).toBe(502);
+    t.clock.now = new Date('2026-12-22T15:00:00Z');
+    expect((await t.call(event('POST', body))).status).toBe(502);
   });
 
   it('回数を戻せなくても 502 を返し、「減っていない」という理由は付けない', async () => {
