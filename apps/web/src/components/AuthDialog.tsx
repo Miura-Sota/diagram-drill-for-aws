@@ -99,7 +99,7 @@ export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
         setPassword('');
         setCode('');
         // 登録の有無が分かる言い方をしない
-        setInfo('まだ登録していないメールアドレスなら、登録コードが届きます。数分待っても届かないときは、迷惑メールのフォルダも確かめてください');
+        setInfo('まだ登録していないメールアドレスなら、登録コードが届きます。数分待っても届かないときは、迷惑メールのフォルダを確かめるか、日本時間の18時以降に送り直してください（1日に送れるメールの数に上限があります）');
       });
     if (mode === 'complete')
       return run(async () => {
