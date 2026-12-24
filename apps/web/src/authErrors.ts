@@ -34,6 +34,16 @@ const MESSAGES: Record<string, string> = {
   NetworkError: '通信できませんでした。接続を確認してください',
 };
 
+/** 退会が進まなかった理由。どの場合も、もう一度押せば続きから進む */
+export function leaveErrorMessage(e: unknown): string {
+  const name = (e as { name?: unknown } | null)?.name;
+  if (name === 'UserChanged') return 'ログインしている人が、別のタブで変わりました。ページを読み込み直して、メールアドレスを確かめてください';
+  if ((e instanceof ApiError && e.status === 401) || name === 'UserUnAuthenticatedException') {
+    return 'ログインの期限が切れました。ログインし直して、もう一度退会してください。退会の途中でこの表示が出て、ログインできなくなっていれば、退会は済んでいます';
+  }
+  return '退会が途中で止まりました。通信を確かめて、もう一度「退会する」を押してください。続きから消します';
+}
+
 export function authErrorMessage(e: unknown): string {
   // Cognito の標準のメールは、アプリ全体で1日に送れる数が決まっている。本人の試行回数とは関係ないので、分けて伝える
   if (e instanceof Error && e.name === 'LimitExceededException' && /daily email limit/i.test(e.message)) {

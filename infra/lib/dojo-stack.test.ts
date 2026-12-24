@@ -41,6 +41,12 @@ describe('請求の歯止め', () => {
     });
   });
 
+  /** Lambda の役割に付いている許可 */
+  const statementsOf = (t: Template, fn: Record<string, any>) =>
+    Object.values(t.findResources('AWS::IAM::Policy'))
+      .filter((p) => p.Properties.Roles.some((r: { Ref: string }) => r.Ref === fn.Properties.Role['Fn::GetAtt'][0]))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement);
+
   /** SignUpFn とそのID */
   const signUpFn = (t: Template) => Object.entries(t.findResources('AWS::Lambda::Function')).filter(([, f]) => f.Properties.Environment?.Variables?.SIGN_UP)[0];
 
@@ -57,12 +63,17 @@ describe('請求の歯止め', () => {
     expect(ids('open')).toEqual(ids('closed'));
   });
 
-  it('新規登録の受付には、ほかの API とは別の低い流量の上限がある。窓口ができてから設定する', () => {
+  it('新規登録の受付と退会には、ほかの API とは別の低い流量の上限がある。窓口ができてから設定する', () => {
     const t = synth();
-    const [[routeId]] = Object.entries(t.findResources('AWS::ApiGatewayV2::Route', { Properties: { RouteKey: 'POST /signup' } }));
     const [stage] = Object.values(t.findResources('AWS::ApiGatewayV2::Stage'));
-    expect(stage.Properties.RouteSettings).toEqual({ 'POST /signup': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 3 } });
-    expect(stage.DependsOn).toContain(routeId);
+    expect(stage.Properties.RouteSettings).toEqual({
+      'POST /signup': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 3 },
+      'DELETE /account': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+    });
+    for (const RouteKey of Object.keys(stage.Properties.RouteSettings)) {
+      const [routeId] = Object.keys(t.findResources('AWS::ApiGatewayV2::Route', { Properties: { RouteKey } }));
+      expect(stage.DependsOn).toContain(routeId);
+    }
   });
 
   it('新規登録は、メールの上限（1日50通）と無料の範囲（月1万人）に収まる数で毎日止める', () => {
@@ -74,13 +85,17 @@ describe('請求の歯止め', () => {
 
   it('新規登録の受付ができるのは、回数の加算と、このユーザープールに利用者を作ることだけ', () => {
     const t = synth();
-    const role = signUpFn(t)[1].Properties.Role['Fn::GetAtt'][0];
-    const statements = Object.values(t.findResources('AWS::IAM::Policy'))
-      .filter((p) => p.Properties.Roles.some((r: { Ref: string }) => r.Ref === role))
-      .flatMap((p) => p.Properties.PolicyDocument.Statement);
+    const statements = statementsOf(t, signUpFn(t)[1]);
     expect(statements.map((s) => s.Action)).toEqual(['dynamodb:UpdateItem', 'cognito-idp:AdminCreateUser']);
     const [poolId] = Object.keys(t.findResources('AWS::Cognito::UserPool'));
     expect(statements[1].Resource).toEqual({ 'Fn::GetAtt': [poolId, 'Arn'] });
+  });
+
+  it('退会ができるのは、テーブルの読み取り・目印の書き込み・削除だけ。Cognito の利用者を選んで消す権限は、どこにも付けない', () => {
+    const t = synth({ aiReview: 'mock' });
+    const [[, fn]] = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([id]) => id.startsWith('LeaveFn'));
+    expect(statementsOf(t, fn).map((s) => s.Action)).toEqual([['dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:DeleteItem']]);
+    expect(JSON.stringify(t.toJSON())).not.toContain('AdminDeleteUser');
   });
 
   it('登録コードのメールに、Cognito が求める2つの目印が入っている', () => {
@@ -128,7 +143,7 @@ describe('利用者のデータ', () => {
       .flatMap((p) => p.Properties.PolicyDocument.Statement)
       .flatMap((s) => s.Action)
       .filter((a: string) => a.startsWith('dynamodb:'));
-    expect([...new Set(actions)].sort()).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem']);
+    expect([...new Set(actions)].sort()).toEqual(['dynamodb:ConditionCheckItem', 'dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem']);
   });
 });
 
@@ -144,7 +159,7 @@ describe('API', () => {
   it('新規登録の受付のほかは、どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
     const t = synth({ aiReview: 'mock' });
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties);
-    expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}']));
+    expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}', 'DELETE /account']));
     expect(routes.filter((r) => r.AuthorizationType !== 'JWT').map((r) => r.RouteKey)).toEqual(['POST /signup']);
     const [api] = Object.values(t.findResources('AWS::ApiGatewayV2::Api'));
     const methods = new Set(routes.map((r) => r.RouteKey.split(' ')[0]));

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Diagram, PracticeProblem, Problem, ScoreResult } from '@dojo/shared';
-import { scoreDiagram } from '@dojo/shared';
+import { ACCOUNT_LEAVING, scoreDiagram } from '@dojo/shared';
+import { ApiError } from '../api';
 import { useHistory, useReviewQuota } from '../hooks';
 import { useSession } from '../session';
 import { openDraft, saveDraft, saveGraded } from '../storage';
@@ -9,7 +10,7 @@ import { Editor } from './Editor';
 import { History } from './History';
 import { Reasons } from './Reasons';
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'leaving';
 
 export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない
@@ -68,8 +69,8 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       await session.api.submit(problem.id, diagram);
       if (mine === attempt.current) setSaveState('saved');
       void history.reload();
-    } catch {
-      if (mine === attempt.current) setSaveState('error');
+    } catch (e) {
+      if (mine === attempt.current) setSaveState(e instanceof ApiError && e.code === ACCOUNT_LEAVING ? 'leaving' : 'error');
     }
   };
 
@@ -132,6 +133,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
           {saveState === 'saving' && <p className="muted small">結果を保存しています…</p>}
           {saveState === 'saved' && <p className="small" role="status">結果を保存しました</p>}
           {saveState === 'error' && <p className="error small" role="alert">結果を保存できませんでした（採点結果は表示しています）</p>}
+          {saveState === 'leaving' && <p className="error small" role="alert">退会の途中なので、結果は保存していません。<a href="#/account">アカウントの画面</a>で退会を終わらせてください</p>}
           {official && session.status === 'ready' && !signedIn && <p className="muted small">ログインすると採点結果が保存されます</p>}
           <div className="checks">
             <CheckGroup title="足りない項目" results={result.results.filter((r) => !r.passed)} />

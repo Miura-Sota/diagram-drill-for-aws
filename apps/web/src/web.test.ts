@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { findProblem, SERVICES, type ReasonReview } from '@dojo/shared';
-import { ApiError, createApi, requestSignUp, type Api } from './api';
+import { ApiError, createApi, requestLeave, requestSignUp, type Api } from './api';
 import type { Auth } from './auth';
-import { authErrorMessage } from './authErrors';
+import { authErrorMessage, leaveErrorMessage } from './authErrors';
 import { CustomStatus } from './App';
 import { About } from './components/About';
 import { AiReview, ReviewBody } from './components/AiReview';
@@ -239,6 +239,10 @@ describe('About', () => {
     // 既定では、公開用に決めた連絡先が出る
     expect(renderToStaticMarkup(createElement(About))).toContain('href="https://x.com/sota_inf"');
   });
+  it('自分で退会できることと、退会しても残る記録を書く', () => {
+    expect(html(null)).toContain('href="#/account"');
+    expect(html(null)).toContain('35日');
+  });
 });
 
 describe('Reasons', () => {
@@ -316,6 +320,46 @@ describe('requestSignUp', () => {
     const offline = (async () => Promise.reject(new TypeError('Failed to fetch'))) as typeof fetch;
     const e = await requestSignUp('https://api.example.com', 'a@example.com', offline).catch((x: unknown) => x);
     expect(authErrorMessage(e)).toContain('通信できませんでした');
+  });
+});
+
+describe('requestLeave', () => {
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const run = async (replies: (Response | Error)[]) => {
+    const f = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
+      const r = replies.shift()!;
+      if (r instanceof Error) throw r;
+      return r;
+    });
+    const wait = vi.fn(async () => {});
+    const error = await requestLeave('https://api.example.com', 'token-a', f as typeof fetch, wait).catch((e: unknown) => e);
+    return { f, wait, error };
+  };
+
+  it('終わるまで、最初に受け取ったトークンで繰り返す', async () => {
+    const { f, wait, error } = await run([reply(202, { done: false }), reply(202, { done: false }), reply(200, { done: true })]);
+    expect(error).toBeUndefined();
+    expect(f).toHaveBeenCalledTimes(3);
+    expect(wait).not.toHaveBeenCalled();
+    for (const [url, init] of f.mock.calls) {
+      expect(url).toBe('https://api.example.com/account');
+      expect(init).toEqual({ method: 'DELETE', headers: { Authorization: 'Bearer token-a' } });
+    }
+  });
+
+  it('混雑や通信の失敗は3回までやり直し、続けば失敗にする。返事の形が違うときも、終わったとはみなさない', async () => {
+    expect((await run([reply(429, {}), new TypeError('offline'), reply(503, {}), reply(200, { done: true })])).error).toBeUndefined();
+    const over = await run(Array.from({ length: 9 }, () => reply(200, {})));
+    expect(over.error).toMatchObject({ status: 502 });
+    expect(over.f).toHaveBeenCalledTimes(4);
+  });
+
+  it('ログインの期限切れは、やり直さずに伝える', async () => {
+    const { f, error } = await run([reply(401, { code: 'sign_in_again' })]);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(leaveErrorMessage(error)).toContain('ログインし直して');
+    expect(leaveErrorMessage(new TypeError('offline'))).toContain('続きから');
+    expect(leaveErrorMessage(Object.assign(new Error(), { name: 'UserChanged' }))).toContain('別のタブ');
   });
 });
 

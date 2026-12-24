@@ -1,7 +1,7 @@
 import type { Diagram } from '@dojo/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REASON_MAX } from '@dojo/shared';
-import { openDraft, openReason, saveDraft, saveGraded, saveReason } from './storage';
+import { clearBrowserData, openDraft, openReason, saveDraft, saveGraded, saveReason } from './storage';
 
 const node = (id: string, serviceId: string, options: Record<string, boolean> = {}, x = 0) => ({ id, serviceId, x, y: 0, w: 120, h: 64, options });
 const drawn: Diagram = { nodes: [node('u', 'user'), node('s', 's3', { versioning: true })], edges: [{ id: 'e', from: 'u', to: 's' }] };
@@ -12,6 +12,23 @@ beforeEach(() => {
   store.clear();
   vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
   return () => vi.unstubAllGlobals();
+});
+
+describe('clearBrowserData', () => {
+  it('このアプリが保存したものだけを、残らず消す', () => {
+    saveDraft('p', drawn);
+    saveGraded('p', drawn);
+    saveReason('p', 'q', { text: 'a', compared: '' });
+    store.set('dojo:custom-problems', '[]');
+    store.set('CognitoIdentityServiceProvider.x', 'token');
+    vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, removeItem: (k: string) => store.delete(k) });
+    clearBrowserData();
+    expect([...store.keys()]).toEqual(['CognitoIdentityServiceProvider.x']);
+  });
+  it('保存が止められているブラウザでも落ちない', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(clearBrowserData).not.toThrow();
+  });
 });
 
 describe('openDraft', () => {

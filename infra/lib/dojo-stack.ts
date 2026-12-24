@@ -47,8 +47,11 @@ const SIGNUP_DAILY_LIMIT = 40;
 /** 新規登録の受付だけの流量の上限（1秒あたり）。ログインなしで呼べるので、ほかの API とは別に、低く抑える */
 const SIGNUP_THROTTLE = { rateLimit: 1, burstLimit: 3 };
 
+/** 退会だけの流量の上限（1秒あたり）。1回に最長5秒ほどかかるので、連打されても Lambda の同時実行（10のことがある）を使い切らせない */
+const LEAVE_THROTTLE = { rateLimit: 1, burstLimit: 2 };
+
 /**
- * API全体の流量の上限（1秒あたり。新規登録の受付は別枠）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
+ * API全体の流量の上限（1秒あたり。新規登録の受付と退会は別枠）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
  * 利用者が増えて 429 が出るようになったら上げる
  */
 const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
@@ -57,7 +60,7 @@ const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
  * - 読み取り30: 1回の表示で使うのは、普通は1〜5。多い人でも、同じお題の履歴50件で10〜15、自分のお題50問で25ほど。
  *   お題50問をすべて文字数の上限まで書いた人だけは、一覧1回で75ほど使い、続けて開くと待たされることがある。
  *   お題の一覧の転送量も、ここで1秒約120KBまでに収まる
- * - 書き込み15: 普通の図の提出は1回で6ほど。3,000人が使っても、混む時間で平均1秒1未満の見込み
+ * - 書き込み15: 普通の図の提出は1回で8ほど。3,000人が使っても、混む時間で平均1秒1未満の見込み
  */
 const TABLE_MAX = { maxReadRequestUnits: 30, maxWriteRequestUnits: 15 };
 
@@ -152,7 +155,7 @@ export class DojoStack extends Stack {
       partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
       billing: dynamodb.Billing.onDemand(TABLE_MAX),
-      // AIレビューの日ごとの回数だけに付く。提出・最高点・お題には付かないので消えない
+      // 日ごとの回数（AIレビュー・新規登録）と退会の目印だけに付く。提出・最高点・お題には付かないので消えない
       timeToLiveAttribute: 'expiresAt',
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       deletionProtection: true,
@@ -196,7 +199,24 @@ export class DojoStack extends Stack {
     });
     // 使う操作だけに絞る。Scan（全員分の読み取り）を付けないので、コードに誤りがあっても、ほかの人のデータをまとめて読めない。
     // まとめ書き（TransactWriteItems）の権限は、中の1つずつの操作で判定される
-    table.grant(submissionsFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem');
+    // ConditionCheckItem は、退会を始めた人の保存を断るために使う
+    table.grant(submissionsFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:ConditionCheckItem');
+
+    // --- 退会 ---
+    const leaveFn = new NodejsFunction(this, 'LeaveFn', {
+      entry: path.join(root, 'apps/api/src/leave.ts'),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      // 消し続けるのは5秒まで（leave.ts の WORK_MS）。混んでいて待たされる分の余裕を持たせる
+      timeout: Duration.seconds(29),
+      environment: { TABLE_NAME: table.tableName },
+      logGroup: logGroup('LeaveLogs'),
+      bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
+      depsLockFilePath: path.join(root, 'package-lock.json'),
+    });
+    // Cognito の権限は付けない。アカウントは、本人のアクセストークンで消す（ほかの人は消せない）
+    table.grant(leaveFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:DeleteItem');
 
     // --- 新規登録の受付 ---
     // 閉じているときも作っておき、中で断る。開け閉めが設定の変更だけで済み、公開のたびに作ったり消したりしない
@@ -294,12 +314,6 @@ export class DojoStack extends Stack {
       methods: [apigw.HttpMethod.POST],
       integration: new HttpLambdaIntegration('SignUpIntegration', signUpFn),
     });
-    // 窓口ごとの上限は CDK の部品にないので、CloudFormation の項目に直接書く。先に窓口ができていないと失敗する
-    const cfnStage = stage.node.defaultChild as apigw.CfnStage;
-    cfnStage.routeSettings = {
-      'POST /signup': { ThrottlingRateLimit: SIGNUP_THROTTLE.rateLimit, ThrottlingBurstLimit: SIGNUP_THROTTLE.burstLimit },
-    };
-    stage.node.addDependency(signUpRoute);
     const submissionsIntegration = new HttpLambdaIntegration('SubmissionsIntegration', submissionsFn);
     httpApi.addRoutes({
       path: '/submissions',
@@ -326,6 +340,19 @@ export class DojoStack extends Stack {
       integration: submissionsIntegration,
       authorizer,
     });
+    const [leaveRoute] = httpApi.addRoutes({
+      path: '/account',
+      methods: [apigw.HttpMethod.DELETE],
+      integration: new HttpLambdaIntegration('LeaveIntegration', leaveFn),
+      authorizer,
+    });
+    // 窓口ごとの上限は CDK の部品にないので、CloudFormation の項目に直接書く。先に窓口ができていないと失敗する
+    const cfnStage = stage.node.defaultChild as apigw.CfnStage;
+    cfnStage.routeSettings = {
+      'POST /signup': { ThrottlingRateLimit: SIGNUP_THROTTLE.rateLimit, ThrottlingBurstLimit: SIGNUP_THROTTLE.burstLimit },
+      'DELETE /account': { ThrottlingRateLimit: LEAVE_THROTTLE.rateLimit, ThrottlingBurstLimit: LEAVE_THROTTLE.burstLimit },
+    };
+    stage.node.addDependency(signUpRoute, leaveRoute);
 
     // --- AIレビュー ---
     if (aiReview !== 'none') {

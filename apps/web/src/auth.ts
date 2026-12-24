@@ -10,7 +10,7 @@ import {
   signIn,
   signOut,
 } from 'aws-amplify/auth';
-import { requestSignUp } from './api';
+import { requestLeave, requestSignUp } from './api';
 import type { AppConfig } from './config';
 
 export interface User {
@@ -34,6 +34,11 @@ export interface Auth {
   forgot(email: string): Promise<void>;
   resetPassword(email: string, code: string, newPassword: string): Promise<void>;
   signOut(): Promise<void>;
+  /**
+   * 退会する。保存したデータとアカウントを消し、この端末のログインも終わらせる。
+   * email は画面に出ている人。別のタブでほかの人に入れ替わっていたら、消さずに name が UserChanged のエラー
+   */
+  leave(email: string): Promise<void>;
   idToken(): Promise<string | null>;
 }
 
@@ -86,6 +91,17 @@ export function createAuth(cfg: AppConfig): Auth {
     },
     async signOut() {
       await signOut();
+    },
+    async leave(email) {
+      // ログインが切れていると、getCurrentUser が失敗する
+      const { tokens } = await fetchAuthSession();
+      const u = await getCurrentUser();
+      if ((u.signInDetails?.loginId ?? u.username) !== email || tokens?.accessToken.payload.sub !== u.userId) {
+        throw Object.assign(new Error('signed-in user has changed'), { name: 'UserChanged' });
+      }
+      await requestLeave(cfg.apiUrl, tokens.accessToken.toString());
+      // もうアカウントは無い。端末に残ったログインの情報だけを消す
+      await signOut().catch(() => undefined);
     },
     async idToken() {
       const s = await fetchAuthSession();

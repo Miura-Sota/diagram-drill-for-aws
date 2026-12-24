@@ -69,6 +69,36 @@ export async function requestSignUp(apiUrl: string, email: string, fetchImpl: ty
   if (!res.ok) throw await apiError(res);
 }
 
+/** 流量の上限や一時的な失敗で断られたとき、続けてやり直す回数と間隔 */
+const LEAVE_RETRIES = 3;
+const LEAVE_RETRY_MS = 2000;
+
+/**
+ * 退会する。データが多いと1回では終わらないので、終わるまで繰り返す。
+ * トークンは最初に受け取ったものを使い続ける（途中で別のタブの人が入れ替わっても、その人を消さない）
+ */
+export async function requestLeave(
+  apiUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+  wait: (ms: number) => Promise<unknown> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<void> {
+  for (let failed = 0; ; ) {
+    try {
+      const res = await fetchImpl(`${apiUrl}/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
+      if (!res.ok) throw await apiError(res);
+      const { done } = ((await res.json()) ?? {}) as { done?: unknown };
+      if (done === true) return;
+      if (done !== false) throw new ApiError(502, 'unexpected response');
+      failed = 0;
+    } catch (e) {
+      const passing = !(e instanceof ApiError) || e.status === 429 || e.status >= 500;
+      if (!passing || ++failed > LEAVE_RETRIES) throw e;
+      await wait(LEAVE_RETRY_MS);
+    }
+  }
+}
+
 /** API Gateway（Cognito の IDトークンで認可）を呼ぶ */
 export function createApi(apiUrl: string, getToken: () => Promise<string | null>, fetchImpl: typeof fetch = fetch): Api {
   const call = async (path: string, init: RequestInit = {}) => {

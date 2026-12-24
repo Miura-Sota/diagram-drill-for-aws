@@ -1,5 +1,6 @@
 import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { ReviewUsage } from '@dojo/shared';
+import { dailyHash } from './db';
 
 export type QuotaSend = (cmd: GetCommand | UpdateCommand) => Promise<{ Item?: Record<string, unknown>; Attributes?: Record<string, unknown> }>;
 
@@ -23,9 +24,15 @@ export function jstDay(now: Date): { day: string; resetAt: string } {
 const isConditionFailure = (e: unknown) => (e as { name?: unknown } | null)?.name === 'ConditionalCheckFailedException';
 const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0);
 
+export interface Reviewer {
+  userPk: string;
+  email: string;
+}
+
 /**
  * 1日の回数を DynamoDB で数える。同時に押されても上限を超えないよう、条件付きの加算1回で「確認」と「消費」を済ませる。
- *   ユーザーごと pk=USER#<sub>      sk=REVIEW#<日付>
+ *   ユーザーごと pk=USER#<sub>      sk=REVIEW#<日付>（退会すると消える）
+ *   メールごと   pk=REVIEW_EMAIL#<変換した値> sk=REVIEW#<日付>（退会しても残す。登録し直して回数を戻せないように）
  *   アプリ全体   pk=REVIEW_TOTAL    sk=REVIEW#<日付>
  * used は使った回数（失敗したら戻す）、tries は頼んだ回数（戻さない）
  */
@@ -74,14 +81,20 @@ export function createQuota(send: QuotaSend, table: string, limits: { user: numb
   };
 
   const TOTAL = 'REVIEW_TOTAL';
+  /** 1人分の回数を数える所。どれか1つでも上限に達していれば断る */
+  const placesOf = ({ userPk, email }: Reviewer, day: string) => [`REVIEW_EMAIL#${dailyHash(day, email.trim().toLowerCase())}`, userPk];
 
   return {
-    async usage(userPk: string, now: Date): Promise<ReviewUsage> {
+    async usage(who: Reviewer, now: Date): Promise<ReviewUsage> {
       const { day, resetAt } = jstDay(now);
-      const r = await send(new GetCommand({ TableName: table, Key: key(userPk, day), ConsistentRead: true }));
-      // 失敗が続いて頼める回数を使い切ったら、残りがあるようには見せない
-      const over = count(r.Item?.tries) >= limits.user * TRIES_PER_LIMIT;
-      return { used: over ? limits.user : Math.min(count(r.Item?.used), limits.user), limit: limits.user, resetAt };
+      const used = await Promise.all(
+        placesOf(who, day).map(async (pk) => {
+          const { Item } = await send(new GetCommand({ TableName: table, Key: key(pk, day), ConsistentRead: true }));
+          // 失敗が続いて頼める回数を使い切ったら、残りがあるようには見せない
+          return count(Item?.tries) >= limits.user * TRIES_PER_LIMIT ? limits.user : Math.min(count(Item?.used), limits.user);
+        }),
+      );
+      return { used: Math.max(...used), limit: limits.user, resetAt };
     },
 
     /**
@@ -89,23 +102,30 @@ export function createQuota(send: QuotaSend, table: string, limits: { user: numb
      * refund が戻すのは本人の回数だけ。失敗した呼び出しにも費用はかかりうるので、全体の回数は戻さない
      */
     async consume(
-      userPk: string,
+      who: Reviewer,
       now: Date,
     ): Promise<{ ok: true; usage: ReviewUsage; refund: () => Promise<boolean> } | { ok: false; code: 'daily_limit' | 'total_limit' }> {
       const { day, resetAt } = jstDay(now);
-      const used = await take(userPk, day, limits.user, now);
-      if (used === null) return { ok: false, code: 'daily_limit' };
-      const refund = () => giveBack(userPk, day);
-      let total: number | null;
+      const taken: string[] = [];
+      const refund = async () => (await Promise.all(taken.map((pk) => giveBack(pk, day)))).every(Boolean);
+      let used = 0;
       try {
-        total = await take(TOTAL, day, limits.total, now);
+        for (const pk of placesOf(who, day)) {
+          const n = await take(pk, day, limits.user, now);
+          if (n === null) {
+            await refund();
+            return { ok: false, code: 'daily_limit' };
+          }
+          taken.push(pk);
+          used = Math.max(used, n);
+        }
+        if ((await take(TOTAL, day, limits.total, now)) === null) {
+          await refund();
+          return { ok: false, code: 'total_limit' };
+        }
       } catch (e) {
         await refund();
         throw e;
-      }
-      if (total === null) {
-        await refund();
-        return { ok: false, code: 'total_limit' };
       }
       return { ok: true, usage: { used, limit: limits.user, resetAt }, refund };
     },

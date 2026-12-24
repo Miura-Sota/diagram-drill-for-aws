@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
-import { PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { findProblem } from '@dojo/shared';
 import { MAX_BODY_BYTES } from './http';
 import { createHandler } from './submissions';
@@ -29,7 +29,10 @@ const model = findProblem('static-site')!.modelAnswer;
 /** 提出と最高点をまとめた書き込みの中身 */
 const transactPuts = (cmd: unknown) => {
   expect(cmd).toBeInstanceOf(TransactWriteCommand);
-  return (cmd as TransactWriteCommand).input.TransactItems!.map((i) => i.Put!);
+  const items = (cmd as TransactWriteCommand).input.TransactItems!;
+  // 退会を始めた人の保存を断る条件が、どの保存にも付いている
+  expect(items.at(-1)).toEqual({ ConditionCheck: { TableName: 'T', Key: { pk: 'LEFT#user-1', sk: 'LEFT' }, ConditionExpression: 'attribute_not_exists(pk)' } });
+  return items.slice(0, -1).map((i) => i.Put!);
 };
 const canceled = (...codes: string[]) =>
   Object.assign(new Error('canceled'), { name: 'TransactionCanceledException', CancellationReasons: codes.map((Code) => ({ Code })) });
@@ -61,9 +64,16 @@ describe('POST /submissions', () => {
     const r = await call(handler, event('POST', { problemId: 'static-site', diagram: model }));
     expect(r.status).toBe(201);
     expect(send).toHaveBeenCalledTimes(2);
-    const put = send.mock.calls[1][0] as PutCommand;
-    expect(put).toBeInstanceOf(PutCommand);
-    expect(put.input).toEqual(transactPuts(send.mock.calls[0][0])[0]);
+    expect(transactPuts(send.mock.calls[1][0])).toEqual([transactPuts(send.mock.calls[0][0])[0]]);
+  });
+
+  it('退会を始めた人の提出は、最高点を超えていてもいなくても断る', async () => {
+    for (const errors of [[canceled('None', 'None', 'ConditionalCheckFailed')], [canceled('None', 'ConditionalCheckFailed', 'ConditionalCheckFailed')], [canceled('None', 'ConditionalCheckFailed', 'None'), canceled('None', 'ConditionalCheckFailed')]]) {
+      const { send, handler } = setup();
+      for (const e of errors) send.mockRejectedValueOnce(e);
+      expect(await call(handler, event('POST', { problemId: 'static-site', diagram: model }))).toMatchObject({ status: 409, body: { code: 'account_leaving' } });
+      expect(send).toHaveBeenCalledTimes(errors.length);
+    }
   });
 
   it('同時提出で競合したらやり直す', async () => {

@@ -1,9 +1,9 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { findProblem, scoreProblem } from '@dojo/shared';
+import { DynamoDBDocumentClient, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { ACCOUNT_LEAVING, findProblem, scoreProblem } from '@dojo/shared';
 import { createCustomProblems } from './customProblems';
-import { cancelCodes, type Send } from './db';
+import { cancelCodes, notLeft, type Send } from './db';
 import { json, readDiagramRequest, userPartition } from './http';
 
 const PAGE_SIZE = 50;
@@ -65,17 +65,19 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
         ExpressionAttributeNames: { '#score': 'score' },
         ExpressionAttributeValues: { ':score': result.score },
       };
+      // 提出と最高点がずれないよう、まとめて書く
+      let puts: { Put: typeof submission | typeof best }[] = [{ Put: submission }, { Put: best }];
       for (let attempt = 1; ; attempt++) {
         try {
-          // 提出と最高点がずれないよう、まとめて書く
-          await send(new TransactWriteCommand({ TransactItems: [{ Put: submission }, { Put: best }] }));
+          await send(new TransactWriteCommand({ TransactItems: [...puts, notLeft(table, userPk)] }));
           break;
         } catch (e) {
           const codes = cancelCodes(e);
-          if (codes[0] === 'None' && codes[1] === 'ConditionalCheckFailed') {
+          if (codes[puts.length] === 'ConditionalCheckFailed') return json(409, { message: 'account is being deleted', code: ACCOUNT_LEAVING });
+          if (puts.length > 1 && codes[0] === 'None' && codes[1] === 'ConditionalCheckFailed') {
             // 最高点を超えていない。最高点は下がらないので、この間に他の提出があっても提出だけ書けばよい
-            await send(new PutCommand(submission));
-            break;
+            puts = [{ Put: submission }];
+            continue;
           }
           // 複数タブなどからの同時提出で競合したら、少し待ってやり直す（SDKはこのエラーを再試行しない）
           if (!codes.includes('TransactionConflict') || attempt >= MAX_WRITE_ATTEMPTS) throw e;
@@ -128,5 +130,5 @@ export const handler = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
   // テーブルの1秒あたりの上限（dojo-stack.ts の TABLE_MAX）に一瞬だけ届いたときは、失敗にせず待ってやり直す（既定は3回まで）
   ddb ??= DynamoDBDocumentClient.from(new DynamoDBClient({ maxAttempts: 5 }));
   const client = ddb;
-  return createHandler((cmd) => client.send(cmd as PutCommand) as never, process.env.TABLE_NAME!)(event);
+  return createHandler((cmd) => client.send(cmd as QueryCommand) as never, process.env.TABLE_NAME!)(event);
 };

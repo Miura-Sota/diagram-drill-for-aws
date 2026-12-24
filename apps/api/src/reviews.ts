@@ -78,15 +78,18 @@ export function createHandler(deps: {
 
   return async (event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyResultV2> => {
     const userPk = userPartition(event);
-    if (!userPk) return json(401, { message: 'unauthorized' });
+    // 回数はメールアドレスでも数える。IDトークンには必ず入っている（アクセストークンには無いので、ここで断る）
+    const email = event.requestContext.authorizer.jwt.claims.email;
+    if (!userPk || typeof email !== 'string' || !email) return json(401, { message: 'unauthorized' });
+    const who = { userPk, email };
 
-    if (event.routeKey === 'GET /reviews') return json(200, { usage: await quota.usage(userPk, now()) });
+    if (event.routeKey === 'GET /reviews') return json(200, { usage: await quota.usage(who, now()) });
 
     if (event.routeKey === 'POST /reviews') {
       const job = readJob(event);
       if ('error' in job) return job.error;
 
-      const slot = await quota.consume(userPk, now());
+      const slot = await quota.consume(who, now());
       if (!slot.ok) return refuse(429, slot.code);
 
       try {

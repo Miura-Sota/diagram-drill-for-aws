@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CUSTOM_MAX, PROBLEMS, findProblem, toPracticeProblem } from '@dojo/shared';
 import { About } from './components/About';
 import { Account } from './components/Account';
+import { AccountPage } from './components/AccountPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomProblemForm } from './components/CustomProblemForm';
 import { useBestScores } from './hooks';
@@ -66,15 +67,16 @@ export function App() {
   const session = useSession();
   const [, myId, edit] = /^#\/my\/([^/]+)(\/edit)?$/.exec(hash) ?? [];
   const about = hash === '#/about';
+  const account = hash === '#/account';
   const official = hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
-  const custom = useCustomProblems(hash, !myId && !about && !official && hash !== '#/new');
+  const custom = useCustomProblems(hash, !myId && !about && !account && !official && hash !== '#/new');
   const mine = custom.items.find((p) => p.id === myId);
   const editing = hash === '#/new' || Boolean(mine && edit);
   const problem = mine ? toPracticeProblem(mine) : official;
   // アカウントのお題は、読み込むまで中身が分からない。一覧に戻さずに待つ
   const waiting = Boolean(myId && !mine) && (custom.loading || custom.failed);
   // 一覧に最高点を出す（ログイン中のみ）。問題画面から戻ったときに読み直す
-  const best = useBestScores(!problem && !about && !editing && !waiting);
+  const best = useBestScores(!problem && !about && !account && !editing && !waiting);
 
   return (
     <div className="app">
@@ -90,6 +92,8 @@ export function App() {
         </ErrorBoundary>
       ) : about ? (
         <About />
+      ) : account ? (
+        <AccountPage />
       ) : waiting ? (
         <main className="list">
           <CustomStatus custom={custom} />

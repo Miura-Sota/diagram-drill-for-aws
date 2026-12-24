@@ -50,6 +50,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: var(--accent-dark); }
 button.primary:disabled { background: var(--muted); border-color: var(--muted); color: #fff; }
 button.danger { color: var(--danger); }
+button.danger:disabled { color: var(--muted); }
 button.link { border: none; background: none; padding: 0; font-size: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
@@ -60,7 +61,9 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 56px; padding: var(--s2) var(--s5); border-bottom: 1px solid var(--line); }
 .brand { flex: none; color: var(--ink); font-weight: 600; text-decoration: none; }
 .account { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
-.account-email { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 40vw; }
+.account-link { display: flex; min-width: 0; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.account-email { overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 40vw; }
+.account-link .icon { display: none; }
 /* 狭い画面で縮めるのはメールアドレスだけにして、ボタンの文字を折り返さない（ログインの画面も .account の中にあるので、直下のボタンだけに効かせる） */
 .account > button { flex: none; white-space: nowrap; padding: var(--s1) var(--s3); font-size: 14px; }
 
@@ -204,24 +207,32 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .dialog-actions .primary { flex: 1; }
 .dialog-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
 
-/* このアプリについて・出典 */
+/* このアプリについて・アカウント・出典 */
 .about { max-width: 720px; }
 .about h1 { margin-bottom: var(--s4); }
 .about h2 { margin: var(--s6) 0 var(--s2); }
 .about ul { padding-left: 1.3em; display: grid; gap: var(--s2); }
+.about p + p, .about ul + p, .about p + ul { margin-top: var(--s2); }
+.about .option { margin: var(--s4) 0; }
 .about > p:last-child { margin-top: var(--s6); }
 .credits { max-width: 1280px; margin: 0 auto; padding: var(--s5); font-size: 13px; color: var(--muted); }
 .credits a { color: inherit; }
 
-/* スマホの幅では、メールアドレスは2文字ほどしか入らず誰か分からないので出さない */
+/* スマホの幅では、メールアドレスは2文字ほどしか入らず誰か分からないので、代わりに人のアイコンを出す */
 @media (max-width: 480px) {
   .account-email { display: none; }
+  .account-link { flex: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  .account-link .icon { display: block; }
+  .topbar { gap: var(--s2); }
+  .account { flex: none; gap: var(--s1); }
+  .brand { flex: 0 1 auto; }
 }
 
 /* 指で操作する端末では、押すものを大きくする（当たり判定は components/view.ts の pickTarget） */
 @media (pointer: coarse) {
   button:not(.link) { min-height: 44px; }
   .dialog-links button { min-height: 44px; }
+  .account-link { align-items: center; min-height: 44px; }
   .view-controls button { min-width: 44px; min-height: 44px; }
   .option, .custom-form .option { min-height: 44px; }
   .custom-form a.button { display: inline-flex; align-items: center; min-height: 44px; }
