@@ -1,28 +1,31 @@
 import { useId, useState } from 'react';
-import type { Problem, ReasonQuestion, Term } from '@dojo/shared';
-import { openReason, REASON_MAX, saveReason, type ReasonAnswer } from '../storage';
+import { REASON_MAX, type Problem, type ReasonQuestion, type ReasonReview, type Term } from '@dojo/shared';
+import { remainingText, useReviewRequest, type ReviewQuota } from '../hooks';
+import { openReason, saveReason, type ReasonAnswer } from '../storage';
 
 /**
- * 採点後に、構成の理由を自分の言葉で答える練習。点数には入れず、書いた答えはどこにも送らない。
+ * 採点後に、構成の理由を自分の言葉で答える練習。点数には入れない。
+ * 書いた答えを送るのは、AIの講評を頼むボタンを押したときだけ。AIレビューが無ければ（quota が null）ボタンも説明も出さない。
  * 図を直している間は hidden で隠すだけにして、書きかけの答えや開いた回答例を残す
  */
-export function Reasons({ problem, hidden }: { problem: Problem; hidden: boolean }) {
+export function Reasons({ problem, hidden, quota }: { problem: Problem; hidden: boolean; quota: ReviewQuota | null }) {
   return (
     <section className="reasons" hidden={hidden}>
       <h2>構成の理由を答える（{problem.reasons.length}問）</h2>
       <p className="muted small">
         面接で聞かれそうな「なぜ？」に答える練習です。飛ばしてもよく、点数には入りません。書いた答えは、このブラウザの中だけに残ります。
+        {quota && (quota.email ? 'AIに送るのは、「AIに講評してもらう」を押したときだけです。' : 'ログインすると、答えの講評をAIから受け取れます。')}
       </p>
       <div className="reason-list">
         {problem.reasons.map((q) => (
-          <Reason key={q.id} problemId={problem.id} q={q} />
+          <Reason key={q.id} problemId={problem.id} q={q} quota={quota} />
         ))}
       </div>
     </section>
   );
 }
 
-function Reason({ problemId, q }: { problemId: string; q: ReasonQuestion }) {
+function Reason({ problemId, q, quota }: { problemId: string; q: ReasonQuestion; quota: ReviewQuota | null }) {
   const [{ text, compared }, setAnswer] = useState<ReasonAnswer>(() => openReason(problemId, q.id));
   const [shown, setShown] = useState(false);
   const id = useId();
@@ -53,6 +56,8 @@ function Reason({ problemId, q }: { problemId: string; q: ReasonQuestion }) {
         <Terms terms={q.terms.filter(inQuestion)} />
         <label htmlFor={id}>あなたの答え</label>
         <textarea id={id} rows={4} maxLength={REASON_MAX} value={text} onChange={(e) => save(e.target.value, shown)} />
+        {/* 別の人でログインし直したら、前の人の講評を残さない */}
+        {quota?.email && <ReasonReviewPanel key={quota.email} quota={quota} problemId={problemId} questionId={q.id} answer={text.trim()} />}
         <div className="actions">
           <button onClick={toggle} aria-expanded={shown}>
             {shown ? '回答例を閉じる' : written ? '回答例と見比べる' : '書かずに回答例を見る'}
@@ -74,6 +79,47 @@ function Reason({ problemId, q }: { problemId: string; q: ReasonQuestion }) {
         )}
       </div>
     </details>
+  );
+}
+
+function ReasonReviewPanel({ quota, problemId, questionId, answer }: { quota: ReviewQuota; problemId: string; questionId: string; answer: string }) {
+  const { result, pending, error, request } = useReviewRequest<string, ReasonReview>(quota);
+  return (
+    <div className="reason-review">
+      <p className="muted small">AIに送る答えには、個人情報や会社の秘密を書かないでください。{remainingText(quota.usage, '図の講評')}</p>
+      <button onClick={() => request(answer, () => quota.api.reviewReason(problemId, questionId, answer))} disabled={pending || !answer}>
+        {pending ? '答えを読んでいます（10〜20秒ほど）…' : 'AIに講評してもらう'}
+      </button>
+      {error && <p className="error small" role="alert">{error}</p>}
+      {result && <ReasonReviewBody review={result.review} stale={result.of !== answer} />}
+    </div>
+  );
+}
+
+/** 答えへの講評。図の講評と同じく、AIの文章は文字として表示するだけにする */
+export function ReasonReviewBody({ review, stale }: { review: ReasonReview; stale: boolean }) {
+  const list = (title: string, items: string[]) =>
+    items.length > 0 && (
+      <>
+        <h4>{title}</h4>
+        <ul>
+          {items.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      </>
+    );
+  return (
+    <div className="ai-review-body">
+      {stale && <p className="muted small">この講評のあとに答えが変わっています</p>}
+      <p>{review.summary}</p>
+      {list('良い点', review.good)}
+      {list('足りない点', review.missing)}
+      {(review.tip || review.example) && <h4>面接で話すなら</h4>}
+      {review.tip && <p>{review.tip}</p>}
+      {review.example && <p>言い方の例:「{review.example}」</p>}
+      <p className="muted small">AIの講評には誤りが含まれることがあります。点数には影響しません。</p>
+    </div>
   );
 }
 

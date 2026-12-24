@@ -1,4 +1,4 @@
-import { parseReview, parseReviewUsage, type Diagram, type Review, type ReviewUsage, type ScoreResult } from '@dojo/shared';
+import { parseReasonReview, parseReview, parseReviewUsage, type Diagram, type ReasonReview, type Review, type ReviewUsage, type ScoreResult } from '@dojo/shared';
 
 export interface Submission {
   problemId: string;
@@ -6,13 +6,21 @@ export interface Submission {
   createdAt: string;
 }
 
+/** 講評と、使ったあとの回数 */
+export interface Reviewed<T> {
+  review: T;
+  usage: ReviewUsage;
+}
+
 export interface Api {
   submit(problemId: string, diagram: Diagram): Promise<ScoreResult>;
   /** 問題ごとの最高点（1問1件） */
   bestScores(): Promise<Submission[]>;
   history(opts?: { problemId?: string; nextToken?: string }): Promise<{ items: Submission[]; nextToken?: string }>;
-  /** AIの講評を受け取る（1日の回数を1回使う） */
-  review(problemId: string, diagram: Diagram): Promise<{ review: Review; usage: ReviewUsage }>;
+  /** 図の講評をAIから受け取る（1日の回数を1回使う） */
+  review(problemId: string, diagram: Diagram): Promise<Reviewed<Review>>;
+  /** 「なぜ？」の答えの講評をAIから受け取る（図の講評と同じ回数を1回使う） */
+  reviewReason(problemId: string, questionId: string, answer: string): Promise<Reviewed<ReasonReview>>;
   reviewUsage(): Promise<ReviewUsage>;
 }
 
@@ -54,6 +62,14 @@ export function createApi(apiUrl: string, getToken: () => Promise<string | null>
     return res.json() as Promise<unknown>;
   };
 
+  const requestReview = async <T>(body: object, parse: (v: unknown) => T | null): Promise<Reviewed<T>> => {
+    const r = (await call('/reviews', { method: 'POST', body: JSON.stringify(body) })) as { review?: unknown; usage?: unknown };
+    const review = parse(r?.review);
+    const usage = parseReviewUsage(r?.usage);
+    if (!review || !usage) throw new ApiError(502, 'unexpected response');
+    return { review, usage };
+  };
+
   return {
     async submit(problemId, diagram) {
       const r = (await call('/submissions', { method: 'POST', body: JSON.stringify({ problemId, diagram }) })) as ScoreResult;
@@ -73,13 +89,8 @@ export function createApi(apiUrl: string, getToken: () => Promise<string | null>
       const items = Array.isArray(r?.items) ? r.items.filter(isSubmission) : [];
       return { items, nextToken: typeof r?.nextToken === 'string' ? r.nextToken : undefined };
     },
-    async review(problemId, diagram) {
-      const r = (await call('/reviews', { method: 'POST', body: JSON.stringify({ problemId, diagram }) })) as { review?: unknown; usage?: unknown };
-      const review = parseReview(r?.review);
-      const usage = parseReviewUsage(r?.usage);
-      if (!review || !usage) throw new ApiError(502, 'unexpected response');
-      return { review, usage };
-    },
+    review: (problemId, diagram) => requestReview({ problemId, diagram }, parseReview),
+    reviewReason: (problemId, questionId, answer) => requestReview({ problemId, questionId, answer }, parseReasonReview),
     async reviewUsage() {
       const usage = parseReviewUsage(((await call('/reviews')) as { usage?: unknown })?.usage);
       if (!usage) throw new ApiError(502, 'unexpected response');
