@@ -59,6 +59,18 @@ describe('画面の配信', () => {
   });
 });
 
+describe('API', () => {
+  it('どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
+    const t = synth({ aiReview: 'mock' });
+    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties);
+    expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}']));
+    expect(routes.filter((r) => r.AuthorizationType !== 'JWT')).toEqual([]);
+    const [api] = Object.values(t.findResources('AWS::ApiGatewayV2::Api'));
+    const methods = new Set(routes.map((r) => r.RouteKey.split(' ')[0]));
+    expect(api.Properties.CorsConfiguration.AllowMethods).toEqual(expect.arrayContaining([...methods]));
+  });
+});
+
 describe('AIレビュー', () => {
   it('none では API を作らず、mock では AI を呼ぶ権限を付けない', () => {
     const route = { RouteKey: 'POST /reviews' };

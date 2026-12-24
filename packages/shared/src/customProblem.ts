@@ -18,6 +18,10 @@ export interface CustomProblem {
 }
 
 export const CUSTOM_LIMITS = { title: 60, scenario: 400, requirementsText: 1000, requirements: 10 } as const;
+/** 1人が保存できる数 */
+export const CUSTOM_MAX = 50;
+/** アカウントに保存できる1問の大きさ。画面の文字数の上限まで日本語で書いても収まる */
+export const CUSTOM_MAX_BYTES = 6 * 1024;
 
 /** 描いて採点するのに要る部分。自分のお題には、難易度・模範解答・理由の質問がない */
 export type PracticeProblem = Pick<Problem, 'id' | 'title' | 'scenario' | 'requirements' | 'palette' | 'checks'>;
@@ -164,12 +168,13 @@ export const splitRequirements = (text: string): string[] => [
 
 /** 自分のお題の id。用意されたお題と重ならない形にする */
 const ID = /^my-[a-z0-9]{1,40}$/;
+export const isCustomId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 
 /** 保存されていた（または書き終えた）お題を検証して整える。練習できる形にならなければ null */
 export function parseCustomProblem(input: unknown): CustomProblem | null {
   if (typeof input !== 'object' || input === null) return null;
   const v = input as Record<string, unknown>;
-  if (typeof v.id !== 'string' || !ID.test(v.id)) return null;
+  if (!isCustomId(v.id)) return null;
   const title = str(v.title, CUSTOM_LIMITS.title);
   const requirements = [...new Set(list(v.requirements).map((r) => str(r, CUSTOM_LIMITS.requirementsText)).filter(Boolean))].slice(0, CUSTOM_LIMITS.requirements);
   const chosen = list(v.palette);

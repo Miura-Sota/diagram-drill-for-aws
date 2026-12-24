@@ -1,61 +1,77 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, parseCustomProblem, SERVICES, splitRequirements, type CustomProblem } from '@dojo/shared';
-import { CUSTOM_MAX, deleteCustomProblem, loadCustomProblems, newCustomId, saveCustomProblem } from '../customProblems';
+import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, CUSTOM_MAX, parseCustomProblem, SERVICES, splitRequirements, type CustomProblem } from '@dojo/shared';
+import { newCustomId } from '../customProblems';
 import { serviceIcon } from '../serviceIcons';
+import type { CustomProblems } from '../useCustomProblems';
 
 type Errors = Partial<Record<'title' | 'requirements' | 'checks' | 'save', string>>;
 
 const toggled = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
 /** 自分のお題を作る・直す画面。problem があれば直す */
-export function CustomProblemForm({ problem }: { problem?: CustomProblem }) {
+export function CustomProblemForm({ problem, store }: { problem?: CustomProblem; store: Pick<CustomProblems, 'place' | 'save' | 'remove'> }) {
   const [title, setTitle] = useState(problem?.title ?? '');
   const [scenario, setScenario] = useState(problem?.scenario ?? '');
   const [requirements, setRequirements] = useState(problem?.requirements.join('\n') ?? '');
   const [palette, setPalette] = useState<string[]>(problem?.palette ?? ['user']);
   const [checks, setChecks] = useState<string[]>(problem?.checks ?? []);
   const [errors, setErrors] = useState<Errors>({});
+  const [pending, setPending] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  // 作ったのに返事が届かず、もう一度押したときに二重にならないよう、id は1回だけ決める
+  const [id] = useState(() => problem?.id ?? newCustomId());
+  const inAccount = store.place === 'account';
 
   // サービスを外すと満たせなくなる項目は、選んだことを覚えたまま隠す（戻したときに選び直さなくて済む）
   const groups = CUSTOM_CHECKS.map((g) => ({ ...g, checks: g.checks.filter((c) => canCheck(c.rule, palette)) })).filter((g) => g.checks.length > 0);
   const chosen = groups.flatMap((g) => g.checks).filter((c) => checks.includes(c.id)).length;
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (pending) return;
     const lines = splitRequirements(requirements);
     const found: Errors = {};
     if (!title.trim()) found.title = '題名を入れてください';
     if (lines.length === 0) found.requirements = '要件を1つ以上入れてください';
     else if (lines.length > CUSTOM_LIMITS.requirements) found.requirements = `要件は${CUSTOM_LIMITS.requirements}個までです（いま${lines.length}個）`;
     if (chosen === 0) found.checks = '採点する項目を1つ以上選んでください';
-    const next = parseCustomProblem({ id: problem?.id ?? newCustomId(), title, scenario, requirements: lines, palette, checks });
+    const next = parseCustomProblem({ id, title, scenario, requirements: lines, palette, checks });
     if (Object.keys(found).length === 0) {
-      if (next && saveCustomProblem(next)) {
-        location.hash = `#/my/${next.id}`;
+      const here = location.hash;
+      setPending(true);
+      const result = next ? await store.save(next) : 'failed';
+      // 待つ間に別の画面へ移っていたら、お題の画面に引き戻さない
+      if (location.hash !== here) return;
+      setPending(false);
+      if (result === 'ok') {
+        location.hash = `#/my/${id}`;
         return;
       }
-      found.save =
-        !problem && loadCustomProblems().length >= CUSTOM_MAX
-          ? `自分のお題は${CUSTOM_MAX}問までです。使わないお題を消してから保存してください`
-          : 'お題を保存できませんでした。ブラウザの空き容量が足りないか、保存が止められています';
+      if (result === 'limit') found.save = `自分のお題は${CUSTOM_MAX}問までです。使わないお題を消してから保存してください`;
+      else if (inAccount) found.save = 'アカウントに保存できませんでした。書いた内容はこの画面に残っています。通信を確かめて、もう一度押してください';
+      else found.save = 'お題を保存できませんでした。ブラウザの空き容量が足りないか、保存が止められています';
     }
     setErrors(found);
     // 直す場所が画面の外にあると気づけないので、最初の間違いまで動かす
     requestAnimationFrame(() => formRef.current?.querySelector('.error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   };
 
-  const remove = () => {
-    if (!problem || !confirm('このお題を消しますか？描いた図も消え、元に戻せません。')) return;
-    if (deleteCustomProblem(problem.id)) location.hash = '#/';
-    else setErrors({ save: 'お題を消せませんでした' });
+  const remove = async () => {
+    if (pending || !problem || !confirm('このお題を消しますか？描いた図も消え、元に戻せません。')) return;
+    const here = location.hash;
+    setPending(true);
+    const ok = await store.remove(problem.id);
+    if (location.hash !== here) return;
+    setPending(false);
+    if (ok) location.hash = '#/';
+    else setErrors({ save: `お題を消せませんでした。${inAccount ? '通信を確かめて、もう一度押してください' : ''}` });
   };
 
   return (
     <main className="list">
       <div className="list-head">
         <h1>{problem ? 'お題を直す' : '自分でお題を作る'}</h1>
-        <p className="muted">書いた要件で構成図を描き、選んだ項目で採点します。お題はこのブラウザの中だけに保存され、ほかの人には見えません。</p>
+        <p className="muted">書いた要件で構成図を描き、選んだ項目で採点します。お題は{inAccount ? 'アカウントに保存され、ログインすればほかの端末でも使えます' : 'このブラウザの中だけに保存されます'}。ほかの利用者には見えません。</p>
       </div>
       <form className="custom-form" onSubmit={submit} ref={formRef} noValidate>
         <Field label="題名" error={errors.title}>
@@ -102,9 +118,9 @@ export function CustomProblemForm({ problem }: { problem?: CustomProblem }) {
 
         {errors.save && <p className="error small" role="alert">{errors.save}</p>}
         <div className="actions">
-          <button className="primary" type="submit">{problem ? '保存して描く' : '作って描く'}</button>
+          <button className="primary" type="submit" disabled={pending}>{pending ? '保存しています' : problem ? '保存して描く' : '作って描く'}</button>
           <a className="button" href={problem ? `#/my/${problem.id}` : '#/'}>やめる</a>
-          {problem && <button className="danger" type="button" onClick={remove}>お題を消す</button>}
+          {problem && <button className="danger" type="button" onClick={remove} disabled={pending}>お題を消す</button>}
         </div>
       </form>
     </main>

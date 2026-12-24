@@ -2,12 +2,12 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 }
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { findProblem, scoreProblem } from '@dojo/shared';
+import { createCustomProblems } from './customProblems';
+import { cancelCodes, type Send } from './db';
 import { json, readDiagramRequest, userPartition } from './http';
 
 const PAGE_SIZE = 50;
 const MAX_WRITE_ATTEMPTS = 4;
-
-type Send = (cmd: PutCommand | QueryCommand | TransactWriteCommand) => Promise<{ Items?: Record<string, unknown>[]; LastEvaluatedKey?: Record<string, unknown> }>;
 
 const encodeToken = (key?: Record<string, unknown>) => (key ? Buffer.from(JSON.stringify(key)).toString('base64url') : undefined);
 
@@ -23,25 +23,21 @@ function decodeToken(token: string | undefined, userPk: string): Record<string, 
   }
 }
 
-/** まとめ書きが取り消された理由（[提出, 最高点] の順）。それ以外のエラーは空 */
-function cancelCodes(e: unknown): (string | undefined)[] {
-  const err = e as { name?: unknown; CancellationReasons?: { Code?: string }[] };
-  if (err?.name !== 'TransactionCanceledException' || !Array.isArray(err.CancellationReasons)) return [];
-  return err.CancellationReasons.map((r) => r?.Code);
-}
-
 /**
  * POST /submissions  … 図を提出。入力を検証・正規化し、サーバー側で再採点して保存
  * GET  /submissions?problemId=xxx&nextToken=yyy … 自分の提出履歴（新しい順、50件ずつ）
  * GET  /best-scores … 自分の問題ごとの最高点（まとめて全件）
+ * /custom-problems … 自分で作ったお題（customProblems.ts）
  * テーブル: pk=USER#<sub>
  *   提出   sk=SUB#<problemId>#<ISO時刻>
  *   最高点 sk=BEST#<problemId>（提出のたびに、超えたときだけ上書きする）
  */
 export function createHandler(send: Send, table: string, now: () => Date = () => new Date()) {
+  const customProblems = createCustomProblems(send, table);
   return async (event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyResultV2> => {
     const userPk = userPartition(event);
     if (!userPk) return json(401, { message: 'unauthorized' });
+    if (event.routeKey.includes(' /custom-problems')) return customProblems(event, userPk);
 
     if (event.routeKey === 'POST /submissions') {
       const req = readDiagramRequest(event);
@@ -117,7 +113,8 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
         }),
       );
       return json(200, {
-        items: (res.Items ?? []).map(({ pk: _pk, sk: _sk, ...rest }) => rest),
+        // 図は画面で使わない。返すと1回で最大1MBになり、呼び続けられたときの転送料が大きくなる
+        items: (res.Items ?? []).map(({ problemId, score, createdAt }) => ({ problemId, score, createdAt })),
         nextToken: encodeToken(res.LastEvaluatedKey),
       });
     }

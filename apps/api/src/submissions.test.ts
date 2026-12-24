@@ -139,12 +139,13 @@ describe('POST /submissions', () => {
 });
 
 describe('GET /submissions', () => {
-  it('自分のパーティションだけを問い合わせ、nextTokenを返す', async () => {
+  it('自分のパーティションだけを問い合わせ、図を除いて、nextTokenと返す', async () => {
     const { send, handler } = setup();
-    send.mockResolvedValueOnce({ Items: [{ pk: 'USER#user-1', sk: 's', score: 80 }], LastEvaluatedKey: { pk: 'USER#user-1', sk: 's' } } as never);
+    const sub = { problemId: 'static-site', score: 80, createdAt: '2026-12-20T00:00:00.000Z' };
+    send.mockResolvedValueOnce({ Items: [{ pk: 'USER#user-1', sk: 's', ...sub, diagram: model }], LastEvaluatedKey: { pk: 'USER#user-1', sk: 's' } } as never);
     const r = await call(handler, event('GET', undefined, { problemId: 'static-site' }));
     expect(r.status).toBe(200);
-    expect(r.body.items).toEqual([{ score: 80 }]);
+    expect(r.body.items).toEqual([sub]);
     const q = send.mock.calls[0][0] as QueryCommand;
     expect(q.input.ExpressionAttributeValues?.[':pk']).toBe('USER#user-1');
 

@@ -1,4 +1,4 @@
-import { parseReasonReview, parseReview, parseReviewUsage, type Diagram, type ReasonReview, type Review, type ReviewUsage, type ScoreResult } from '@dojo/shared';
+import { parseCustomProblem, parseReasonReview, parseReview, parseReviewUsage, type CustomProblem, type Diagram, type ReasonReview, type Review, type ReviewUsage, type ScoreResult } from '@dojo/shared';
 
 export interface Submission {
   problemId: string;
@@ -22,6 +22,12 @@ export interface Api {
   /** 「なぜ？」の答えの講評をAIから受け取る（図の講評と同じ回数を1回使う） */
   reviewReason(problemId: string, questionId: string, answer: string): Promise<Reviewed<ReasonReview>>;
   reviewUsage(): Promise<ReviewUsage>;
+  /** アカウントに保存した自分のお題（新しい順） */
+  customProblems(): Promise<CustomProblem[]>;
+  /** 同じ id があれば置き換える。上限を超えるときは code が custom_limit の ApiError */
+  saveCustomProblem(problem: CustomProblem): Promise<void>;
+  /** 無ければ何もしない */
+  deleteCustomProblem(id: string): Promise<void>;
 }
 
 export class ApiError extends Error {
@@ -95,6 +101,18 @@ export function createApi(apiUrl: string, getToken: () => Promise<string | null>
       const usage = parseReviewUsage(((await call('/reviews')) as { usage?: unknown })?.usage);
       if (!usage) throw new ApiError(502, 'unexpected response');
       return usage;
+    },
+    async customProblems() {
+      const r = (await call('/custom-problems')) as { items?: unknown };
+      // 読めなかったのを「1問もない」と取り違えると、お題を二重に送ってしまう
+      if (!Array.isArray(r?.items)) throw new ApiError(502, 'unexpected response');
+      return r.items.map(parseCustomProblem).filter((p) => p !== null);
+    },
+    async saveCustomProblem(problem) {
+      await call(`/custom-problems/${problem.id}`, { method: 'PUT', body: JSON.stringify(problem) });
+    },
+    async deleteCustomProblem(id) {
+      await call(`/custom-problems/${id}`, { method: 'DELETE' });
     },
   };
 }

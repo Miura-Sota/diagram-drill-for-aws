@@ -5,6 +5,7 @@ import { findProblem, SERVICES, type ReasonReview } from '@dojo/shared';
 import { ApiError, createApi, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage } from './authErrors';
+import { CustomStatus } from './App';
 import { About } from './components/About';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
@@ -100,6 +101,41 @@ describe('createApi', () => {
     expect(f.mock.calls[0][0]).toBe('https://api.example.com/best-scores');
     f.mockResolvedValueOnce(ok({}));
     expect(await api.bestScores()).toEqual([]);
+  });
+});
+
+describe('自分のお題のAPI', () => {
+  const p = { id: 'my-1', title: '題', scenario: '', requirements: ['あ'], palette: ['user', 'route53'], checks: ['dns'] };
+  const setup = (body: unknown) => {
+    const f = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify(body), { status: 200 }));
+    return { f, api: createApi('https://api.example.com', async () => 't', f as typeof fetch) };
+  };
+
+  it('壊れたお題だけを捨てる。応答の形が違えば、0問とみなさず失敗にする', async () => {
+    expect(await setup({ items: [p, { id: 'my-2' }, null] }).api.customProblems()).toEqual([p]);
+    await expect(setup({}).api.customProblems()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('お題ごとの窓口に、保存と削除を送る', async () => {
+    const { f, api } = setup({});
+    await api.saveCustomProblem(p);
+    await api.deleteCustomProblem('my-1');
+    expect(f.mock.calls.map(([url, init]) => [init!.method, url])).toEqual([
+      ['PUT', 'https://api.example.com/custom-problems/my-1'],
+      ['DELETE', 'https://api.example.com/custom-problems/my-1'],
+    ]);
+    expect(JSON.parse(f.mock.calls[0][1]!.body as string)).toEqual(p);
+  });
+});
+
+describe('CustomStatus', () => {
+  const html = (over: object) => renderToStaticMarkup(createElement(CustomStatus, { custom: { loading: false, failed: false, moved: 0, left: null, retry: () => {}, ...over } }));
+  it('移した数と、残っている理由を伝える。何もなければ出さない', () => {
+    expect(html({})).toBe('');
+    expect(html({ moved: 3 })).toContain('お題3問を、アカウントに保存しました');
+    expect(html({ left: { count: 2, reason: 'limit' } })).toContain('50問まで');
+    expect(html({ left: { count: 2, reason: 'failed' } })).toContain('2問は、まだこのブラウザの中だけ');
+    expect(html({ failed: true })).toContain('もう一度試す');
   });
 });
 
