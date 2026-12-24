@@ -172,10 +172,12 @@ async function openPage(browser, view, slow = 1) {
   /** 条件が成り立つまで待つ */
   const until = async (what, fn, ...params) => {
     const end = Date.now() + 5000 * slow;
+    let error = '';
     for (;;) {
-      const v = await run(fn, ...params).catch(() => false);
+      // ページの切り替わりの途中では失敗することがあるので、時間いっぱいまで試す
+      const v = await run(fn, ...params).catch((e) => void (error = `、${e.message}`));
       if (v) return v;
-      if (Date.now() > end) throw new Fail(`${what}（${5 * slow}秒待っても変わらない）`);
+      if (Date.now() > end) throw new Fail(`${what}（${5 * slow}秒待っても変わらない${error}）`);
       await sleep(30);
     }
   };
@@ -209,6 +211,9 @@ async function openPage(browser, view, slow = 1) {
   const drag = async (from, to) => {
     await point('down', from);
     for (let i = 1; i <= 6; i++) await point('move', { x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 });
+    // 人と同じく、止めてから離す。動かしたまま離すと Chrome は「はじいた」とみなし、直後のタップを捨てる
+    await sleep(100);
+    await point('move', to);
     await point('up', to);
   };
   const shot = async (file) => {
@@ -366,7 +371,7 @@ async function measure(page, view, url, shared) {
   for (let i = 0; i < 5; i++) {
     await page.send('Network.clearBrowserCache');
     await page.send('Page.navigate', { url: `${url}?${i}` });
-    await page.until('一覧が出ない', () => document.querySelector('a.problem'));
+    await page.until('一覧が出ない', () => Boolean(document.querySelector('a.problem')));
     await sleep(500);
     times.first.push(
       await page.run(() => new Promise((r) => new PerformanceObserver((l) => r(l.getEntries().at(-1).startTime)).observe({ type: 'largest-contentful-paint', buffered: true }))),

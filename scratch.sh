@@ -18,10 +18,10 @@ case $1 in
   twice) x "" "await sleep(1000); await page.tap('「採点する」', '.actions button', '採点する');";;
   ok) time $V --shots; fc-list :lang=ja | wc -l
       for f in /tmp/diagram-drill-verify/*.jpg; do echo "@@$(basename $f) $(base64 -w0 $f)"; done;;
-  speed) sub .claude/skills/verify/verify.mjs "sleep(500);
-    times.first" "sleep(500); console.log(view.id, i, JSON.stringify(page.errors), await page.run(()=>JSON.stringify(performance.getEntriesByType('resource').map(r=>[r.name.slice(-20),Math.round(r.startTime),Math.round(r.responseEnd),r.transferSize]))));
-    times.first"; time $V --speed;;
-  all) for p in $(grep -oP "^    id: '\K[^']+" packages/shared/src/problems.ts); do $V --problem $p > /tmp/$p.log 2>&1 || echo "FAIL $p"; grep -E "■|NG|Error|すべて" /tmp/$p.log; done;;
+  speed|speed2) time $V --speed;;
+  stale) sub $W/components/Practice.tsx "    setResult(null);
+    setSaveState('idle');" "    setSaveState('idle');";;
+  all|all2) for p in $(grep -oP "^    id: '\K[^']+" packages/shared/src/problems.ts | awk -v m=$1 'NR%2==(m=="all")'); do $V --problem $p > /tmp/$p.log 2>&1 || echo "FAIL $p"; grep -E "■|NG|Error|すべて" /tmp/$p.log; done;;
   place) sub $W/components/Editor.tsx "update({ ...diagram, nodes: [...diagram.nodes, node] });" "";;
   connect) sub $W/components/Editor.tsx "if (target && !dup)" "if (target && dup)";;
   touch) sub $W/styles.css "height: 560px; touch-action: none;" "height: 560px;";;
@@ -32,4 +32,4 @@ case $1 in
   score) sub $W/components/Practice.tsx "<b>{result.score}</b>" "<b>{Math.min(result.score, 99)}</b>";;
   slow) sub $W/components/Practice.tsx "setResult(scoreDiagram(diagram, problem.checks));" "await new Promise((r) => setTimeout(r, 1500)); setResult(scoreDiagram(diagram, problem.checks));"; $V --speed;;
 esac
-case $1 in ok|speed|all|slow|x0|dwell|after|twice) ;; *) $V; echo "exit $?";; esac
+case $1 in ok|speed|speed2|all|all2|slow|x0|dwell|after|twice) ;; *) $V; echo "exit $?";; esac
