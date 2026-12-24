@@ -30,6 +30,10 @@ export function authErrorMessage(e: unknown): string {
   if (e instanceof Error && e.name === 'UserLambdaValidationException' && e.message.includes('signup_daily_limit')) {
     return '今日の新規登録の受付は上限に達しました。明日もう一度試してください（登録済みの方はログインできます）';
   }
+  // 持ち主が Cognito の画面で新規登録を止めているとき。パスワード違いと同じ名前で届く
+  if (e instanceof Error && e.name === 'NotAuthorizedException' && /sign ?up is not permitted/i.test(e.message)) {
+    return '今は新規登録を受け付けていません。時間をおいて、もう一度試してください（登録済みの方はログインできます）';
+  }
   const name = typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '';
   return Object.hasOwn(MESSAGES, name) ? MESSAGES[name] : 'うまくいきませんでした。もう一度試してください';
 }

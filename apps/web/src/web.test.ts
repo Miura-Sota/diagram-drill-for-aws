@@ -210,9 +210,11 @@ describe('authErrorMessage', () => {
     expect(limit('Exceeded daily email limit for the operation or the account.')).toContain('確認メールの上限');
     expect(limit('Attempt limit exceeded, please try after some time.')).toContain('試行回数');
   });
-  it('新規登録の1日の上限を伝える。数えられなかったときは汎用の文言', () => {
+  it('新規登録の1日の上限と、受付を止めていることを伝える。数えられなかったときは汎用の文言', () => {
     const refused = (reason: string) => authErrorMessage(Object.assign(new Error(`PreSignUp failed with error ${reason}.`), { name: 'UserLambdaValidationException' }));
     expect(refused('signup_daily_limit')).toContain('新規登録の受付は上限');
+    const closed = Object.assign(new Error('SignUp is not permitted for this user pool'), { name: 'NotAuthorizedException' });
+    expect(authErrorMessage(closed)).toContain('今は新規登録を受け付けていません');
     expect(refused('signup_unavailable ThrottlingException')).toBe('うまくいきませんでした。もう一度試してください');
   });
   it('未知のエラーやプロトタイプ名は汎用の文言', () => {
