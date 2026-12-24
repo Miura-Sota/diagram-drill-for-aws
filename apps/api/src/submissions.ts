@@ -29,7 +29,8 @@ function decodeToken(token: string | undefined, userPk: string): Record<string, 
  * GET  /best-scores … 自分の問題ごとの最高点（まとめて全件）
  * /custom-problems … 自分で作ったお題（customProblems.ts）
  * テーブル: pk=USER#<sub>
- *   提出   sk=SUB#<problemId>#<ISO時刻>
+ *   提出   sk=SUB#<problemId>#<ISO時刻>（履歴に出す点数と日時だけ。2026年12月24日より前の提出には、図と結果も入っている）
+ *   提出の中身 sk=DETAIL#<problemId>#<ISO時刻>（図と結果。履歴を読むたびに図まで読むと、読み取りが何十倍にもなるので分ける）
  *   最高点 sk=BEST#<problemId>（提出のたびに、超えたときだけ上書きする）
  */
 export function createHandler(send: Send, table: string, now: () => Date = () => new Date()) {
@@ -52,9 +53,7 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
           pk: userPk,
           sk: `SUB#${problem.id}#${createdAt}`,
           problemId: problem.id,
-          diagram: normalized,
           score: result.score,
-          results: result.results,
           createdAt,
         },
       };
@@ -65,6 +64,14 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
         ExpressionAttributeNames: { '#score': 'score' },
         ExpressionAttributeValues: { ':score': result.score },
       };
+      // 先に中身を書く。まとめ書きは書き込みの料金が2倍なので、大きい図は入れない。
+      // この後で失敗すると中身だけが残るが、どこからも読まれない
+      await send(
+        new PutCommand({
+          TableName: table,
+          Item: { pk: userPk, sk: `DETAIL#${problem.id}#${createdAt}`, diagram: normalized, results: result.results },
+        }),
+      );
       for (let attempt = 1; ; attempt++) {
         try {
           // 提出と最高点がずれないよう、まとめて書く
@@ -113,7 +120,7 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
         }),
       );
       return json(200, {
-        // 図は画面で使わない。返すと1回で最大1MBになり、呼び続けられたときの転送料が大きくなる
+        // 前の形の提出には図が入っている。画面で使わないので返さない（転送料を抑える）
         items: (res.Items ?? []).map(({ problemId, score, createdAt }) => ({ problemId, score, createdAt })),
         nextToken: encodeToken(res.LastEvaluatedKey),
       });
