@@ -137,6 +137,20 @@ describe('useCustomProblems', () => {
     expect(accounts.a).toHaveLength(2);
   });
 
+  it.each([400, 413])('断られたお題（%i）があっても、ほかのお題は移す', async (status) => {
+    for (const id of ['my-1', 'my-2', 'my-3']) saveCustomProblem(mine(id, id));
+    const save = api.saveCustomProblem.getMockImplementation()!;
+    api.saveCustomProblem.mockImplementation(async (p) => {
+      if (p.id === 'my-2') throw new ApiError(status, '');
+      await save(p);
+    });
+    await signIn('a');
+    api.saveCustomProblem.mockImplementation(save);
+    expect(accounts.a.map((p) => p.id).sort()).toEqual(['my-1', 'my-3']);
+    expect(now).toMatchObject({ moved: 2, left: { count: 1, reason: 'failed' } });
+    expect(titles()).toEqual(['my-3', 'my-2', 'my-1']);
+  });
+
   it('アカウントを読めなければ、お題を送らずに失敗を伝える。読めていない間の保存は、読み直してから見せる', async () => {
     accounts.a = [mine('my-1', '前からある')];
     saveCustomProblem(mine('my-2', 'ブラウザ'));

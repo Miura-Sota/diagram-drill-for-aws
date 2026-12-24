@@ -8,6 +8,8 @@ import { removeDiagrams } from './storage';
 /** 続けて移すときの間隔。API は全体で1秒5回までなので、ほかの操作の分を空ける */
 const MOVE_INTERVAL_MS = 300;
 
+/** お題そのものが断られた。やり直しても同じなので、ほかのお題を先に進める */
+const isRefused = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 413);
 const isLimit = (e: unknown) => e instanceof ApiError && e.code === 'custom_limit';
 
 export interface CustomProblems {
@@ -88,6 +90,7 @@ export function useCustomProblems(hash: string, onList: boolean): CustomProblems
         if (active()) setFailed(true);
         return;
       }
+      let refused = false;
       for (const { id } of loadCustomProblems()) {
         try {
           const done = await inOrder(async () => {
@@ -103,12 +106,15 @@ export function useCustomProblems(hash: string, onList: boolean): CustomProblems
           if (!active()) return;
           if (done) setMoved((n) => n + 1);
         } catch (e) {
-          if (active()) setLeft({ count: loadCustomProblems().length, reason: isLimit(e) ? 'limit' : 'failed' });
-          return;
+          if (!isRefused(e)) {
+            if (active()) setLeft({ count: loadCustomProblems().length, reason: isLimit(e) ? 'limit' : 'failed' });
+            return;
+          }
+          refused = true;
         }
         await new Promise((r) => setTimeout(r, MOVE_INTERVAL_MS));
       }
-      if (active()) setLeft(null);
+      if (active()) setLeft(refused ? { count: loadCustomProblems().length, reason: 'failed' } : null);
     })();
   }, [api, email, onList, tries]);
 

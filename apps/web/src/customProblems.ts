@@ -1,4 +1,4 @@
-import { CUSTOM_MAX, parseCustomProblem, type CustomProblem } from '@dojo/shared';
+import { CUSTOM_MAX, isCustomId, parseCustomProblem, type CustomProblem } from '@dojo/shared';
 import type { Api } from './api';
 import { read, removeDiagrams, write } from './storage';
 
@@ -54,7 +54,9 @@ export async function moveToAccount(api: Pick<Api, 'saveCustomProblem'>, p: Cust
   let there = account.find((q) => q.id === target.id);
   while (there && !same(there, target)) {
     // 途中で止まってやり直しても同じ id になるように、乱数は使わない
-    target = { ...target, id: `${target.id}c` };
+    const copy = `${target.id}c`;
+    // 長くしすぎるとサーバーに断られる。アプリが作る id では届かない長さなので、そのときだけ作り直す
+    target = { ...target, id: isCustomId(copy) ? copy : newCustomId() };
     const { id } = target;
     there = account.find((q) => q.id === id);
   }

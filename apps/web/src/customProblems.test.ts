@@ -105,6 +105,14 @@ describe('アカウントへの移動', () => {
     expect(loadCustomProblems()).toEqual([]);
   });
 
+  it('id を長くしすぎない', async () => {
+    const long = `my-${'c'.repeat(40)}`;
+    const api = fakeApi([mine(long, 'アカウント')]);
+    const moved = await moveToAccount(api, mine(long, 'ブラウザ'), [...api.account]);
+    expect(parseCustomProblem(moved)).toEqual(moved);
+    expect(api.account).toHaveLength(2);
+  });
+
   it('送っている間に別のタブで直されたお題は、消さずに残す', async () => {
     saveCustomProblem(mine('my-1'));
     const api = { saveCustomProblem: async () => void saveCustomProblem(mine('my-1', '直した')) };
