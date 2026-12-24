@@ -34,6 +34,15 @@ const TERMS = {
   最長30分: 'Lambdaを1回に動かせる時間の上限。2026年11月に15分から延びたので、15分と覚えている人も多い',
   型: '値が文字か数字かなどの決まり。TypeScriptは、合わない所を動かす前に教えてくれる',
   'DynamoDB Streams': 'DynamoDBに入った変更を、順番に取り出せる機能。24時間残る',
+  CORS: '違うドメインのAPIの結果を、画面に渡してよいかをブラウザが確かめるしくみ',
+  VPCオリジン: '外に出していないALBやサーバーへ、CloudFrontからだけつなげる機能',
+  'Spring Boot': 'Javaでよく使われる、WebアプリやAPIを作るためのフレームワーク',
+  WebSocket: '画面とサーバーをつないだままにして、どちらからでも送れる通信の方式',
+  一時的な権限: '短い時間だけ使える、範囲を絞ったAWSの権限。AWS STSというサービスが発行する',
+  リージョン: 'AWSの設備がある地域のまとまり。東京と大阪は別のリージョン',
+  ヘルスチェック: '相手が動いているかを、決まった間隔で確かめること',
+  RTO: '止まってから元に戻すまでに、かけてよい時間の目標（目標復旧時間）',
+  RPO: 'どのくらい前までのデータなら失ってもよいかの目標（目標復旧時点）',
 } as const satisfies Record<string, string>;
 
 const terms = (...names: (keyof typeof TERMS)[]): Term[] => names.map((name) => ({ name, note: TERMS[name] }));
@@ -682,6 +691,377 @@ export const PROBLEMS: Problem[] = [
           '使い方が違うからです。最新の値は、センサーごとに何度も読み書きするので、DynamoDBが向いています。生データは、あまり読まないのに増え続けるので、安いS3に置きます。さらに古いものは、ライフサイクルルールで、もっと安い保管先へ移します。',
         points: ['読み書きの回数と、データの量の違い', '長く保管する費用を、どう抑えるか'],
         terms: terms('ライフサイクルルール'),
+      },
+    ],
+  },
+  {
+    id: 'csv-auto-import',
+    title: '取引先から届くCSVの自動取り込み',
+    difficulty: 1,
+    scenario: '全国の取扱店から、売上のCSVが1日に数十回届く。届く時刻は決まっていない。今は担当者が1つずつ開いて、手作業でシステムに入力している。',
+    requirements: [
+      '取扱店がファイル置き場にCSVを置いたら、人が操作しなくても、すぐ取り込みを始めたい',
+      '処理は1件あたり数秒で終わる。待っているだけのサーバーは動かしたくない',
+      '売上はデータベースに保存し、店と日付で検索できるようにしたい',
+      '取り込みに失敗した分は捨てずにキューに残し、直してからやり直したい',
+      '元のCSVは1年保管し、そのあとは自動で消したい',
+    ],
+    palette: ['user', 'apigw', 's3', 'eventbridge', 'sqs', 'sns', 'lambda', 'ecs', 'ec2', 'dynamodb', 'rds'],
+    checks: [
+      { id: 'receive', label: 'CSVをオブジェクトストレージで受け取っている', hint: 'ユーザー（取扱店）からオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' } } },
+      {
+        id: 'trigger',
+        label: 'ファイルが置かれたことをきっかけに、サーバーレスかコンテナの処理を動かしている',
+        hint: 'オブジェクトストレージからサーバーレスやコンテナの処理への経路がありません。矢印は、きっかけを送る側から処理へ向けます',
+        rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] }, via: [{ role: 'object-storage' }] },
+      },
+      { id: 'save', label: '取り込んだ売上をデータベースに保存している', hint: 'オブジェクトストレージ→処理（コンピュート）→データベースの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'object-storage' }, { role: 'compute' }] } },
+      {
+        id: 'failed',
+        label: '取り込みに失敗した分をキューに残している',
+        hint: 'ファイルの到着を受けるキューのデッドレターキューか、処理から失敗した分を送るキューがありません',
+        rule: {
+          type: 'anyOf',
+          rules: [
+            { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'object-storage' } },
+            { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }, { role: 'compute' }] },
+          ],
+        },
+      },
+      { id: 'expire', label: '古いCSVを自動で消している', hint: 'オブジェクトストレージにライフサイクルルールが設定されていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'lifecycle', from: { role: 'client' } } },
+    ],
+    modelAnswer: diagram(
+      [
+        ['shop', 'user', 20, 160],
+        ['s3', 's3', 200, 160, ['lifecycle']],
+        ['q', 'sqs', 380, 160, ['dlq']],
+        ['fn', 'lambda', 560, 160],
+        ['ddb', 'dynamodb', 740, 160, ['pitr']],
+      ],
+      [['shop', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'ddb']],
+    ),
+    modelAnswerNote:
+      'S3からLambdaを直接動かしても作れます。そのときは、失敗した分を別のキューへ送る設定をLambdaに付けます。1件に30分（Lambdaを1回に動かせる上限）を超えそうなら、EventBridgeを通してECS（Fargate）のタスクを動かします。',
+    reasons: [
+      {
+        id: 'trigger',
+        question: 'ファイルが届いたことを、どうやって知りますか。決まった時刻に見に行く方法と比べて、何がよいですか',
+        answer:
+          'ファイルが置かれたときにS3が出す通知で、処理を始めます。見に行く方法だと、間隔を空ければ取り込みが遅れ、短くすればファイルがないのに動く回数が増えます。通知はふつう数秒で届きます。ただ、1分以上かかることもあるので、秒単位の約束はしません。',
+        points: ['取り込みが始まるまでの時間と、無駄に動く回数の比較', '通知も、いつも同じ速さで届くとは限らないこと'],
+        terms: [],
+      },
+      {
+        id: 'loop',
+        question: '処理の結果も、ファイルとして同じ置き場所に書き出すと、何が起こりますか',
+        answer:
+          '書き出したファイルがまた通知を出し、処理が自分を呼び続けるおそれがあります。Lambdaには繰り返しを見つけて止めるしくみもありますが、頼りきりにはしません。受け取り用と結果用でバケットを分けます。1つで済ませるなら、受け取り用のフォルダだけを通知の対象にします。',
+        points: ['自分の出力が、自分を動かすきっかけになること', '受け取る場所と書き出す場所の分け方'],
+        terms: terms('バケット'),
+      },
+      {
+        id: 'bad-file',
+        question: '届いたCSVに、形式の間違った行が混じっていました。どう扱いますか',
+        answer:
+          '先に全部の行を調べ、間違いがあれば1行も取り込みません。途中まで入ると、どこから続ければよいか分からなくなるからです。形式の間違いは、やり直しても直りません。理由を付けてよけておき、取扱店に直してもらいます。自動でやり直すのは、通信の失敗などだけにします。',
+        points: ['途中まで取り込んだ状態を残さないこと', 'やり直せば直る失敗と、直らない失敗の区別'],
+        terms: [],
+      },
+    ],
+  },
+  {
+    id: 'spa-container-api',
+    title: '画面とAPIを1つの入口にまとめる',
+    difficulty: 2,
+    scenario:
+      '貸し会議室の予約サービスを作る。画面はReactで作ったSPA、APIはコンテナで動かす。試作では画面とAPIのドメインが別々で、ブラウザがAPIの呼び出しを止めるエラー（CORSのエラー）に悩まされた。',
+    requirements: [
+      '画面もAPIも、同じ入口（同じドメイン）から届けたい',
+      '画面のファイルは、サーバーを置かずに速く配信したい',
+      'APIは動かし続けるコンテナで作り、サーバーのOS管理はしたくない',
+      'コンテナは複数台に振り分け、アクセスに合わせて自動で増減したい',
+      '予約はリレーショナルDBに保存し、DBにはAPIからだけつなぎたい',
+      '入口を通らずに、画面のファイルやAPIへ直接アクセスされないようにしたい',
+    ],
+    palette: ['user', 'route53', 'cloudfront', 'waf', 's3', 'alb', 'apigw', 'ecs', 'ec2', 'lambda', 'aurora', 'rds'],
+    checks: [
+      { id: 'spa', label: '画面をCDN経由で配信している', hint: 'ユーザー→CDN→静的ホスティングの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' }, via: [{ role: 'cdn' }] } },
+      { id: 'api', label: 'APIもCDNを通して届けている', hint: 'ユーザー→CDN→コンテナの経路がありません。画面と同じCDNから、APIへも振り分けましょう', rule: { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ role: 'cdn' }] } },
+      {
+        id: 'balance',
+        label: 'コンテナへ振り分ける役を置いている',
+        hint: 'コンテナの手前に、ロードバランサー（またはAPIサービス）がありません',
+        rule: { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ anyOf: [{ role: 'load-balancer' }, { role: 'api' }] }] },
+      },
+      { id: 'autoscaling', label: 'コンテナ数を自動で増減する', hint: 'コンテナにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'container' }, option: 'autoScaling', from: { role: 'client' } } },
+      {
+        id: 'one-entrance',
+        label: 'CDNを通らずに、画面のファイルやAPIへ届く経路が無い',
+        hint: 'CDNを通らずに、ストレージかコンピュートへ届く経路があります',
+        rule: { type: 'mustPass', from: { role: 'client' }, to: { anyOf: [{ role: 'static-hosting' }, { role: 'compute' }] }, through: { role: 'cdn' } },
+      },
+      { id: 'rdb', label: '予約をリレーショナルDBに保存している', hint: 'ユーザーからコンテナを経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'container' }] } },
+      { id: 'db-private', label: 'DBにはAPIを通してしかアクセスできない', hint: 'API（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
+    ],
+    modelAnswer: diagram(
+      [
+        ['u', 'user', 20, 180],
+        ['dns', 'route53', 200, 40],
+        ['cf', 'cloudfront', 200, 180],
+        ['s3', 's3', 400, 60],
+        ['alb', 'alb', 400, 220, ['multiAz']],
+        ['ecs', 'ecs', 580, 220, ['autoScaling', 'multiAz']],
+        ['db', 'aurora', 760, 220, ['multiAz', 'backup']],
+      ],
+      [['u', 'dns'], ['u', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+    ),
+    modelAnswerNote:
+      'CloudFrontで、/api/ で始まるURLだけをALBへ振り分けます。VPCオリジンという機能を使うと、ALBをインターネットに出さずに、CloudFrontからだけ届くようにできます。ALBの代わりにAPI Gatewayを置く形や、WAFを前段に置く形もあります。',
+    reasons: [
+      {
+        id: 'one-domain',
+        question: '画面とAPIを別々のドメインで公開すると、何に困りますか。同じドメインにすると、どう変わりますか',
+        answer:
+          '別々だと、CORSの許可をAPIに設定しないと、ブラウザが画面に結果を渡しません。許可を広げすぎると、知らないサイトの画面からも結果を読まれるおそれがあります。CloudFrontでURLごとに画面とAPIへ振り分ければ、同じドメインになり、この許可は要らなくなります。',
+        points: ['ブラウザが、違うドメインへの呼び出しを確かめること', '1つの入口から、画面とAPIへ振り分ける方法'],
+        terms: terms('CORS'),
+      },
+      {
+        id: 'network',
+        question: 'APIのコンテナとDBを、ネットワークのどこに置きますか。入口を通らない通信は、どう防ぎますか',
+        answer:
+          'どちらも、外から直接届かないサブネットに、分けて置きます。ALBも、VPCオリジンを使えば外に出さずに済みます。そのうえで、セキュリティグループを使って、コンテナはALBから、DBはコンテナからの通信だけを通します。外に開く入口は、CloudFrontだけになります。',
+        points: ['外に開く所を、1か所に絞ること', '層ごとに、通信を許す相手を決めること'],
+        terms: terms('サブネット', 'VPCオリジン', 'セキュリティグループ'),
+      },
+      {
+        id: 'language',
+        question: 'APIを作る言語やフレームワークを、どう選びますか。コンテナで動かすことは、選び方に関係しますか',
+        answer:
+          '作る人たちが慣れていて、長く直していけるものを選びます。Javaの経験者が多ければ、JavaとSpring Bootにします。コンテナは、どの言語でも同じように動かせます。動かし続けるので、起動に時間のかかるフレームワークでも困りにくいです。Lambdaなら、起動の速さも気にします。',
+        points: ['作る人と、これから直していく人に合うこと', '動かす場所によって、起動の速さの大切さが変わること'],
+        terms: terms('Spring Boot'),
+      },
+    ],
+  },
+  {
+    id: 'support-chat',
+    title: 'すぐ届くサポートチャット',
+    difficulty: 2,
+    scenario:
+      '通販サイトに、利用者とサポート担当者がやり取りするチャットを付けたい。試作では、画面が10秒ごとに新着を確認していた。返事が遅れて見えるうえ、新着がないときのアクセスがほとんどだった。',
+    requirements: [
+      '新しいメッセージは、画面からの確認を待たずに、サーバーから相手の画面へすぐ送りたい',
+      'ログインした人だけが使えるようにしたい',
+      'やり取りの履歴を保存し、あとから読み返せるようにしたい。DBはインターネットから直接触れないようにしたい',
+      '新しい問い合わせが来たら、画面を開いていない担当者にもメールで知らせたい',
+      'サーバーのOS管理はしたくない',
+    ],
+    palette: ['user', 'cognito', 'apigw', 'alb', 'lambda', 'ecs', 'ec2', 'dynamodb', 'rds', 'elasticache', 'sns', 'sqs'],
+    checks: [
+      {
+        id: 'entrance',
+        label: '入口を通して、OS管理の要らない処理を動かしている',
+        hint: 'ユーザー→APIサービス（またはロードバランサー）→サーバーレスやコンテナの経路がありません',
+        rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] }, via: [{ anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }] },
+      },
+      {
+        id: 'push',
+        label: 'サーバーから相手の画面へ、新着を送っている',
+        hint: '処理→入口（APIサービスやロードバランサー）→ユーザーの矢印がありません。送り返す向きの矢印も描きましょう',
+        rule: { type: 'path', from: { role: 'compute' }, to: { role: 'client' }, via: [{ anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }] },
+      },
+      { id: 'auth', label: '認証サービスでログインしている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
+      { id: 'history', label: 'やり取りの履歴をデータベースに保存している', hint: 'ユーザーから処理（コンピュート）を経由してデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] } },
+      { id: 'db-private', label: 'DBには処理を通してしかアクセスできない', hint: '処理（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
+      { id: 'mail', label: '新しい問い合わせを担当者へ通知している', hint: '処理→通知サービス→担当者（ユーザー）の経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'client' }, via: [{ role: 'pubsub' }] } },
+    ],
+    modelAnswer: diagram(
+      [
+        ['u', 'user', 20, 180],
+        ['auth', 'cognito', 200, 40],
+        ['ws', 'apigw', 260, 180, ['throttling']],
+        ['fn', 'lambda', 500, 180],
+        ['ddb', 'dynamodb', 720, 180, ['pitr']],
+        ['sns', 'sns', 500, 340],
+        ['staff', 'user', 260, 340],
+      ],
+      [['u', 'auth'], ['u', 'ws'], ['ws', 'fn'], ['fn', 'ws'], ['ws', 'staff'], ['fn', 'ddb'], ['fn', 'sns'], ['sns', 'staff']],
+    ),
+    modelAnswerNote:
+      'API GatewayのWebSocket APIを使う例で、担当者からの返信も同じ道を逆にたどります。ALBとECSでも作れます。その場合は、相手が別のコンテナにつながっていることがあるので、ElastiCacheなどを通してコンテナ同士で新着を伝えます。',
+    reasons: [
+      {
+        id: 'websocket',
+        question: '画面が何度も新着を確認しに行く方法と、つないだままにしてサーバーから送る方法を、どう使い分けますか',
+        answer:
+          'すぐ届けたいチャットでは、つないだままにするWebSocketを選びます。確認しに行く方法は、間隔の分だけ遅れ、新着がなくてもアクセスが増えるからです。ただ、作りは簡単で、接続の管理も要りません。数分遅れても困らないお知らせなら、確認しに行く方法で足ります。',
+        points: ['どのくらい早く届いてほしいか', 'つないだままにすると増える手間'],
+        terms: terms('WebSocket'),
+      },
+      {
+        id: 'find-connection',
+        question: 'たくさんの人が同時につないでいます。担当者の返信を、どうやってその利用者の画面へ届けますか',
+        answer:
+          'つながったときに、利用者と接続の番号の組をDynamoDBに記録しておきます。返信が来たら、その人の番号を調べて送ります。スマホとPCで同時に開く人もいるので、番号は何個でも持てるようにします。もう切れた番号に送ると失敗するので、そのときは記録から消します。',
+        points: ['誰がどの接続を使っているかを、覚えておく場所', '切れた接続が、記録に残ること'],
+        terms: [],
+      },
+      {
+        id: 'disconnected',
+        question: '電波が悪くて接続が切れている間に、返信が届きました。その返信はどうなりますか',
+        answer:
+          'なくなりません。相手に送る前に、必ず履歴へ保存するからです。画面は、切れたら自動でつなぎ直し、最後に受け取ったものより新しい履歴を読み込みます。API Gatewayの接続は、長くても2時間、何も流れなければ10分で切れるので、つなぎ直しは必ず作っておきます。',
+        points: ['送ることと、保存することの順番', 'つなぎ直したあとに、抜けた分をどう埋めるか'],
+        terms: [],
+      },
+    ],
+  },
+  {
+    id: 'tenant-documents',
+    title: '会社ごとに分ける書類の共有サービス',
+    difficulty: 3,
+    scenario:
+      'たくさんの会社が契約して使う、請求書や契約書の共有サービスを作る。画面はSPAで、どの会社も同じ画面を使う。ほかの会社の書類が一度でも見えたら、信用を失ってしまう。',
+    requirements: [
+      '画面は、サーバーを置かずに速く配信したい',
+      'ログインした人だけが使えて、どの会社の人かもログインの情報から決めたい',
+      '書類は、APIがその人の会社を確かめてから渡したい',
+      '画面のファイルと、お客さまの書類は、置き場所（バケット）を分けたい',
+      '書類を誤って上書きしても、前の版に戻せるようにしたい',
+      '誰がいつどの書類を開いたかをデータベースに記録したい。DBはインターネットから直接触れないようにしたい',
+    ],
+    palette: ['user', 'cognito', 'cloudfront', 'waf', 's3', 'apigw', 'alb', 'lambda', 'ecs', 'ec2', 'dynamodb', 'rds'],
+    checks: [
+      { id: 'spa', label: '画面をCDN経由で配信している', hint: 'ユーザー→CDN→静的ホスティングの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' }, via: [{ role: 'cdn' }] } },
+      { id: 'auth', label: '認証サービスでログインしている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
+      {
+        id: 'api',
+        label: 'APIの入口を通して処理を呼んでいる',
+        hint: 'ユーザー→APIサービス（またはロードバランサー）→コンピュートの経路がありません',
+        rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }] },
+      },
+      { id: 'documents', label: '会社を確かめるAPIの処理から、書類を扱っている', hint: 'ユーザーからAPIの処理（コンピュート）を経由してオブジェクトストレージへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
+      { id: 'separate', label: '画面のファイルと書類の置き場所を分けている', hint: 'オブジェクトストレージが2つ以上つながっていません。画面用と書類用に分けましょう', rule: { type: 'reachableCount', from: { role: 'client' }, target: { role: 'object-storage' }, min: 2 } },
+      { id: 'versioning', label: '書類を前の版に戻せる', hint: 'APIの処理からつながる、書類用のストレージのバージョニングが有効になっていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'versioning', from: { role: 'compute' } } },
+      { id: 'audit', label: '書類を開いた記録をデータベースに残している', hint: 'ユーザーからAPIの処理（コンピュート）を経由してデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] } },
+      { id: 'db-private', label: 'DBにはAPIの処理を通してしかアクセスできない', hint: '処理（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
+    ],
+    modelAnswer: diagram(
+      [
+        ['u', 'user', 20, 180],
+        ['auth', 'cognito', 200, 320, ['mfa']],
+        ['cf', 'cloudfront', 200, 40],
+        ['web', 's3', 400, 40],
+        ['api', 'apigw', 200, 180, ['throttling']],
+        ['fn', 'lambda', 400, 180],
+        ['docs', 's3', 600, 120, ['versioning', 'encryption']],
+        ['ddb', 'dynamodb', 600, 260, ['pitr']],
+      ],
+      [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn', 'docs'], ['fn', 'ddb']],
+    ),
+    modelAnswerNote:
+      '大きな書類は、APIが会社を確かめてから署名付きURLを渡し、S3と直接やり取りする形にもできます（ユーザーから書類用S3への矢印を足しても満点です）。会社ごとにバケットを分ける方法もあります。',
+    reasons: [
+      {
+        id: 'share-or-split',
+        question: '会社ごとの分け方には、置き場所やDBを丸ごと分ける方法と、共有して中で分ける方法があります。どう選びますか',
+        answer:
+          '基本は共有して、会社IDで分けます。会社が増えても作るものが増えず、費用も運用も軽いからです。弱点は、絞り込みを1か所忘れただけで、ほかの会社の分が見えることです。そこで、権限でも止めます。契約や決まりで完全な分離が要る会社だけ、丸ごと分けます。',
+        points: ['会社が増えたときの、費用と運用の手間', '共有する方法の弱い所と、その補い方'],
+        terms: [],
+      },
+      {
+        id: 'code-mistake',
+        question: 'プログラムの書き間違いで、ほかの会社の書類を渡してしまうことを、どう防ぎますか',
+        answer:
+          '書き間違えても渡せないように、権限の側でも止めます。処理のたびに、その会社の範囲だけを使える一時的な権限に切り替えます。S3は会社IDで始まる名前、DynamoDBは会社IDの付いたデータだけに絞れます。ほかの会社の書類を開けないことを確かめるテストも、自動で動かします。',
+        points: ['プログラムと権限の、2か所で止めること', '開けないことを、くり返し確かめる方法'],
+        terms: terms('一時的な権限'),
+      },
+      {
+        id: 'forwarded-url',
+        question: '書類を開くためのURLが、社外の人に転送されました。中身を見られてしまいますか。どう備えますか',
+        answer:
+          '署名付きURLなら、期限の中では、URLを知っている人は誰でも開けます。そこで期限を数分にして、開くたびに会社を確かめ、新しく作ります。特に大事な書類は、URLを渡さず、ログインを確かめるAPIから返します。誰にいつ渡したかも記録し、あとから調べられるようにします。',
+        points: ['URLを知っているだけで開けるかどうか', '見られる時間を短くし、記録を残すこと'],
+        terms: terms('署名付きURL'),
+      },
+    ],
+  },
+  {
+    id: 'multi-region-dr',
+    title: '東京が止まっても使える安否確認',
+    difficulty: 3,
+    scenario:
+      '会社向けの安否確認サービスを運営している。大きな地震のときにこそ使われるのに、システムは東京リージョンにしかない。東京リージョンが丸ごと止まっても、大阪リージョンで続けられるようにしたい。',
+    requirements: [
+      '利用者が開くURLは変えずに、DNSで行き先を切り替えて、数分以内に大阪へ移りたい',
+      '大阪にも、東京と同じように動く入口と処理を用意したい',
+      '回答は社員番号で1件ずつ読み書きするだけ。災害の直後は大量に届くので、それに耐えるデータベースにしたい',
+      '切り替えた直後から、それまでの回答が見えて、新しい回答も登録できるようにしたい',
+      '処理は、使った分だけ払う形にしたい。ふだんはほとんど使われない',
+      'DBはインターネットから直接触れないようにしたい',
+    ],
+    palette: ['user', 'route53', 'cloudfront', 'apigw', 'alb', 'lambda', 'ec2', 'dynamodb', 'rds', 's3', 'sqs'],
+    checks: [
+      { id: 'dns', label: '利用者がDNSで行き先を調べている', hint: 'ユーザーからDNSサービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'dns' } } },
+      {
+        id: 'two-entrances',
+        label: 'DNSから、2つのリージョンの入口へ案内している',
+        hint: 'DNSサービスから矢印をたどって届く入口（APIサービスやロードバランサー）が2つ以上ありません。DNSから、東京用と大阪用の入口へ矢印を引きましょう',
+        rule: { type: 'reachableCount', from: { role: 'dns' }, target: { anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }, min: 2 },
+      },
+      { id: 'two-computes', label: '処理を2つのリージョンに用意している', hint: 'ユーザーから届く処理（コンピュート）が2つ以上ありません。東京用と大阪用を描きましょう', rule: { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 2 } },
+      {
+        id: 'pay-per-use',
+        label: '使った分だけ払う処理を、入口から呼んでいる',
+        hint: 'ユーザー→入口（APIサービスやロードバランサー）→サーバーレスの経路がありません',
+        rule: { type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }] },
+      },
+      { id: 'data', label: '回答をスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（コンピュート）を経由してNoSQLデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
+      { id: 'replicate', label: '回答を両方のリージョンで読み書きできる', hint: 'NoSQLデータベースのグローバルテーブルが有効になっていません', rule: { type: 'option', target: { role: 'nosql' }, option: 'globalTables', from: { role: 'client' } } },
+      { id: 'db-private', label: 'DBには処理を通してしかアクセスできない', hint: '処理（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
+    ],
+    modelAnswer: diagram(
+      [
+        ['u', 'user', 20, 180],
+        ['dns', 'route53', 200, 180],
+        ['apiT', 'apigw', 400, 60, ['throttling']],
+        ['fnT', 'lambda', 580, 60],
+        ['ddbT', 'dynamodb', 760, 60, ['globalTables', 'pitr']],
+        ['apiO', 'apigw', 400, 300, ['throttling']],
+        ['fnO', 'lambda', 580, 300],
+        ['ddbO', 'dynamodb', 760, 300, ['globalTables', 'pitr']],
+      ],
+      [['u', 'dns'], ['dns', 'apiT'], ['apiT', 'fnT'], ['fnT', 'ddbT'], ['dns', 'apiO'], ['apiO', 'fnO'], ['fnO', 'ddbO']],
+    ),
+    modelAnswerNote:
+      '上が東京、下が大阪です。Route 53が東京の入口を見張り、応答がなくなると大阪へ案内します。どちらのリージョンに置くかは図に書けないので、採点では入口と処理が2組あるかを見ます。グローバルテーブルは、1つのアイコンにまとめて描いても構いません。CloudFrontを前に置く形もありますが、CloudFrontだけの自動切り替えは回答の登録（POST）に効かないので、Route 53での切り替えと組み合わせます。',
+    reasons: [
+      {
+        id: 'switch-time',
+        question: '東京が止まってから、利用者が大阪につながるまで、どのくらいかかりますか。それは何で決まりますか',
+        answer:
+          '3分ほどを見込みます。Route 53のヘルスチェックは、標準では30秒ごとに調べ、3回続けて失敗すると切り替えます。ここまでで約90秒です。さらに、前の行き先を端末が覚えている時間（TTL）が加わり、60秒なら合わせて約2分半です。急ぐなら、10秒ごとの確認にします。',
+        points: ['止まったと判断するまでの時間', '端末が、前の行き先を覚えている時間'],
+        terms: terms('ヘルスチェック'),
+      },
+      {
+        id: 'last-second',
+        question: '東京が止まる直前に登録された回答は、大阪で必ず見られますか',
+        answer:
+          '必ずとは言えません。回答はふつう1秒以内に大阪へ写りますが、写る前に止まると、しばらく見えません。安否確認なら、もう一度答えてもらえば済むので、これで足ります。1件も欠かせないなら、別のリージョンにも書き終えてから応答する方式にします。その分、登録は遅くなります。',
+        points: ['写し終わる前に止まる場合があること', '欠けたときの困り方と、登録の速さの釣り合い'],
+        terms: terms('リージョン'),
+      },
+      {
+        id: 'how-much',
+        question: 'どのくらい手厚く備えるかを、どう決めますか。別のリージョンへのバックアップだけでは、足りませんか',
+        answer:
+          '止まってよい時間（RTO）と、失ってよいデータの量（RPO）で決めます。バックアップから作り直す方法は安いですが、戻るまで1日近くかかることもあり、地震の直後には間に合いません。そこで大阪でも動かしておきます。サーバーレスなら、待っている間の費用はわずかです。',
+        points: ['止まってよい時間と、失ってよい量を先に決めること', '誤って消したデータは大阪からも消えるので、バックアップも別に要ること'],
+        terms: terms('RTO', 'RPO'),
       },
     ],
   },

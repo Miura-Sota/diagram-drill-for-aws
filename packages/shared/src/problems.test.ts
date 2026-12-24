@@ -247,6 +247,192 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['lifecycle'],
     },
   ],
+  'csv-auto-import': [
+    {
+      name: '決まった時刻にファイルを見に行く（到着をきっかけにしていない）',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['eb', 'eventbridge'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']]],
+        [['u', 's3'], ['eb', 'fn'], ['fn', 's3'], ['fn', 'ddb'], ['fn', 'q']],
+      ),
+      fails: ['trigger', 'save', 'failed'],
+    },
+    {
+      name: '常時起動のEC2で受ける',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs', ['dlq']], ['ec2', 'ec2'], ['db', 'rds']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'ec2'], ['ec2', 'db']],
+      ),
+      fails: ['trigger'],
+    },
+    {
+      name: 'S3からLambdaを直接動かし、つながっていないキューにだけDLQ',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']]],
+        [['u', 's3'], ['s3', 'fn'], ['fn', 'ddb']],
+      ),
+      fails: ['failed'],
+    },
+    {
+      name: '孤立したS3にだけライフサイクル',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3'], ['s3b', 's3', ['lifecycle']], ['q', 'sqs', ['dlq']], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'ddb']],
+      ),
+      fails: ['expire'],
+    },
+  ],
+  'spa-container-api': [
+    {
+      name: '画面はCDN、APIは別の入口（ALBを直接公開）',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 's3'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['api', 'one-entrance'],
+    },
+    {
+      name: 'CDN経由に加えて、ALBへ直接届く抜け道',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['one-entrance'],
+    },
+    {
+      name: 'S3を直接公開',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 's3'], ['u', 's3'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['one-entrance'],
+    },
+    {
+      name: '振り分ける役が無く、孤立したECSにだけAuto Scaling',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['ecs', 'ecs'], ['ecs2', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 's3'], ['cf', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['balance', 'autoscaling'],
+    },
+    {
+      name: 'ALBからDBへ直接つないでAPIを迂回',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'db'], ['alb', 'db']],
+      ),
+      fails: ['db-private'],
+    },
+  ],
+  'support-chat': [
+    {
+      name: 'サーバーから送り返す矢印が無い（画面が確認しに行くだけ）',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['staff', 'user']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['fn', 'sns'], ['sns', 'staff']],
+      ),
+      fails: ['push'],
+    },
+    {
+      name: '通知サービスから先が担当者につながっていない',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['staff', 'user']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'api'], ['api', 'staff'], ['fn', 'ddb'], ['fn', 'sns']],
+      ),
+      fails: ['mail'],
+    },
+    {
+      name: 'EC2で動かし、履歴はキャッシュにだけ置く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ec2', 'ec2'], ['c', 'elasticache'], ['sns', 'sns'], ['staff', 'user']],
+        [['u', 'auth'], ['u', 'alb'], ['alb', 'ec2'], ['ec2', 'alb'], ['alb', 'staff'], ['ec2', 'c'], ['ec2', 'sns'], ['sns', 'staff']],
+      ),
+      fails: ['entrance', 'history'],
+    },
+    {
+      name: 'API GatewayからDBへ直接つないで処理を迂回',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['staff', 'user']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'api'], ['api', 'staff'], ['fn', 'ddb'], ['api', 'ddb'], ['fn', 'sns'], ['sns', 'staff']],
+      ),
+      fails: ['db-private'],
+    },
+  ],
+  'tenant-documents': [
+    {
+      name: '画面用のS3にだけバージョニング',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3', ['versioning']], ['api', 'apigw'], ['fn', 'lambda'], ['docs', 's3'], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn', 'docs'], ['fn', 'ddb']],
+      ),
+      fails: ['versioning'],
+    },
+    {
+      name: '画面と書類を1つのS3に置く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['s3', 's3', ['versioning']], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 's3'], ['u', 'api'], ['api', 'fn'], ['fn', 's3'], ['fn', 'ddb']],
+      ),
+      fails: ['separate'],
+    },
+    {
+      name: '書類をCDNから配るだけで、会社を確かめる処理を通していない',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['docs', 's3', ['versioning']], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['cf', 'docs'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb']],
+      ),
+      fails: ['documents', 'versioning'],
+    },
+    {
+      name: 'APIの処理とつながっていない孤立した処理で書類と記録を扱う',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['fn2', 'lambda'], ['docs', 's3', ['versioning']], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn2', 'docs'], ['fn2', 'ddb']],
+      ),
+      fails: ['documents', 'separate', 'audit'],
+    },
+  ],
+  'multi-region-dr': [
+    {
+      name: 'DNSは描いただけで、入口を案内していない',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['u', 'a1'], ['a1', 'f1'], ['f1', 'ddb'], ['u', 'a2'], ['a2', 'f2'], ['f2', 'ddb']],
+      ),
+      fails: ['two-entrances'],
+    },
+    {
+      name: '大阪は入口だけで、処理は東京の1つを使う',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['a2', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['dns', 'a2'], ['a1', 'fn'], ['a2', 'fn'], ['fn', 'ddb']],
+      ),
+      fails: ['two-computes'],
+    },
+    {
+      name: '大阪の一式が、どこからもつながっていない',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['d1', 'dynamodb'], ['a2', 'apigw'], ['f2', 'lambda'], ['d2', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['a1', 'f1'], ['f1', 'd1'], ['a2', 'f2'], ['f2', 'd2']],
+      ),
+      fails: ['two-entrances', 'two-computes', 'replicate'],
+    },
+    {
+      name: 'リージョンごとに別々のテーブル（グローバルテーブルなし）',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['d1', 'dynamodb'], ['a2', 'apigw'], ['f2', 'lambda'], ['d2', 'dynamodb']],
+        [['u', 'dns'], ['dns', 'a1'], ['a1', 'f1'], ['f1', 'd1'], ['dns', 'a2'], ['a2', 'f2'], ['f2', 'd2']],
+      ),
+      fails: ['replicate'],
+    },
+    {
+      name: '両方のリージョンでEC2を動かし続ける',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'alb'], ['e1', 'ec2'], ['a2', 'alb'], ['e2', 'ec2'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['a1', 'e1'], ['e1', 'ddb'], ['dns', 'a2'], ['a2', 'e2'], ['e2', 'ddb']],
+      ),
+      fails: ['pay-per-use'],
+    },
+  ],
 };
 
 /** 模範解答の補足（modelAnswerNote）で挙げた別解。満点になること */
@@ -342,13 +528,121 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
   ],
+  'csv-auto-import': [
+    {
+      name: 'S3からLambdaを直接動かし、失敗した分を別のキューへ送る',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['fn', 'lambda'], ['db', 'rds'], ['q', 'sqs']],
+        [['u', 's3'], ['s3', 'fn'], ['fn', 'db'], ['fn', 'q']],
+      ),
+    },
+    {
+      name: 'EventBridgeを通してECS（Fargate）のタスクを動かす',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['eb', 'eventbridge'], ['ecs', 'ecs'], ['db', 'rds'], ['q', 'sqs']],
+        [['u', 's3'], ['s3', 'eb'], ['eb', 'ecs'], ['ecs', 'db'], ['ecs', 'q']],
+      ),
+    },
+    {
+      name: '処理がS3へCSVを読みに行く矢印も描く',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs', ['dlq']], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 's3'], ['fn', 'ddb']],
+      ),
+    },
+    {
+      name: 'APIでアップロード先のURLを渡してから、S3に置いてもらう',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['url', 'lambda'], ['s3', 's3', ['lifecycle']], ['q', 'sqs', ['dlq']], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 'api'], ['api', 'url'], ['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'ddb']],
+      ),
+    },
+  ],
+  'spa-container-api': [
+    {
+      name: 'ALBの代わりにAPI Gatewayを置く',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['s3', 's3'], ['api', 'apigw'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 's3'], ['cf', 'api'], ['api', 'ecs'], ['ecs', 'db']],
+      ),
+    },
+    {
+      name: 'WAFを前段に置き、DNSからたどる',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['w', 'waf'], ['cf', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'aurora']],
+        [['u', 'dns'], ['dns', 'w'], ['w', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+    },
+  ],
+  'support-chat': [
+    {
+      name: 'ALBとECS、ElastiCacheでコンテナ同士に新着を伝える',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['e1', 'ecs'], ['e2', 'ecs'], ['c', 'elasticache'], ['db', 'rds'], ['sns', 'sns'], ['staff', 'user']],
+        [['u', 'auth'], ['u', 'alb'], ['alb', 'e1'], ['e1', 'c'], ['c', 'e2'], ['e2', 'alb'], ['alb', 'staff'], ['e1', 'db'], ['e1', 'sns'], ['sns', 'staff']],
+      ),
+    },
+    {
+      name: '利用者と担当者を1つのアイコンで描く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['ws', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns']],
+        [['u', 'auth'], ['u', 'ws'], ['ws', 'fn'], ['fn', 'ws'], ['ws', 'u'], ['fn', 'ddb'], ['fn', 'sns'], ['sns', 'u']],
+      ),
+    },
+  ],
+  'tenant-documents': [
+    {
+      name: '署名付きURLで、ユーザーが書類用のS3と直接やり取りする',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['docs', 's3', ['versioning']], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn', 'docs'], ['u', 'docs'], ['fn', 'ddb']],
+      ),
+    },
+    {
+      name: '会社ごとにバケットを分ける',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['a', 's3', ['versioning']], ['b', 's3', ['versioning']], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn', 'a'], ['fn', 'b'], ['fn', 'ddb']],
+      ),
+    },
+    {
+      name: '入口をCDNにまとめ、ALBとECSとRDSで作る',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['alb', 'alb'], ['ecs', 'ecs'], ['docs', 's3', ['versioning']], ['db', 'rds']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'docs'], ['ecs', 'db']],
+      ),
+    },
+  ],
+  'multi-region-dr': [
+    {
+      name: 'グローバルテーブルを1つのアイコンにまとめ、ユーザーから入口への矢印も描く',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['dns', 'a2'], ['u', 'a1'], ['a1', 'f1'], ['f1', 'ddb'], ['u', 'a2'], ['a2', 'f2'], ['f2', 'ddb']],
+      ),
+    },
+    {
+      name: 'CloudFrontを前に置き、Route 53で行き先を切り替える',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'cf'], ['cf', 'dns'], ['dns', 'a1'], ['dns', 'a2'], ['a1', 'f1'], ['a2', 'f2'], ['f1', 'ddb'], ['f2', 'ddb']],
+      ),
+    },
+    {
+      name: 'ALBからLambdaを呼び、テーブル同士の複製も矢印で描く',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'alb'], ['f1', 'lambda'], ['d1', 'dynamodb', ['globalTables']], ['a2', 'alb'], ['f2', 'lambda'], ['d2', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['a1', 'f1'], ['f1', 'd1'], ['dns', 'a2'], ['a2', 'f2'], ['f2', 'd2'], ['d1', 'd2'], ['d2', 'd1']],
+      ),
+    },
+  ],
 };
 
 const cases = PROBLEMS.map((p) => [p.id, p] as const);
 
 describe('問題データ', () => {
-  it('問題は10問以上', () => {
-    expect(PROBLEMS.length).toBeGreaterThanOrEqual(10);
+  it('問題は15問以上', () => {
+    expect(PROBLEMS.length).toBeGreaterThanOrEqual(15);
   });
 
   it('IDが重複しない', () => {
