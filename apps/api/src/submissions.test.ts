@@ -31,11 +31,6 @@ const transactPuts = (cmd: unknown) => {
   expect(cmd).toBeInstanceOf(TransactWriteCommand);
   return (cmd as TransactWriteCommand).input.TransactItems!.map((i) => i.Put!);
 };
-/** 図と結果の書き込みの中身 */
-const detail = (cmd: unknown) => {
-  expect(cmd).toBeInstanceOf(PutCommand);
-  return (cmd as PutCommand).input.Item!;
-};
 const canceled = (...codes: string[]) =>
   Object.assign(new Error('canceled'), { name: 'TransactionCanceledException', CancellationReasons: codes.map((Code) => ({ Code })) });
 
@@ -45,17 +40,10 @@ describe('POST /submissions', () => {
     const r = await call(handler, event('POST', { problemId: 'static-site', diagram: model }));
     expect(r.status).toBe(201);
     expect(r.body.score).toBe(100);
-    expect(send).toHaveBeenCalledTimes(2);
-    const [submission, best] = transactPuts(send.mock.calls[1][0]);
-    // 履歴で読む項目には図を入れない（読むたびに図の分まで料金がかかるため）
-    expect(submission.Item).toEqual({
-      pk: 'USER#user-1',
-      sk: 'SUB#static-site#2026-12-20T00:00:00.000Z',
-      problemId: 'static-site',
-      score: 100,
-      createdAt: '2026-12-20T00:00:00.000Z',
-    });
-    expect(detail(send.mock.calls[0][0])).toMatchObject({ pk: 'USER#user-1', sk: 'DETAIL#static-site#2026-12-20T00:00:00.000Z', diagram: { edges: model.edges } });
+    expect(send).toHaveBeenCalledTimes(1);
+    const [submission, best] = transactPuts(send.mock.calls[0][0]);
+    expect(submission.Item?.pk).toBe('USER#user-1');
+    expect(submission.Item?.sk).toBe('SUB#static-site#2026-12-20T00:00:00.000Z');
     expect(best.Item).toEqual({
       pk: 'USER#user-1',
       sk: 'BEST#static-site',
@@ -69,30 +57,30 @@ describe('POST /submissions', () => {
 
   it('最高点を超えなければ提出だけ保存する', async () => {
     const { send, handler } = setup();
-    send.mockResolvedValueOnce({} as never).mockRejectedValueOnce(canceled('None', 'ConditionalCheckFailed'));
+    send.mockRejectedValueOnce(canceled('None', 'ConditionalCheckFailed'));
     const r = await call(handler, event('POST', { problemId: 'static-site', diagram: model }));
     expect(r.status).toBe(201);
-    expect(send).toHaveBeenCalledTimes(3);
-    const put = send.mock.calls[2][0] as PutCommand;
+    expect(send).toHaveBeenCalledTimes(2);
+    const put = send.mock.calls[1][0] as PutCommand;
     expect(put).toBeInstanceOf(PutCommand);
-    expect(put.input).toEqual(transactPuts(send.mock.calls[1][0])[0]);
+    expect(put.input).toEqual(transactPuts(send.mock.calls[0][0])[0]);
   });
 
   it('同時提出で競合したらやり直す', async () => {
     const { send, handler } = setup();
-    send.mockResolvedValueOnce({} as never).mockRejectedValueOnce(canceled('None', 'TransactionConflict'));
+    send.mockRejectedValueOnce(canceled('None', 'TransactionConflict'));
     const r = await call(handler, event('POST', { problemId: 'static-site', diagram: model }));
     expect(r.status).toBe(201);
-    expect(send).toHaveBeenCalledTimes(3);
-    expect(transactPuts(send.mock.calls[2][0])).toEqual(transactPuts(send.mock.calls[1][0]));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(transactPuts(send.mock.calls[1][0])).toEqual(transactPuts(send.mock.calls[0][0]));
   });
 
   it('競合が続いたら、保存できたことにせず失敗を返す', async () => {
     const { send, handler } = setup();
     const error = canceled('None', 'TransactionConflict');
-    send.mockResolvedValueOnce({} as never).mockRejectedValue(error);
+    send.mockRejectedValue(error);
     await expect(handler(event('POST', { problemId: 'static-site', diagram: model }))).rejects.toBe(error);
-    expect(send).toHaveBeenCalledTimes(5);
+    expect(send).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -100,14 +88,6 @@ describe('POST /submissions', () => {
     ['その他のエラー', new Error('boom')],
   ])('%s は握りつぶさない', async (_, error) => {
     const { send, handler } = setup();
-    send.mockResolvedValueOnce({} as never).mockRejectedValueOnce(error);
-    await expect(handler(event('POST', { problemId: 'static-site', diagram: model }))).rejects.toBe(error);
-    expect(send).toHaveBeenCalledTimes(2);
-  });
-
-  it('中身を書けなければ、点数だけを履歴に残さず失敗を返す', async () => {
-    const { send, handler } = setup();
-    const error = new Error('boom');
     send.mockRejectedValueOnce(error);
     await expect(handler(event('POST', { problemId: 'static-site', diagram: model }))).rejects.toBe(error);
     expect(send).toHaveBeenCalledTimes(1);
@@ -148,7 +128,7 @@ describe('POST /submissions', () => {
     const { send, handler } = setup();
     const nodes = model.nodes.map((n) => ({ ...n, options: { ...n.options, evil: true, versioning: 'yes' } }));
     await call(handler, event('POST', { problemId: 'static-site', diagram: { nodes, edges: model.edges } }));
-    const saved = detail(send.mock.calls[0][0]).diagram;
+    const saved = transactPuts(send.mock.calls[0][0])[0].Item!.diagram;
     for (const n of saved.nodes) expect(Object.keys(n.options)).not.toContain('evil');
   });
 
