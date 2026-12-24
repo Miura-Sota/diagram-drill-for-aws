@@ -63,7 +63,7 @@ export interface DojoStackProps extends StackProps, DeploySettings {
   webAclArn?: string;
 }
 
-/** 利用者のデータは、スタックを消しても残す。最初のデプロイが失敗したときだけは、空のまま残らないよう消す */
+/** 利用者のデータは、スタックを消しても残す（最初のデプロイが失敗したときは消そうとするが、削除保護があるので残ることがある） */
 const KEEP_DATA = RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE;
 
 export class DojoStack extends Stack {
@@ -114,6 +114,8 @@ export class DojoStack extends Stack {
       // 画面の案内（authErrors.ts / AuthDialog.tsx）と揃えること
       passwordPolicy: { minLength: 8, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: true },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+      // ユーザープールにはバックアップがなく、消すと登録した人が全員失われる。消す操作そのものを断らせる
+      deletionProtection: true,
       removalPolicy: KEEP_DATA,
     });
     const client = userPool.addClient('WebClient', { authFlows: { userSrp: true }, preventUserExistenceErrors: true });
@@ -126,6 +128,7 @@ export class DojoStack extends Stack {
       // AIレビューの日ごとの回数だけに付く。提出・最高点・お題には付かないので消えない
       timeToLiveAttribute: 'expiresAt',
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
       removalPolicy: KEEP_DATA,
     });
 
@@ -162,7 +165,9 @@ export class DojoStack extends Stack {
       bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
       depsLockFilePath: path.join(root, 'package-lock.json'),
     });
-    table.grantReadWriteData(submissionsFn);
+    // 使う操作だけに絞る。Scan（全員分の読み取り）を付けないので、コードに誤りがあっても、ほかの人のデータをまとめて読めない。
+    // まとめ書き（TransactWriteItems）の権限は、中の1つずつの操作で判定される
+    table.grant(submissionsFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem');
 
     const site = new s3.Bucket(this, 'SiteBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,

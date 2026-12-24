@@ -1,0 +1,11 @@
+# ワークフローで使うアクションは、中身が勝手に入れ替わらないようコミットの番号で固定している。
+# 古いまま残らないよう、月に1回、更新をまとめたPRを出してもらう（マージは持ち主）
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
