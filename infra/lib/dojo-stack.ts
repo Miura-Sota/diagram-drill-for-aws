@@ -42,8 +42,14 @@ const AI_REVIEW_MODEL = {
  * 利用者が増えて 429 が出るようになったら上げる
  */
 const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
-/** DynamoDB の1秒あたりの上限（目安）。普通の図なら、書き込み25は1秒に3回ほどの提出にあたる */
-const TABLE_MAX = { maxReadRequestUnits: 100, maxWriteRequestUnits: 25 };
+/**
+ * DynamoDB の1秒あたりの上限（目安）。悪用されたときの費用は、ほぼこの値で決まる（README の「請求の歯止め」）。
+ * - 読み取り30: 1回の表示で使うのは、普通は1〜5。多い人でも、同じお題の履歴50件で10〜15、自分のお題50問で25ほど。
+ *   お題50問をすべて文字数の上限まで書いた人だけは、一覧1回で75ほど使い、続けて開くと待たされることがある。
+ *   お題の一覧の転送量も、ここで1秒約120KBまでに収まる
+ * - 書き込み15: 普通の図の提出は1回で6ほど。3,000人が使っても、混む時間で平均1秒1未満の見込み
+ */
+const TABLE_MAX = { maxReadRequestUnits: 30, maxWriteRequestUnits: 15 };
 
 export interface DojoStackProps extends StackProps, DeploySettings {
   /** CloudFront に付ける WAF（us-east-1 の EdgeStack）。cloudFrontPlan が free のとき必須 */

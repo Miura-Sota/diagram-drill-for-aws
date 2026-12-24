@@ -35,7 +35,10 @@ describe('請求の歯止め', () => {
   it('API と DynamoDB に流量の上限がある', () => {
     const t = synth();
     t.hasResourceProperties('AWS::ApiGatewayV2::Stage', { DefaultRouteSettings: { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 } });
-    t.hasResourceProperties('AWS::DynamoDB::GlobalTable', { WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 25 } });
+    t.hasResourceProperties('AWS::DynamoDB::GlobalTable', {
+      WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 15 },
+      Replicas: [Match.objectLike({ ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 30 } })],
+    });
   });
 
   it('宛先があれば予算アラートを作る。なければ警告だけ出す', () => {

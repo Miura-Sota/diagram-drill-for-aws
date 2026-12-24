@@ -125,7 +125,8 @@ export function createHandler(send: Send, table: string, now: () => Date = () =>
 
 let ddb: DynamoDBDocumentClient | undefined;
 export const handler = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
-  ddb ??= DynamoDBDocumentClient.from(new DynamoDBClient({}));
+  // テーブルの1秒あたりの上限（dojo-stack.ts の TABLE_MAX）に一瞬だけ届いたときは、失敗にせず待ってやり直す（既定は3回まで）
+  ddb ??= DynamoDBDocumentClient.from(new DynamoDBClient({ maxAttempts: 5 }));
   const client = ddb;
   return createHandler((cmd) => client.send(cmd as PutCommand) as never, process.env.TABLE_NAME!)(event);
 };
