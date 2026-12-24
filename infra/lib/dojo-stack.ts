@@ -38,6 +38,13 @@ const AI_REVIEW_MODEL = {
 };
 
 /**
+ * 新規登録の1日の上限（アプリ全体）。Cognito は月1万人まで無料で、登録した人も1人に数える。
+ * 200人なら、1か月ずっと上限まで登録されても約6,200人で、無料の範囲に収まる。
+ * 確認メールが1日50通までなので、普段の登録がこの上限に当たることはない。メールの上限を上げたら、ここも見直す
+ */
+const SIGNUP_DAILY_LIMIT = 200;
+
+/**
  * API全体の流量の上限（1秒あたり）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
  * 利用者が増えて 429 が出るようになったら上げる
  */
@@ -120,6 +127,24 @@ export class DojoStack extends Stack {
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       removalPolicy: KEEP_DATA,
     });
+
+    // --- 新規登録の歯止め ---
+    const preSignUpFn = new NodejsFunction(this, 'PreSignUpFn', {
+      entry: path.join(root, 'apps/api/src/preSignUp.ts'),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      // Cognito が待つのは5秒まで
+      timeout: Duration.seconds(5),
+      environment: { TABLE_NAME: table.tableName, SIGNUP_DAILY_LIMIT: String(SIGNUP_DAILY_LIMIT) },
+      // ログを書く権限を付けない。登録を連打されたとき、断るたびに残るログのほうが、断る処理より高くつくため。
+      // 断った理由は Cognito の返事（ブラウザの通信の記録）で、失敗の数は Lambda のメトリクスで見られる
+      role: new iam.Role(this, 'PreSignUpRole', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }),
+      bundling: { format: OutputFormat.ESM, minify: true },
+      depsLockFilePath: path.join(root, 'package-lock.json'),
+    });
+    table.grant(preSignUpFn, 'dynamodb:UpdateItem');
+    userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, preSignUpFn);
 
     // --- API ---
     // 何も指定しないとログが無期限にたまるので、期限を付ける

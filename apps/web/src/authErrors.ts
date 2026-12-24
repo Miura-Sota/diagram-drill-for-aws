@@ -26,6 +26,10 @@ export function authErrorMessage(e: unknown): string {
   if (e instanceof Error && e.name === 'LimitExceededException' && /daily email limit/i.test(e.message)) {
     return '今日はアプリから送れる確認メールの上限に達しました。時間をおいて、明日もう一度試してください';
   }
+  // 1日の登録数の上限（apps/api/src/preSignUp.ts）
+  if (e instanceof Error && e.name === 'UserLambdaValidationException' && e.message.includes('signup_daily_limit')) {
+    return '今日の新規登録の受付は上限に達しました。明日もう一度試してください（登録済みの方はログインできます）';
+  }
   const name = typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '';
   return Object.hasOwn(MESSAGES, name) ? MESSAGES[name] : 'うまくいきませんでした。もう一度試してください';
 }

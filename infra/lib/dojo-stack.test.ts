@@ -41,6 +41,16 @@ describe('請求の歯止め', () => {
     });
   });
 
+  it('新規登録は、無料の範囲（月1万人）に収まる数で毎日止める', () => {
+    const t = synth();
+    const [[id, fn]] = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([, f]) => f.Properties.Environment?.Variables?.SIGNUP_DAILY_LIMIT);
+    expect(Number(fn.Properties.Environment.Variables.SIGNUP_DAILY_LIMIT) * 31).toBeLessThan(10_000);
+    t.hasResourceProperties('AWS::Cognito::UserPool', { LambdaConfig: { PreSignUp: { 'Fn::GetAtt': [id, 'Arn'] } } });
+    // 連打されたときにログの料金が膨らまないよう、ログを書く権限は付けない
+    const role = fn.Properties.Role['Fn::GetAtt'][0];
+    expect(t.findResources('AWS::IAM::Role')[role].Properties.ManagedPolicyArns).toBeUndefined();
+  });
+
   it('宛先があれば予算アラートを作る。なければ警告だけ出す', () => {
     synth({ alertEmail: 'a@example.com', monthlyBudgetUsd: 20 }).hasResourceProperties('AWS::Budgets::Budget', {
       Budget: { BudgetLimit: { Amount: 20, Unit: 'USD' } },
