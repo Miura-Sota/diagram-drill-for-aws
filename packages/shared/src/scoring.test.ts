@@ -3,6 +3,7 @@ import { graphOf } from './build';
 import { evaluateRule, hasPath, scoreDiagram } from './scoring';
 import { normalizeDiagram } from './normalize';
 import { findService } from './services';
+import type { CheckRule } from './types';
 
 describe('hasPath', () => {
   const d = graphOf(
@@ -100,6 +101,32 @@ describe('ルール', () => {
     const two = graphOf([['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs']], [['sns', 'q1'], ['sns', 'q2']]);
     expect(evaluateRule(one, rule)).toBe(false);
     expect(evaluateRule(two, rule)).toBe(true);
+  });
+
+  it('reachableCount の reaches は、1つのノードから相手のすべてへ届くものだけ数える', () => {
+    const rule: CheckRule = { type: 'reachableCount', from: { role: 'client' }, target: { role: 'cdn' }, min: 1, reaches: [{ role: 'object-storage' }, { role: 'compute' }] };
+    const nodes: [string, string][] = [['u', 'user'], ['a', 'cloudfront'], ['b', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs']];
+    expect(evaluateRule(graphOf(nodes, [['u', 'a'], ['a', 's3'], ['a', 'alb'], ['alb', 'ecs']]), rule)).toBe(true);
+    expect(evaluateRule(graphOf(nodes, [['u', 'a'], ['a', 's3'], ['u', 'b'], ['b', 'alb'], ['alb', 'ecs']]), rule)).toBe(false);
+    // 両方へ届いても、ユーザーから届かなければ数えない
+    expect(evaluateRule(graphOf(nodes, [['a', 's3'], ['a', 'alb'], ['alb', 'ecs']]), rule)).toBe(false);
+  });
+
+  it('reachableCount の notReachableFrom は、別の所からも届くノードを数えない（avoiding を通る経路は見ない）', () => {
+    const rule = { type: 'reachableCount', from: { role: 'client' }, target: { role: 'object-storage' }, min: 1, notReachableFrom: { from: { role: 'compute' } } } as const;
+    const nodes: [string, string][] = [['u', 'user'], ['cf', 'cloudfront'], ['fn', 'lambda'], ['a', 's3'], ['b', 's3']];
+    expect(evaluateRule(graphOf(nodes, [['u', 'cf'], ['cf', 'a'], ['u', 'fn'], ['fn', 'b']]), rule)).toBe(true);
+    expect(evaluateRule(graphOf(nodes, [['u', 'cf'], ['cf', 'a'], ['u', 'fn'], ['fn', 'a']]), rule)).toBe(false);
+    const back = graphOf(nodes, [['u', 'cf'], ['cf', 'a'], ['u', 'fn'], ['fn', 'cf']]);
+    expect(evaluateRule(back, rule)).toBe(false);
+    expect(evaluateRule(back, { ...rule, notReachableFrom: { from: { role: 'compute' }, avoiding: { role: 'cdn' } } })).toBe(true);
+  });
+
+  it('allOf はすべてのルールを満たすときだけ合格', () => {
+    const d = graphOf([['u', 'user'], ['s3', 's3']], [['u', 's3']]);
+    const user = { type: 'exists', target: { role: 'client' } } as const;
+    expect(evaluateRule(d, { type: 'allOf', rules: [user, { type: 'exists', target: { role: 'object-storage' } }] })).toBe(true);
+    expect(evaluateRule(d, { type: 'allOf', rules: [user, { type: 'exists', target: { role: 'compute' } }] })).toBe(false);
   });
 
   it('プロトタイプ上の名前のサービスは存在しない扱い', () => {
