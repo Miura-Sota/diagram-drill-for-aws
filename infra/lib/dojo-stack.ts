@@ -109,7 +109,7 @@ export class DojoStack extends Stack {
       partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
       billing: dynamodb.Billing.onDemand(TABLE_MAX),
-      // AIレビューの日ごとの回数だけに付く。提出・最高点には付かないので消えない
+      // AIレビューの日ごとの回数だけに付く。提出・最高点・お題には付かないので消えない
       timeToLiveAttribute: 'expiresAt',
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       removalPolicy: KEEP_DATA,
@@ -188,7 +188,7 @@ export class DojoStack extends Stack {
       createDefaultStage: false,
       corsPreflight: {
         allowOrigins: [`https://${distribution.distributionDomainName}`, 'http://localhost:5173'],
-        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST],
+        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
         allowHeaders: ['Authorization', 'Content-Type'],
       },
     });
@@ -210,6 +210,19 @@ export class DojoStack extends Stack {
     httpApi.addRoutes({
       path: '/best-scores',
       methods: [apigw.HttpMethod.GET],
+      integration: submissionsIntegration,
+      authorizer,
+    });
+    // 自分で作ったお題
+    httpApi.addRoutes({
+      path: '/custom-problems',
+      methods: [apigw.HttpMethod.GET],
+      integration: submissionsIntegration,
+      authorizer,
+    });
+    httpApi.addRoutes({
+      path: '/custom-problems/{id}',
+      methods: [apigw.HttpMethod.PUT, apigw.HttpMethod.DELETE],
       integration: submissionsIntegration,
       authorizer,
     });

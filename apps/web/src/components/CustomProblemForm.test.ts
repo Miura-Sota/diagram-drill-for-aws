@@ -6,7 +6,14 @@ import css from '../styles.css?raw';
 import { CustomProblemForm } from './CustomProblemForm';
 
 describe('CustomProblemForm', () => {
-  const html = (problem?: CustomProblem) => renderToStaticMarkup(createElement(CustomProblemForm, { problem }));
+  const store = (place: 'account' | 'browser') => ({ place, save: async () => 'ok' as const, remove: async () => true });
+  const html = (problem?: CustomProblem, place: 'account' | 'browser' = 'browser') =>
+    renderToStaticMarkup(createElement(CustomProblemForm, { problem, store: store(place) }));
+  it('どこに保存されるかを、ログインの有無で書き分ける', () => {
+    expect(html()).toContain('このブラウザの中だけに保存されます');
+    expect(html(undefined, 'account')).toContain('アカウントに保存され');
+    expect(html(undefined, 'account')).not.toContain('ブラウザの中だけ');
+  });
   it('選んだサービスで確かめられる項目だけを出す', () => {
     expect(html()).toContain('サービスを2つ以上選ぶと出てきます');
     const mine = html({ id: 'my-1', title: '題', scenario: '', requirements: ['あ', 'い'], palette: ['user', 'route53'], checks: ['dns'] });

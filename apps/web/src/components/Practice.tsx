@@ -12,7 +12,7 @@ import { Reasons } from './Reasons';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
-  // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない（サーバーはお題の中身を知らない）
+  // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない
   const official = 'modelAnswer' in problem ? problem : null;
   const [opened] = useState(() => openDraft(problem.id));
   const [diagram, setDiagram] = useState<Diagram>(opened.diagram);
