@@ -121,13 +121,23 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
       return ![...r].some((id) => matches(byId.get(id), rule.to));
     }
     case 'reachableCount': {
-      const r = reachable(adj, idsOf(rule.from));
-      return [...r].filter((id) => matches(byId.get(id), rule.target)).length >= rule.min;
+      const { reaches = [], notReachableFrom: other } = rule;
+      const avoided = (id: string) => other?.avoiding !== undefined && matches(byId.get(id), other.avoiding);
+      const excluded = other ? reachable(adj, idsOf(other.from).filter((id) => !avoided(id)), avoided) : new Set<string>();
+      const counts = (id: string) => {
+        if (!matches(byId.get(id), rule.target) || excluded.has(id)) return false;
+        if (reaches.length === 0) return true;
+        const next = [...reachable(adj, [id])];
+        return reaches.every((sel) => next.some((n) => matches(byId.get(n), sel)));
+      };
+      return [...reachable(adj, idsOf(rule.from))].filter(counts).length >= rule.min;
     }
     case 'noDirectEdge':
       return !d.edges.some((e) => matches(byId.get(e.from), rule.from) && matches(byId.get(e.to), rule.to));
     case 'anyOf':
       return rule.rules.some((r) => evaluateRule(d, r));
+    case 'allOf':
+      return rule.rules.every((r) => evaluateRule(d, r));
   }
 }
 

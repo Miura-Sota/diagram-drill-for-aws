@@ -280,8 +280,32 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       ),
       fails: ['expire'],
     },
+    {
+      name: '失敗した分を、ファイルの到着を受ける元のキューへ戻す',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs'], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'q'], ['fn', 'ddb']],
+      ),
+      fails: ['failed'],
+    },
   ],
   'spa-container-api': [
+    {
+      name: '画面用とAPI用に、CloudFrontを2つ並べる',
+      diagram: graphOf(
+        [['u', 'user'], ['cf1', 'cloudfront'], ['cf2', 'cloudfront'], ['s3', 's3'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf1'], ['cf1', 's3'], ['u', 'cf2'], ['cf2', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['api'],
+    },
+    {
+      name: '画面のS3が無い（APIがCDNを通っていることは認める）',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling']], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['spa'],
+    },
     {
       name: '画面はCDN、APIは別の入口（ALBを直接公開）',
       diagram: graphOf(
@@ -359,6 +383,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'tenant-documents': [
     {
+      name: '画面用のS3に書類も入れ、別のS3をもう1つつなぐ',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3', ['versioning']], ['extra', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn', 'web'], ['fn', 'extra'], ['fn', 'ddb']],
+      ),
+      fails: ['separate'],
+    },
+    {
       name: '画面用のS3にだけバージョニング',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3', ['versioning']], ['api', 'apigw'], ['fn', 'lambda'], ['docs', 's3'], ['ddb', 'dynamodb']],
@@ -392,6 +424,22 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'multi-region-dr': [
+    {
+      name: '大阪の処理が、データベースにつながっていない',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['a1', 'f1'], ['f1', 'ddb'], ['dns', 'a2'], ['a2', 'f2']],
+      ),
+      fails: ['two-computes'],
+    },
+    {
+      name: 'データベースがどこにもつながっていない（処理が2つあることは認める）',
+      diagram: graphOf(
+        [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
+        [['u', 'dns'], ['dns', 'a1'], ['a1', 'f1'], ['dns', 'a2'], ['a2', 'f2']],
+      ),
+      fails: ['data', 'replicate'],
+    },
     {
       name: 'DNSは描いただけで、入口を案内していない',
       diagram: graphOf(
@@ -544,6 +592,20 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
     {
+      name: '到着を受けるキューとは別に、失敗した分のキューを描く',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['failed', 'sqs']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'ddb'], ['fn', 'failed'], ['failed', 'fn']],
+      ),
+    },
+    {
+      name: 'デッドレターキューを、別のアイコンとしてキューの先に描く',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['dead', 'sqs']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'ddb'], ['q', 'dead']],
+      ),
+    },
+    {
       name: '処理がS3へCSVを読みに行く矢印も描く',
       diagram: graphOf(
         [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs', ['dlq']], ['fn', 'lambda'], ['ddb', 'dynamodb']],
@@ -596,6 +658,13 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['docs', 's3', ['versioning']], ['ddb', 'dynamodb']],
         [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn', 'docs'], ['u', 'docs'], ['fn', 'ddb']],
+      ),
+    },
+    {
+      name: '書類もCDNから署名付きで配り、処理からCDNへ戻る矢印も描く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['docs', 's3', ['versioning']], ['api', 'apigw'], ['fn', 'lambda'], ['ddb', 'dynamodb']],
+        [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['cf', 'docs'], ['u', 'api'], ['api', 'fn'], ['fn', 'docs'], ['fn', 'cf'], ['fn', 'ddb']],
       ),
     },
     {
