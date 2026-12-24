@@ -12,7 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (!this.state.error) return this.props.children;
     return (
       <main className="list">
-        <h2>表示中にエラーが起きました</h2>
+        <h1>表示中にエラーが起きました</h1>
         <p className="muted">描いた図のデータが壊れている可能性があります。</p>
         <p>
           <a href="#/">お題一覧へ戻る</a>

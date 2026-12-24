@@ -6,7 +6,7 @@ const fmt = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 's
 export function History({ items, loading, error }: { items: Submission[]; loading: boolean; error: string }) {
   return (
     <section className="history">
-      <h3>これまでの提出</h3>
+      <h2>これまでの提出</h2>
       {loading && <p className="muted">読み込み中…</p>}
       {error && <p className="error">{error}</p>}
       {!loading && !error && items.length === 0 && <p className="muted">まだ提出がありません</p>}
@@ -15,7 +15,7 @@ export function History({ items, loading, error }: { items: Submission[]; loadin
           {items.map((s, i) => (
             <li key={`${s.createdAt}-${i}`}>
               <time dateTime={s.createdAt}>{fmt.format(new Date(s.createdAt))}</time>
-              <strong>{s.score}点</strong>
+              <span>{s.score}点</span>
             </li>
           ))}
         </ol>

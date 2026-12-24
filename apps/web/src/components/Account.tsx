@@ -13,7 +13,6 @@ export function Account() {
       <div className="account">
         <span className="account-email" title={session.user.email}>{session.user.email}</span>
         <button
-          className="on-dark"
           onClick={async () => {
             await session.auth.signOut().catch(() => undefined);
             await session.refresh();
@@ -26,7 +25,7 @@ export function Account() {
   }
   return (
     <div className="account">
-      <button className="on-dark" onClick={() => setOpen(true)}>ログイン</button>
+      <button onClick={() => setOpen(true)}>ログイン</button>
       {open && (
         <AuthDialog
           auth={session.auth}
