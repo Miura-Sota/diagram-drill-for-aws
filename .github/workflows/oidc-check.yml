@@ -1,0 +1,17 @@
+name: OIDC check
+# 一時的な確認用（main には入れない）。このリポジトリのトークンの形を見る
+on:
+  push:
+    branches: [claude/oidc-claims-check]
+permissions:
+  id-token: write
+jobs:
+  claims:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=claims-check-only" | jq -r .value)
+          echo "::add-mask::$token"
+          jq -rn --arg t "$token" '$t | split(".")[1] | gsub("-";"+") | gsub("_";"/") | . + ("===="[: (4 - length % 4) % 4]) | @base64d | fromjson | {sub, repository, repository_id, repository_owner_id, ref, workflow, job_workflow_ref, event_name}'
+          aws --version; jq --version
