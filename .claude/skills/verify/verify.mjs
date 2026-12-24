@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { brotliCompressSync } from 'node:zlib';
+import { brotliCompressSync, constants } from 'node:zlib';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const WEB = path.join(REPO, 'apps/web');
@@ -26,8 +26,8 @@ const { values: args } = parseArgs({
 
 // 速さを測るときの条件は、PageSpeed Insights（Lighthouse）のスマホ・PCの標準にそろえる
 const VIEWS = {
-  pc: { name: 'PC', width: 1280, height: 800, touch: false, scale: 1, cpu: 1, kbps: 10240, rtt: 40 },
-  phone: { name: 'スマホ', width: 390, height: 844, touch: true, scale: 2, cpu: 4, kbps: 1638, rtt: 150 },
+  pc: { name: 'PC', width: 1280, height: 800, touch: false, scale: 1, cpu: 1, mbps: 10, rtt: 40 },
+  phone: { name: 'スマホ', width: 390, height: 844, touch: true, scale: 2, cpu: 4, mbps: 1.6, rtt: 150 },
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,7 +68,7 @@ async function serve(dir) {
         const body = name === '/config.json'
           ? Buffer.from(JSON.stringify({ apiUrl: `http://localhost:${server.address().port}/api`, userPoolId: 'ap-northeast-1_verify000', userPoolClientId: 'verify000', aiReview: false, signUp: true }))
           : await readFile(file);
-        cache.set(file, PACKED.has(ext) ? brotliCompressSync(body) : body);
+        cache.set(file, PACKED.has(ext) ? brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }) : body);
       }
       res.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream', ...(PACKED.has(ext) ? { 'content-encoding': 'br' } : {}) });
       res.end(cache.get(file));
@@ -89,7 +89,7 @@ function findChrome() {
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     ...(process.env.PATH ?? '').split(path.delimiter).flatMap((d) => names.map((n) => path.join(d, n))),
   ].find((p) => p && existsSync(p));
-  if (!found) throw new Error('Chrome が見つかりません。CHROME_PATH で場所を渡すか、GitHub Actions の「画面の確認」で動かしてください（SKILL.md）');
+  if (!found) throw new Error('Chrome が見つかりません。CHROME_PATH で場所を渡すか、PR の自動実行「画面の確認」の結果を見てください（SKILL.md）');
   return found;
 }
 
@@ -339,8 +339,8 @@ async function flow(page, view, url, shared, problem) {
     return got;
   });
   await step('お題の画面が横にはみ出さない', noOverflow, { keepGoing: true });
-  if (page.errors.length > 0) results.push({ name: '画面の裏でエラーが出ていない', state: 'ng', note: [...new Set(page.errors)].slice(0, 3).join(' ／ ') });
-  else results.push({ name: '画面の裏でエラーが出ていない', state: 'ok' });
+  const errors = [...new Set(page.errors)].slice(0, 3).join(' ／ ');
+  results.push({ name: '画面の裏でエラーが出ていない', state: errors ? 'ng' : 'ok', note: errors });
   return results;
 }
 
@@ -371,7 +371,7 @@ async function measure(page, view, url, shared) {
   const draft = JSON.stringify(problem.modelAnswer);
   const times = { first: [], open: [], place: [], result: [], settled: [] };
   await page.send('Emulation.setCPUThrottlingRate', { rate: view.cpu });
-  const bytes = (view.kbps * 1024) / 8;
+  const bytes = (view.mbps * 1024 * 1024) / 8;
   await page.send('Network.emulateNetworkConditions', { offline: false, latency: view.rtt, downloadThroughput: bytes, uploadThroughput: bytes });
   for (let i = 0; i < 5; i++) {
     await page.send('Network.clearBrowserCache');
@@ -447,7 +447,7 @@ try {
 
   for (const { view, out } of all) {
     if (args.speed) {
-      console.log(`\n■ ${view.name}（${view.width}×${view.height}、${view.kbps / 1024}Mbps・往復${view.rtt}ms、CPU ${view.cpu === 1 ? 'そのまま' : `1/${view.cpu}`}） お題: ${out.problem.title}`);
+      console.log(`\n■ ${view.name}（${view.width}×${view.height}、${view.mbps}Mbps・往復${view.rtt}ms、CPU ${view.cpu === 1 ? 'そのまま' : `1/${view.cpu}`}） お題: ${out.problem.title}`);
       for (const r of out.rows) console.log(`  ${r.name}: ${r.median}ms（5回の中央値。いちばん遅い回 ${r.max}ms）`);
     } else {
       console.log(`\n■ ${view.name}（${view.width}×${view.height}） お題: ${problem.title}`);
