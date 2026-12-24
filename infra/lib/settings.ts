@@ -13,7 +13,7 @@ export type CloudFrontPlan = (typeof CLOUDFRONT_PLANS)[number];
 /**
  * 新規登録を受け付けるか。
  * - closed: 受け付けない。利用者を作れるのは、AWS の画面から作る持ち主だけになる。登録済みの人はそのまま使える
- * - open: だれでも登録できる。開ける前に README の「新規登録を開ける」を読むこと
+ * - open: だれでも登録できる（1日の数と回数に上限がある。README の「新規登録を開ける・閉じる」）
  */
 export const SIGN_UP = ['closed', 'open'] as const;
 export type SignUp = (typeof SIGN_UP)[number];

@@ -38,14 +38,17 @@ const AI_REVIEW_MODEL = {
 };
 
 /**
- * 新規登録の1日の上限（アプリ全体）。Cognito は月1万人まで無料で、登録した人も1人に数える。
- * 200人なら、1か月ずっと上限まで登録されても約6,200人で、無料の範囲に収まる。
- * 確認メールが1日50通までなので、普段の登録がこの上限に当たることはない。メールの上限を上げたら、ここも見直す
+ * 新規登録の1日の上限（アプリ全体）。登録コードのメールを送る数で、送り直しの分も含む。
+ * Cognito のメールは AWSアカウント全体で1日50通までなので、パスワードの再設定に10通を残す。
+ * 登録した人の数で決まる料金も、ここで止まる（毎日上限まで登録されても月に約1,240人。無料は月1万人まで）。
+ * Amazon SES を設定してメールの上限を上げたら、1か月分が無料の範囲に収まる数まで増やせる
  */
-const SIGNUP_DAILY_LIMIT = 200;
+const SIGNUP_DAILY_LIMIT = 40;
+/** 新規登録の受付だけの流量の上限（1秒あたり）。ログインなしで呼べるので、ほかの API とは別に、低く抑える */
+const SIGNUP_THROTTLE = { rateLimit: 1, burstLimit: 3 };
 
 /**
- * API全体の流量の上限（1秒あたり）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
+ * API全体の流量の上限（1秒あたり。新規登録の受付は別枠）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
  * 利用者が増えて 429 が出るようになったら上げる
  */
 const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
@@ -99,20 +102,44 @@ export class DojoStack extends Stack {
 
     // --- 認証 ---
     const userPool = new cognito.UserPool(this, 'UserPool', {
-      // 閉じている間も、登録済みの人のログインとパスワードの再設定はそのまま動く
-      selfSignUpEnabled: signUp === 'open',
+      // Cognito に直接登録する道は、signUp が open でも閉じておく。回数を止められず、作られた人数だけ料金がかかるため。
+      // 登録は下の SignUpFn が受け付ける。登録済みの人のログインとパスワードの再設定は、これに関係なく動く
+      selfSignUpEnabled: false,
       // 使うのはメールとパスワードのログインだけなので、1万人を超えたあとの単価が安い Lite で足りる
       featurePlan: cognito.FeaturePlan.LITE,
       signInAliases: { email: true },
       autoVerify: { email: true },
-      // 新規登録の確認と、パスワードの再設定の両方で使われる
+      // パスワードの再設定で使われる
       userVerification: {
         emailSubject: '構成図ドリル for AWS の確認コード',
         emailBody: '構成図ドリル for AWS の確認コードは {####} です。心当たりがなければ、このメールは無視してください。',
         emailStyle: cognito.VerificationEmailStyle.CODE,
       },
-      // 画面の案内（authErrors.ts / AuthDialog.tsx）と揃えること
-      passwordPolicy: { minLength: 8, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: true },
+      // 登録コード（仮のパスワード）を届けるメール。Cognito の決まりで {username} と {####} の両方が要る
+      userInvitation: {
+        emailSubject: '構成図ドリル for AWS の登録コード',
+        emailBody: [
+          '構成図ドリル for AWS の登録コードです。',
+          '',
+          '{####}',
+          '',
+          '登録の画面に戻り、このコードと、これから使うパスワードを入れてください。コードは1日使えます。',
+          '画面を閉じてしまったときは、ログインの画面で、パスワードの代わりにこのコードを入れると続きから進めます。',
+          '',
+          '心当たりがなければ、このメールは無視してください。このままでは、だれもログインできません。',
+          '（対象のアカウント: {username}）',
+        ].join('<br>'),
+      },
+      passwordPolicy: {
+        // 画面の案内（authErrors.ts / AuthDialog.tsx）と登録コードの作り方（signup.ts の newCode）を、これに揃えること
+        minLength: 8,
+        requireLowercase: true,
+        requireUppercase: true,
+        requireDigits: true,
+        requireSymbols: true,
+        // 登録コードの期限。メールの案内と揃えること
+        tempPasswordValidity: Duration.days(1),
+      },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       // ユーザープールにはバックアップがなく、消すと登録した人が全員失われる。消す操作そのものを断らせる
       deletionProtection: true,
@@ -132,7 +159,9 @@ export class DojoStack extends Stack {
       removalPolicy: KEEP_DATA,
     });
 
-    // --- 新規登録の歯止め（signUp=open のとき。closed なら Cognito が登録を断るので呼ばれない） ---
+    // --- 新規登録の予備の歯止め ---
+    // Cognito の自己登録は閉じているので、普段は何も断らない（SignUpFn や AWS の画面から作るときは素通りする）。
+    // コンソールで自己登録を開けてしまったときに、登録の数を止める
     const preSignUpFn = new NodejsFunction(this, 'PreSignUpFn', {
       entry: path.join(root, 'apps/api/src/preSignUp.ts'),
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -168,6 +197,28 @@ export class DojoStack extends Stack {
     // 使う操作だけに絞る。Scan（全員分の読み取り）を付けないので、コードに誤りがあっても、ほかの人のデータをまとめて読めない。
     // まとめ書き（TransactWriteItems）の権限は、中の1つずつの操作で判定される
     table.grant(submissionsFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem');
+
+    // --- 新規登録の受付 ---
+    // 閉じているときも作っておき、中で断る。開け閉めが設定の変更だけで済み、公開のたびに作ったり消したりしない
+    const signUpFn = new NodejsFunction(this, 'SignUpFn', {
+      entry: path.join(root, 'apps/api/src/signup.ts'),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(15),
+      environment: {
+        TABLE_NAME: table.tableName,
+        USER_POOL_ID: userPool.userPoolId,
+        SIGN_UP: signUp,
+        SIGNUP_DAILY_LIMIT: String(SIGNUP_DAILY_LIMIT),
+      },
+      logGroup: logGroup('SignUpLogs'),
+      bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
+      depsLockFilePath: path.join(root, 'package-lock.json'),
+    });
+    // ログインなしで呼べるので、できることは「回数を数える」と「利用者を作る」だけにする
+    table.grant(signUpFn, 'dynamodb:UpdateItem');
+    userPool.grant(signUpFn, 'cognito-idp:AdminCreateUser');
 
     const site = new s3.Bucket(this, 'SiteBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -229,7 +280,7 @@ export class DojoStack extends Stack {
         allowHeaders: ['Authorization', 'Content-Type'],
       },
     });
-    httpApi.addStage('DefaultStage', {
+    const stage = httpApi.addStage('DefaultStage', {
       stageName: '$default',
       autoDeploy: true,
       throttle: API_THROTTLE,
@@ -237,6 +288,18 @@ export class DojoStack extends Stack {
     const authorizer = new HttpJwtAuthorizer('CognitoAuthorizer', userPool.userPoolProviderUrl, {
       jwtAudience: [client.userPoolClientId],
     });
+    // ここだけはログインなしで呼べる（登録する前の人が使うため）
+    const [signUpRoute] = httpApi.addRoutes({
+      path: '/signup',
+      methods: [apigw.HttpMethod.POST],
+      integration: new HttpLambdaIntegration('SignUpIntegration', signUpFn),
+    });
+    // 窓口ごとの上限は CDK の部品にないので、CloudFormation の項目に直接書く。先に窓口ができていないと失敗する
+    const cfnStage = stage.node.defaultChild as apigw.CfnStage;
+    cfnStage.routeSettings = {
+      'POST /signup': { ThrottlingRateLimit: SIGNUP_THROTTLE.rateLimit, ThrottlingBurstLimit: SIGNUP_THROTTLE.burstLimit },
+    };
+    stage.node.addDependency(signUpRoute);
     const submissionsIntegration = new HttpLambdaIntegration('SubmissionsIntegration', submissionsFn);
     httpApi.addRoutes({
       path: '/submissions',

@@ -20,7 +20,7 @@ type Refused = { error: APIGatewayProxyResultV2 };
 type Body = Record<string, unknown>;
 
 /** 本文のJSONを読む。だめなら返すべきエラー応答を error に入れる（下の関数も同じ） */
-export function readBody(event: APIGatewayProxyEventV2WithJWTAuthorizer): { body: Body } | Refused {
+export function readBody(event: Pick<APIGatewayProxyEventV2WithJWTAuthorizer, 'body' | 'isBase64Encoded'>): { body: Body } | Refused {
   const raw = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '');
   if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return { error: json(413, { message: 'payload too large' }) };
   let body: unknown;

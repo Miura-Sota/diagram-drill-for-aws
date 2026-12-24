@@ -5,7 +5,7 @@ export interface AppConfig {
   userPoolClientId: string;
   /** AIレビューのAPIがあるか。無ければ画面にも出さない */
   aiReview: boolean;
-  /** 新規登録を受け付けているか。閉じているときは、登録の入口を出さない */
+  /** 新規登録を受け付けているか。閉じているときは、登録の入口を出さない。書いていなければ受け付けている扱い（閉じていれば API が断る） */
   signUp: boolean;
 }
 

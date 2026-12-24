@@ -6,16 +6,16 @@ import { jstDay } from './reviewQuota';
 const KEEP_MS = 2 * 24 * 60 * 60 * 1000;
 
 /**
- * 新規登録の直前に Cognito が呼ぶ。1日の登録数を数え、上限を超えたら断る。
- * Cognito は、確認メールの上限（1日50通）を超えても、未確認の利用者を作り続ける。登録した人の数で料金が決まるので、
- * ここで止めないと、登録を連打されたときの請求に天井がない。
+ * Cognito の自己登録の直前に呼ばれる、予備の歯止め。1日の登録数を数え、上限を超えたら断る。
+ * 普段の登録は signup.ts が受け付け、自己登録は閉じているので、ここでは何も断らない。
+ * コンソールで自己登録を開けてしまったときに、作られる人数（＝料金）に天井を付けるためにある。
  *   テーブル: pk=SIGNUP_TOTAL  sk=SIGNUP#<日本時間の日付>（TTL で消える。メールアドレスなどは記録しない）
  */
 export function createHandler(send: (cmd: UpdateCommand) => Promise<unknown>, table: string, limit: number, now: () => Date = () => new Date()) {
   // 上限に達した日は覚えておき、連打されても DynamoDB を呼ばない（ほかの人の保存の分を使わない）
   let fullDay = '';
   return async (event: PreSignUpTriggerEvent): Promise<PreSignUpTriggerEvent> => {
-    // 持ち主が AWS の画面から作るときは数えない
+    // signup.ts と、持ち主が AWS の画面から作るときは数えない
     if (event.triggerSource === 'PreSignUp_AdminCreateUser') return event;
     const at = now();
     const { day } = jstDay(at);

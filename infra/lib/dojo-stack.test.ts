@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { DojoStack } from './dojo-stack';
 import { EdgeStack } from './edge-stack';
 import { parseSettings } from './settings';
-import shared from '../deploy.json';
 
 const WAF = 'arn:aws:wafv2:us-east-1:111122223333:global/webacl/test/id';
 
@@ -42,22 +41,60 @@ describe('請求の歯止め', () => {
     });
   });
 
-  it('新規登録は、設定で open にしたときだけ受け付ける。公開用の設定は、いまは closed', () => {
-    const only = (settings: Record<string, unknown>) => {
-      const [pool] = Object.values(synth(settings).findResources('AWS::Cognito::UserPool'));
-      return pool.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly;
-    };
-    expect(only({})).toBe(true);
-    expect(only(shared)).toBe(true);
-    expect(only({ signUp: 'open' })).toBe(false);
+  /** SignUpFn とそのID */
+  const signUpFn = (t: Template) => Object.entries(t.findResources('AWS::Lambda::Function')).filter(([, f]) => f.Properties.Environment?.Variables?.SIGN_UP)[0];
+
+  it('Cognito に直接登録する道は、新規登録を開けていても閉じておく', () => {
+    for (const signUp of ['open', 'closed']) {
+      const t = synth({ signUp });
+      t.hasResourceProperties('AWS::Cognito::UserPool', { AdminCreateUserConfig: { AllowAdminCreateUserOnly: true } });
+      expect(signUpFn(t)[1].Properties.Environment.Variables.SIGN_UP).toBe(signUp);
+    }
   });
 
-  it('新規登録は、無料の範囲（月1万人）に収まる数で毎日止める', () => {
+  it('新規登録の開け閉めで、作られるものは変わらない（自動公開が「削除」とみなして止まらないように）', () => {
+    const ids = (signUp: string) => Object.keys(synth({ signUp }).toJSON().Resources).sort();
+    expect(ids('open')).toEqual(ids('closed'));
+  });
+
+  it('新規登録の受付には、ほかの API とは別の低い流量の上限がある。窓口ができてから設定する', () => {
     const t = synth();
-    const [[id, fn]] = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([, f]) => f.Properties.Environment?.Variables?.SIGNUP_DAILY_LIMIT);
-    expect(Number(fn.Properties.Environment.Variables.SIGNUP_DAILY_LIMIT) * 31).toBeLessThan(10_000);
-    t.hasResourceProperties('AWS::Cognito::UserPool', { LambdaConfig: { PreSignUp: { 'Fn::GetAtt': [id, 'Arn'] } } });
-    // 連打されたときにログの料金が膨らまないよう、ログを書く権限は付けない
+    const [[routeId]] = Object.entries(t.findResources('AWS::ApiGatewayV2::Route', { Properties: { RouteKey: 'POST /signup' } }));
+    const [stage] = Object.values(t.findResources('AWS::ApiGatewayV2::Stage'));
+    expect(stage.Properties.RouteSettings).toEqual({ 'POST /signup': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 3 } });
+    expect(stage.DependsOn).toContain(routeId);
+  });
+
+  it('新規登録は、メールの上限（1日50通）と無料の範囲（月1万人）に収まる数で毎日止める', () => {
+    const t = synth();
+    const limit = Number(signUpFn(t)[1].Properties.Environment.Variables.SIGNUP_DAILY_LIMIT);
+    expect(limit).toBeLessThan(50);
+    expect(limit * 31).toBeLessThan(10_000);
+  });
+
+  it('新規登録の受付ができるのは、回数の加算と、このユーザープールに利用者を作ることだけ', () => {
+    const t = synth();
+    const role = signUpFn(t)[1].Properties.Role['Fn::GetAtt'][0];
+    const statements = Object.values(t.findResources('AWS::IAM::Policy'))
+      .filter((p) => p.Properties.Roles.some((r: { Ref: string }) => r.Ref === role))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement);
+    expect(statements.map((s) => s.Action)).toEqual(['dynamodb:UpdateItem', 'cognito-idp:AdminCreateUser']);
+    const [poolId] = Object.keys(t.findResources('AWS::Cognito::UserPool'));
+    expect(statements[1].Resource).toEqual({ 'Fn::GetAtt': [poolId, 'Arn'] });
+  });
+
+  it('登録コードのメールに、Cognito が求める2つの目印が入っている', () => {
+    const [pool] = Object.values(synth().findResources('AWS::Cognito::UserPool'));
+    const body = pool.Properties.AdminCreateUserConfig.InviteMessageTemplate.EmailMessage;
+    expect(body).toContain('{####}');
+    expect(body).toContain('{username}');
+    expect(pool.Properties.Policies.PasswordPolicy.TemporaryPasswordValidityDays).toBe(1);
+  });
+
+  it('予備の歯止め（PreSignUpFn）を付け、ログを書く権限は付けない', () => {
+    const t = synth();
+    const [pool] = Object.values(t.findResources('AWS::Cognito::UserPool'));
+    const fn = t.findResources('AWS::Lambda::Function')[pool.Properties.LambdaConfig.PreSignUp['Fn::GetAtt'][0]];
     const role = fn.Properties.Role['Fn::GetAtt'][0];
     expect(t.findResources('AWS::IAM::Role')[role].Properties.ManagedPolicyArns).toBeUndefined();
   });
@@ -104,11 +141,11 @@ describe('画面の配信', () => {
 });
 
 describe('API', () => {
-  it('どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
+  it('新規登録の受付のほかは、どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
     const t = synth({ aiReview: 'mock' });
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties);
     expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}']));
-    expect(routes.filter((r) => r.AuthorizationType !== 'JWT')).toEqual([]);
+    expect(routes.filter((r) => r.AuthorizationType !== 'JWT').map((r) => r.RouteKey)).toEqual(['POST /signup']);
     const [api] = Object.values(t.findResources('AWS::ApiGatewayV2::Api'));
     const methods = new Set(routes.map((r) => r.RouteKey.split(' ')[0]));
     expect(api.Properties.CorsConfiguration.AllowMethods).toEqual(expect.arrayContaining([...methods]));
