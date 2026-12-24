@@ -30,6 +30,9 @@ const VIEWS = {
   phone: { name: 'スマホ', width: 390, height: 844, touch: true, scale: 2, cpu: 4, mbps: 1.6, rtt: 150 },
 };
 
+// 速さの目標（ミリ秒）。2026-12-24 に三浦さんが決めた。5回の中央値を、スマホとPCの両方で比べる
+const GOALS = { first: 2000, open: 300, result: 200 };
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Fail extends Error {}
 
@@ -59,10 +62,10 @@ const PACKED = new Set(['.html', '.js', '.css', '.svg', '.json']);
 async function serve(dir) {
   const cache = new Map();
   const server = createHttp(async (req, res) => {
-    const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    const file = path.join(dir, name === '/' ? 'index.html' : name);
-    const ext = path.extname(file);
     try {
+      const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const file = path.join(dir, name === '/' ? 'index.html' : name);
+      const ext = path.extname(file);
       if (!file.startsWith(dir + path.sep)) throw new Error('outside');
       if (!cache.has(file)) {
         const body = name === '/config.json'
@@ -410,15 +413,15 @@ async function measure(page, view, url, shared) {
     await page.tap('サービス', '.palette-item');
     times.place.push(await elapsed(page, 'アイコンが置かれない'));
   }
-  const row = (name, xs) => ({ name, median: Math.round(median(xs)), max: Math.round(Math.max(...xs)) });
+  const row = (name, key) => ({ name, median: Math.round(median(times[key])), max: Math.round(Math.max(...times[key])), goal: GOALS[key] });
   return {
     problem,
     rows: [
-      row('サイトを開いてから、一覧が出るまで', times.first),
-      row('お題を押してから、お題の画面が出るまで', times.open),
-      row('サービスを押してから、図に置かれるまで', times.place),
-      row('「採点する」を押してから、結果が出るまで', times.result),
-      row('　同じく、画面が動き終わって点数が読めるまで', times.settled),
+      row('サイトを開いてから、一覧が出るまで', 'first'),
+      row('お題を押してから、お題の画面が出るまで', 'open'),
+      row('サービスを押してから、図に置かれるまで', 'place'),
+      row('「採点する」を押してから、結果が出るまで', 'result'),
+      row('　同じく、画面が動き終わって点数が読めるまで', 'settled'),
     ],
   };
 }
@@ -452,7 +455,10 @@ try {
   for (const { view, out } of all) {
     if (args.speed) {
       console.log(`\n■ ${view.name}（${view.width}×${view.height}、${view.mbps}Mbps・往復${view.rtt}ms、CPU ${view.cpu === 1 ? 'そのまま' : `1/${view.cpu}`}） お題: ${out.problem.title}`);
-      for (const r of out.rows) console.log(`  ${r.name}: ${r.median}ms（5回の中央値。いちばん遅い回 ${r.max}ms）`);
+      for (const r of out.rows) {
+        const goal = r.goal ? `、目標 ${r.goal}ms ${r.median <= r.goal ? '以内' : '【目標より遅い】'}` : '';
+        console.log(`  ${r.name}: ${r.median}ms（5回の中央値。いちばん遅い回 ${r.max}ms${goal}）`);
+      }
     } else {
       console.log(`\n■ ${view.name}（${view.width}×${view.height}） お題: ${problem.title}`);
       for (const r of out) console.log(`  ${{ ok: 'OK', ng: 'NG', skip: '--' }[r.state]} ${r.name}${r.state === 'skip' ? '（前の失敗のため未確認）' : r.note ? `: ${r.note}` : ''}`);
