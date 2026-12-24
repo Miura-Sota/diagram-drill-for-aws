@@ -29,6 +29,7 @@ export function Account() {
       {open && (
         <AuthDialog
           auth={session.auth}
+          signUpOpen={session.signUp}
           onClose={() => setOpen(false)}
           onSignedIn={async () => {
             setOpen(false);

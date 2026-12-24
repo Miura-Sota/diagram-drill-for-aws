@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DojoStack } from './dojo-stack';
 import { EdgeStack } from './edge-stack';
 import { parseSettings } from './settings';
+import shared from '../deploy.json';
 
 const WAF = 'arn:aws:wafv2:us-east-1:111122223333:global/webacl/test/id';
 
@@ -39,6 +40,16 @@ describe('請求の歯止め', () => {
       WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 15 },
       Replicas: [Match.objectLike({ ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 30 } })],
     });
+  });
+
+  it('新規登録は、設定で open にしたときだけ受け付ける。公開用の設定は、いまは closed', () => {
+    const only = (settings: Record<string, unknown>) => {
+      const [pool] = Object.values(synth(settings).findResources('AWS::Cognito::UserPool'));
+      return pool.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly;
+    };
+    expect(only({})).toBe(true);
+    expect(only(shared)).toBe(true);
+    expect(only({ signUp: 'open' })).toBe(false);
   });
 
   it('新規登録は、無料の範囲（月1万人）に収まる数で毎日止める', () => {

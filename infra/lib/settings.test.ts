@@ -5,7 +5,7 @@ import shared from '../deploy.json';
 
 describe('parseSettings', () => {
   it('何も書かなければ、費用のかからない設定になる', () => {
-    expect(parseSettings({})).toEqual({ monthlyBudgetUsd: 10, aiReview: 'none', cloudFrontPlan: 'free' });
+    expect(parseSettings({})).toEqual({ monthlyBudgetUsd: 10, aiReview: 'none', cloudFrontPlan: 'free', signUp: 'closed' });
   });
 
   it('見本のファイルをコピーしただけでも読める', () => {
@@ -15,6 +15,7 @@ describe('parseSettings', () => {
   it('打ち間違いは既定値にせず、止める', () => {
     expect(() => parseSettings({ aiReview: 'bedrok' })).toThrow('aiReview');
     expect(() => parseSettings({ cloudFrontPlan: 'pro' })).toThrow('cloudFrontPlan');
+    expect(() => parseSettings({ signUp: 'opne' })).toThrow('signUp');
     expect(() => parseSettings({ alertMail: 'a@example.com' })).toThrow('alertMail');
     expect(() => parseSettings({ alertEmail: 'example.com' })).toThrow('alertEmail');
     expect(() => parseSettings({ monthlyBudgetUsd: 0 })).toThrow('monthlyBudgetUsd');

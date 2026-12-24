@@ -70,7 +70,7 @@ export class DojoStack extends Stack {
   constructor(
     scope: Construct,
     id: string,
-    { aiReview, alertEmail, monthlyBudgetUsd, cloudFrontPlan, webAclArn, ...props }: DojoStackProps,
+    { aiReview, alertEmail, monthlyBudgetUsd, cloudFrontPlan, signUp, webAclArn, ...props }: DojoStackProps,
   ) {
     super(scope, id, props);
 
@@ -99,7 +99,8 @@ export class DojoStack extends Stack {
 
     // --- 認証 ---
     const userPool = new cognito.UserPool(this, 'UserPool', {
-      selfSignUpEnabled: true,
+      // 閉じている間も、登録済みの人のログインとパスワードの再設定はそのまま動く
+      selfSignUpEnabled: signUp === 'open',
       // 使うのはメールとパスワードのログインだけなので、1万人を超えたあとの単価が安い Lite で足りる
       featurePlan: cognito.FeaturePlan.LITE,
       signInAliases: { email: true },
@@ -128,7 +129,7 @@ export class DojoStack extends Stack {
       removalPolicy: KEEP_DATA,
     });
 
-    // --- 新規登録の歯止め ---
+    // --- 新規登録の歯止め（signUp=open のとき。closed なら Cognito が登録を断るので呼ばれない） ---
     const preSignUpFn = new NodejsFunction(this, 'PreSignUpFn', {
       entry: path.join(root, 'apps/api/src/preSignUp.ts'),
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -333,6 +334,7 @@ export class DojoStack extends Stack {
             userPoolId: userPool.userPoolId,
             userPoolClientId: client.userPoolClientId,
             aiReview: aiReview !== 'none',
+            signUp: signUp === 'open',
           }),
         ],
         exclude: ['assets/*'],

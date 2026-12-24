@@ -22,7 +22,12 @@ const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/',
 
 describe('parseConfig', () => {
   it('正しい設定を受け付け、末尾のスラッシュを落とす', () => {
-    expect(parseConfig(valid)).toEqual({ ...valid, apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com', aiReview: false });
+    expect(parseConfig(valid)).toEqual({ ...valid, apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com', aiReview: false, signUp: true });
+  });
+
+  it('新規登録は、false のときだけ入口を閉じる', () => {
+    expect(parseConfig({ ...valid, signUp: false })?.signUp).toBe(false);
+    expect(parseConfig({ ...valid, signUp: true })?.signUp).toBe(true);
   });
 
   it('AIレビューは true のときだけ有効', () => {
@@ -283,12 +288,23 @@ describe('ReasonReviewBody', () => {
   });
 });
 
+describe('新規登録の入口', () => {
+  const html = (signUpOpen: boolean) => renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, signUpOpen, onClose: () => {}, onSignedIn: () => {} }));
+  it('閉じている間は入口の代わりに案内を出し、ログインと再設定は残す', () => {
+    expect(html(true)).toContain('はじめての方は新規登録');
+    expect(html(true)).not.toContain('受け付けていません');
+    expect(html(false)).not.toContain('はじめての方は新規登録');
+    expect(html(false)).toContain('今は新規登録を受け付けていません');
+    expect(html(false)).toContain('パスワードを忘れた方');
+  });
+});
+
 describe('iPhone の自動拡大', () => {
   it('入力欄は16px以上（小さいと、触れたときに画面が拡大して戻らない）', () => {
     for (const field of [/\.auth-dialog input \{[^}]*font-size: (\d+)px/, /\.reason textarea \{[^}]*font-size: (\d+)px/]) {
       expect(Number(field.exec(css)?.[1])).toBeGreaterThanOrEqual(16);
     }
-    const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, onClose: () => {}, onSignedIn: () => {} }));
+    const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, signUpOpen: true, onClose: () => {}, onSignedIn: () => {} }));
     expect(html).toMatch(/<dialog class="auth-dialog"[\s\S]*<input/);
   });
   it('拡大操作は禁止しない', () => {

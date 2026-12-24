@@ -22,12 +22,14 @@ const SUBMIT: Record<Mode, string> = {
 
 interface Props {
   auth: Auth;
+  /** 新規登録を受け付けているか */
+  signUpOpen: boolean;
   onClose: () => void;
   onSignedIn: () => void;
 }
 
 /** ログイン・新規登録・確認コード入力・パスワードの再設定 */
-export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
+export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
@@ -161,10 +163,13 @@ export function AuthDialog({ auth, onClose, onSignedIn }: Props) {
             保存する情報と使い道は「<a href="#/about" target="_blank" rel="noreferrer">このアプリについて</a>」に書いています。
           </p>
         )}
+        {mode === 'signin' && !signUpOpen && (
+          <p className="muted small">今は新規登録を受け付けていません。ログインしなくても、お題を解いて採点できます。</p>
+        )}
         <p className="small dialog-links">
           {mode === 'signin' && (
             <>
-              <button type="button" className="link" onClick={() => go('signup')}>はじめての方は新規登録</button>
+              {signUpOpen && <button type="button" className="link" onClick={() => go('signup')}>はじめての方は新規登録</button>}
               <button type="button" className="link" onClick={() => go('forgot')}>パスワードを忘れた方</button>
             </>
           )}
