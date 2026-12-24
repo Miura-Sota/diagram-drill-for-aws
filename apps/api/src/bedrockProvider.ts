@@ -11,7 +11,12 @@ function extractJson(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start < 0 || end < start) throw new Error('no JSON in the model output');
-  return JSON.parse(text.slice(start, end + 1));
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    // 元のエラー文にはAIの出力の一部が入る。利用者の答えが混ざりうるので、ログに残さない
+    throw new Error('broken JSON in the model output');
+  }
 }
 
 /**
@@ -31,9 +36,9 @@ export function createBedrockProvider(send: ConverseSend, modelId: string): Revi
         }),
         { abortSignal: signal },
       );
-      // 実際の費用を見て回数を調整できるよう、使用量を残す（図や利用者の情報は残さない）
+      // 実際の費用を見て回数を調整できるよう、使用量を残す（図・答え・利用者の情報は残さない）
       console.log(
-        JSON.stringify({ event: 'ai_review', modelId, stopReason: res.stopReason, inputTokens: res.usage?.inputTokens, outputTokens: res.usage?.outputTokens }),
+        JSON.stringify({ event: 'ai_review', kind: prompt.kind, modelId, stopReason: res.stopReason, inputTokens: res.usage?.inputTokens, outputTokens: res.usage?.outputTokens }),
       );
       // 途中で切れた（max_tokens）、断られたなどの出力は使わない
       if (res.stopReason !== 'end_turn') throw new Error(`unexpected stopReason: ${res.stopReason}`);

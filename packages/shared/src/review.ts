@@ -10,7 +10,21 @@ export interface ReviewAdvice {
   reason: string;
 }
 
-/** 1日の利用回数。日本時間の0時に戻る */
+/** 「なぜ？」の答えに書ける長さ。AIへ送る量（費用）の上限にもなるので、画面とAPIの両方で守る */
+export const REASON_MAX = 1000;
+
+/** 「なぜ？」の答えへの講評。点数は付けない */
+export interface ReasonReview {
+  summary: string;
+  good: string[];
+  /** 足りない点 */
+  missing: string[];
+  /** 面接で話すときの直し方と、直した言い方の例 */
+  tip: string;
+  example: string;
+}
+
+/** 1日の利用回数。図の講評と理由の講評の合計で、日本時間の0時に戻る */
 export interface ReviewUsage {
   used: number;
   limit: number;
@@ -29,7 +43,7 @@ export type ReviewErrorCode =
   | 'review_failed';
 
 /** improve は未達成の項目を全部含むので、チェック項目の数（最大9）より多めに取る */
-const MAX = { good: 5, improve: 12, summary: 600, text: 400 } as const;
+const MAX = { good: 5, improve: 12, reason: 3, summary: 600, text: 400 } as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -46,6 +60,15 @@ export function parseReview(input: unknown): Review | null {
     .filter((i) => i.point)
     .slice(0, MAX.improve);
   return { summary, good, improve };
+}
+
+/** 理由の講評も parseReview と同じ扱いにする。使えなければ null */
+export function parseReasonReview(input: unknown): ReasonReview | null {
+  if (!isObj(input)) return null;
+  const summary = text(input.summary, MAX.summary);
+  if (!summary) return null;
+  const texts = (v: unknown) => list(v).map((t) => text(t, MAX.text)).filter(Boolean).slice(0, MAX.reason);
+  return { summary, good: texts(input.good), missing: texts(input.missing), tip: text(input.tip, MAX.text), example: text(input.example, MAX.text) };
 }
 
 export function parseReviewUsage(input: unknown): ReviewUsage | null {

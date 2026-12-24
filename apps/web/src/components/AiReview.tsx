@@ -1,24 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Diagram, Review, ReviewUsage } from '@dojo/shared';
-import { ApiError, type Api } from '../api';
-import { useSession } from '../session';
-
-/** 失敗の理由を画面の文言にする */
-export function reviewErrorMessage(e: unknown): string {
-  const code = e instanceof ApiError ? e.code : undefined;
-  switch (code) {
-    case 'daily_limit':
-      return '今日の無料分を使い切りました。日本時間の0時にまた使えます';
-    case 'total_limit':
-      return '今日はAIレビューの利用が多く、受付を終えました。日本時間の0時にまた使えます';
-    case 'review_timeout':
-      return 'AIの返事に時間がかかりすぎたため、中断しました。回数は減っていないので、もう一度試してください';
-    case 'review_failed':
-      return '講評を受け取れませんでした。回数は減っていないので、もう一度試してください';
-    default:
-      return '講評を受け取れませんでした。少し待ってからもう一度試してください';
-  }
-}
+import type { Diagram, Review } from '@dojo/shared';
+import { remainingText, useReviewRequest, type ReviewQuota } from '../hooks';
 
 /** AIの講評。AIの文章は文字として表示するだけで、HTMLやリンクとしては扱わない */
 export function ReviewBody({ review, stale }: { review: Review; stale: boolean }) {
@@ -43,7 +24,7 @@ export function ReviewBody({ review, stale }: { review: Review; stale: boolean }
             {review.improve.map((a, i) => (
               <li key={i}>
                 {a.point}
-                {a.reason && <span className="muted reason">{a.reason}</span>}
+                {a.reason && <span className="muted small why">{a.reason}</span>}
               </li>
             ))}
           </ul>
@@ -54,16 +35,15 @@ export function ReviewBody({ review, stale }: { review: Review; stale: boolean }
   );
 }
 
-/** AIレビューの欄。バックエンドにAIレビューが無ければ何も出さない */
-export function AiReview({ problemId, diagram }: { problemId: string; diagram: Diagram }) {
-  const session = useSession();
-  if (session.status !== 'ready' || !session.aiReview) return null;
+/** AIレビューの欄。バックエンドにAIレビューが無ければ（quota が null）何も出さない */
+export function AiReview({ quota, problemId, diagram }: { quota: ReviewQuota | null; problemId: string; diagram: Diagram }) {
+  if (!quota) return null;
   return (
     <section className="ai-review">
       <h2>AIレビュー</h2>
-      {session.user ? (
-        // 別の人でログインし直したら、前の人の講評と回数を残さない
-        <ReviewPanel key={session.user.email} api={session.api} problemId={problemId} diagram={diagram} />
+      {quota.email ? (
+        // 別の人でログインし直したら、前の人の講評を残さない
+        <ReviewPanel key={quota.email} quota={quota} problemId={problemId} diagram={diagram} />
       ) : (
         <p className="muted">ログインすると、描いた図の講評をAIから受け取れます</p>
       )}
@@ -71,48 +51,13 @@ export function AiReview({ problemId, diagram }: { problemId: string; diagram: D
   );
 }
 
-function ReviewPanel({ api, problemId, diagram }: { api: Api; problemId: string; diagram: Diagram }) {
-  const [usage, setUsage] = useState<ReviewUsage | null>(null);
-  const [result, setResult] = useState<{ review: Review; of: Diagram } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    // 回数が読めなくても使える（上限はサーバーが守る）
-    api.reviewUsage().then(
-      (u) => alive.current && setUsage((cur) => cur ?? u),
-      () => {},
-    );
-    return () => {
-      alive.current = false;
-    };
-  }, [api]);
-
-  const request = async () => {
-    setPending(true);
-    setError('');
-    try {
-      const r = await api.review(problemId, diagram);
-      if (!alive.current) return;
-      setResult({ review: r.review, of: diagram });
-      setUsage(r.usage);
-    } catch (e) {
-      if (!alive.current) return;
-      setError(reviewErrorMessage(e));
-      const latest = await api.reviewUsage().catch(() => null);
-      if (alive.current && latest) setUsage(latest);
-    } finally {
-      if (alive.current) setPending(false);
-    }
-  };
-
+function ReviewPanel({ quota, problemId, diagram }: { quota: ReviewQuota; problemId: string; diagram: Diagram }) {
+  const { result, pending, error, request } = useReviewRequest<Diagram, Review>(quota);
   const empty = diagram.nodes.length === 0;
   return (
     <>
-      <p className="muted small">良い点と直すとよい点を文章で返します。{usage && `今日はあと${Math.max(0, usage.limit - usage.used)}回使えます（1日${usage.limit}回まで無料）。`}</p>
-      <button onClick={request} disabled={pending || empty}>
+      <p className="muted small">良い点と直すとよい点を文章で返します。{remainingText(quota.usage, '理由の講評')}</p>
+      <button onClick={() => request(diagram, () => quota.api.review(problemId, diagram))} disabled={pending || empty}>
         {pending ? '図を読んでいます（10〜20秒ほど）…' : 'AIに講評してもらう'}
       </button>
       {empty && <p className="muted small">図を描くと使えます</p>}
