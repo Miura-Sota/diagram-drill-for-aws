@@ -281,6 +281,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['expire'],
     },
     {
+      name: '失敗した分を元のキューへ戻し、使わないキューをユーザーからつなぐ',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['extra', 'sqs']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'q'], ['fn', 'ddb'], ['u', 'extra']],
+      ),
+      fails: ['failed'],
+    },
+    {
       name: '失敗した分を、ファイルの到着を受ける元のキューへ戻す',
       diagram: graphOf(
         [['u', 'user'], ['s3', 's3', ['lifecycle']], ['q', 'sqs'], ['fn', 'lambda'], ['ddb', 'dynamodb']],

@@ -731,7 +731,7 @@ export const PROBLEMS: Problem[] = [
               rules: [
                 { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }, { role: 'compute' }] },
                 // ファイルの到着を受けるキュー（処理の手前にあるもの）へ戻すだけでは、失敗した分を分けて残せない
-                { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 1, notReachableFrom: { from: { role: 'object-storage' }, avoiding: { role: 'compute' } } },
+                { type: 'reachableCount', from: { role: 'object-storage' }, target: { role: 'queue' }, min: 1, notReachableFrom: { from: { role: 'object-storage' }, avoiding: { role: 'compute' } } },
               ],
             },
           ],
