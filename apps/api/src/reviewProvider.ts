@@ -8,7 +8,16 @@ export interface ReviewProvider {
 
 /** AIを呼ばず、決まった見本を返す。費用なしで画面と回数制限を確かめるためのもの */
 export const mockProvider: ReviewProvider = {
-  async review() {
+  async review({ kind }) {
+    if (kind === 'reason') {
+      return {
+        summary: '【見本】これは動作確認用の固定の文章で、AIによる講評ではありません。',
+        good: ['【見本】良い点がここに並びます。'],
+        missing: ['【見本】足りない点がここに並びます。'],
+        tip: '【見本】話すときの直し方がここに入ります。',
+        example: '【見本】直した言い方の例がここに入ります。',
+      };
+    }
     return {
       summary: '【見本】これは動作確認用の固定の文章で、AIによる講評ではありません。',
       good: ['【見本】良い点がここに並びます。'],

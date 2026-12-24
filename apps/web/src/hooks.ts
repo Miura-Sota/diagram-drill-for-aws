@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Submission } from './api';
+import type { ReviewUsage } from '@dojo/shared';
+import { ApiError, type Api, type Reviewed, type Submission } from './api';
 import { useSession } from './session';
 
 /**
@@ -65,4 +66,91 @@ export function useBestScores(active: boolean): Map<string, number> {
   }, [api]);
 
   return best;
+}
+
+/** AIレビューの1日の回数。図の講評と理由の講評で同じ枠を使うので、画面に1つだけ持つ */
+export interface ReviewQuota {
+  /** ログイン中の人。人が変わったら、前の人の講評を残さないための目印にも使う。未ログインなら null */
+  email: string | null;
+  api: Api;
+  /** まだ読めていない・読めなかったときは null（使うことはできる。上限はサーバーが守る） */
+  usage: ReviewUsage | null;
+  setUsage: (u: ReviewUsage) => void;
+}
+
+/** バックエンドにAIレビューが無いか、active=false（自分のお題）なら null */
+export function useReviewQuota(active = true): ReviewQuota | null {
+  const session = useSession();
+  const api = active && session.status === 'ready' && session.aiReview ? session.api : null;
+  const email = session.status === 'ready' ? (session.user?.email ?? null) : null;
+  const [usage, setUsage] = useState<ReviewUsage | null>(null);
+
+  useEffect(() => {
+    setUsage(null);
+    if (!api || !email) return;
+    let alive = true;
+    api.reviewUsage().then(
+      (u) => alive && setUsage((cur) => cur ?? u),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, email]);
+
+  return api && { email, api, usage, setUsage };
+}
+
+/** 今日あと何回使えるかの文。もう一方の講評（other）と同じ枠だと分かるように書く。回数が読めていなければ空 */
+export const remainingText = (usage: ReviewUsage | null, other: string): string =>
+  usage ? `今日はあと${Math.max(0, usage.limit - usage.used)}回使えます（${other}と合わせて1日${usage.limit}回まで無料）。` : '';
+
+/** 失敗の理由を画面の文言にする */
+export function reviewErrorMessage(e: unknown): string {
+  const code = e instanceof ApiError ? e.code : undefined;
+  switch (code) {
+    case 'daily_limit':
+      return '今日の無料分を使い切りました。日本時間の0時にまた使えます';
+    case 'total_limit':
+      return '今日はAIレビューの利用が多く、受付を終えました。日本時間の0時にまた使えます';
+    case 'review_timeout':
+      return 'AIの返事に時間がかかりすぎたため、中断しました。回数は減っていないので、もう一度試してください';
+    case 'review_failed':
+      return '講評を受け取れませんでした。回数は減っていないので、もう一度試してください';
+    default:
+      return '講評を受け取れませんでした。少し待ってからもう一度試してください';
+  }
+}
+
+/** 講評を1つ頼む。of は、何についての講評か（あとで図や答えが変わったことを見分けるため） */
+export function useReviewRequest<Target, Result>({ api, setUsage }: ReviewQuota) {
+  const [result, setResult] = useState<{ review: Result; of: Target } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const request = async (of: Target, call: () => Promise<Reviewed<Result>>) => {
+    setPending(true);
+    setError('');
+    try {
+      const r = await call();
+      if (!alive.current) return;
+      setResult({ review: r.review, of });
+      setUsage(r.usage);
+    } catch (e) {
+      if (!alive.current) return;
+      setError(reviewErrorMessage(e));
+      const latest = await api.reviewUsage().catch(() => null);
+      if (alive.current && latest) setUsage(latest);
+    } finally {
+      if (alive.current) setPending(false);
+    }
+  };
+  return { result, pending, error, request };
 }

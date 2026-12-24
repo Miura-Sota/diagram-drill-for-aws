@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Diagram, PracticeProblem, Problem, ScoreResult } from '@dojo/shared';
 import { scoreDiagram } from '@dojo/shared';
-import { useHistory } from '../hooks';
+import { useHistory, useReviewQuota } from '../hooks';
 import { useSession } from '../session';
 import { openDraft, saveDraft, saveGraded } from '../storage';
 import { AiReview } from './AiReview';
@@ -26,6 +26,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   const session = useSession();
   const signedIn = session.status === 'ready' && Boolean(session.user);
   const history = useHistory(problem.id, Boolean(official));
+  const quota = useReviewQuota(Boolean(official));
 
   // ドラッグ中は毎フレーム変わるので、止まってから保存する
   const latest = useRef(diagram);
@@ -139,7 +140,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
         </section>
       )}
 
-      {official && <AiReview problemId={problem.id} diagram={diagram} />}
+      {official && <AiReview quota={quota} problemId={problem.id} diagram={diagram} />}
 
       {official && showAnswer && (
         <section className="answer">
@@ -149,7 +150,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
           {official.modelAnswerNote && <p><strong>補足</strong>　{official.modelAnswerNote}</p>}
         </section>
       )}
-      {official && <Reasons problem={official} hidden={!result} />}
+      {official && <Reasons problem={official} hidden={!result} quota={quota} />}
       {history.enabled && <History items={history.items} loading={history.loading} error={history.error} />}
     </main>
   );

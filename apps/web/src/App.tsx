@@ -119,6 +119,7 @@ export function App() {
         {' '}© Amazon.com, Inc. or its affiliates（
         <a href="https://creativecommons.org/licenses/by-nd/2.0/" target="_blank" rel="noreferrer license">CC BY-ND 2.0</a>
         、改変なし）。このアプリは個人が開発したもので、AWS による提供・承認・後援を受けたものではありません。
+        AWS、Amazon Web Services は、Amazon.com, Inc. またはその関連会社の商標です。
         {' '}<a href="#/about">このアプリについて（保存する情報と使い道）</a>
       </footer>
     </div>

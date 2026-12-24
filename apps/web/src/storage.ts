@@ -1,4 +1,4 @@
-import { normalizeDiagram, type Diagram } from '@dojo/shared';
+import { normalizeDiagram, REASON_MAX, type Diagram } from '@dojo/shared';
 
 /** 描いている途中の図 */
 const draftKey = (problemId: string) => `dojo:draft:${problemId}`;
@@ -6,9 +6,6 @@ const draftKey = (problemId: string) => `dojo:draft:${problemId}`;
 const gradedKey = (problemId: string) => `dojo:graded:${problemId}`;
 /** 「なぜ？」の練習で書いた答え */
 const reasonKey = (problemId: string, questionId: string) => `dojo:reason:${problemId}:${questionId}`;
-
-/** 「なぜ？」の答えに書ける長さ */
-export const REASON_MAX = 1000;
 
 /** 形が壊れた・古い形式のものは parse で null にして捨てる */
 export function read<T>(key: string, parse: (v: unknown) => T | null): T | null {

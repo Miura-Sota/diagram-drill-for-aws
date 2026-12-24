@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROBLEMS } from './problems';
-import { parseReview, parseReviewUsage } from './review';
+import { parseReasonReview, parseReview, parseReviewUsage } from './review';
 
 describe('parseReview', () => {
   it('正しい形はそのまま通す', () => {
@@ -39,6 +39,20 @@ describe('parseReview', () => {
     expect(r.good).toHaveLength(5);
     expect(r.good[0]).toHaveLength(400);
     expect(r.improve).toHaveLength(12);
+  });
+});
+
+describe('parseReasonReview', () => {
+  const ok = { summary: '全体', good: ['良い'], missing: ['足りない'], tip: '直し方', example: '例' };
+  it('正しい形はそのまま通し、欠けた項目は空にする', () => {
+    expect(parseReasonReview(ok)).toEqual(ok);
+    expect(parseReasonReview({ summary: 's', good: 'x', missing: [1, ' ', 'm'], tip: {} })).toEqual({ summary: 's', good: [], missing: ['m'], tip: '', example: '' });
+  });
+  it.each([null, '講評', [], { good: ['a'] }, { summary: ' ' }])('使えないものは null: %j', (v) => expect(parseReasonReview(v)).toBeNull());
+  it('長すぎる文章と多すぎる項目は切る', () => {
+    const long = 'あ'.repeat(5000);
+    const r = parseReasonReview({ summary: long, good: Array(9).fill(long), missing: Array(9).fill('m'), tip: long, example: long })!;
+    expect([r.summary.length, r.good.length, r.good[0].length, r.missing.length, r.tip.length, r.example.length]).toEqual([600, 3, 400, 3, 400, 400]);
   });
 });
 

@@ -1,9 +1,9 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, type GetCommand } from '@aws-sdk/lib-dynamodb';
-import { parseReview, type ReviewErrorCode } from '@dojo/shared';
-import { json, readDiagramRequest, userPartition } from './http';
-import { buildReviewPrompt, removeNodeNumbers } from './reviewPrompt';
+import { parseReasonReview, parseReview, type ReasonReview, type Review, type ReviewErrorCode } from '@dojo/shared';
+import { json, parseDiagramBody, parseReasonBody, readBody, userPartition } from './http';
+import { buildReasonPrompt, buildReviewPrompt, removeNodeNumbers, type ReviewPrompt } from './reviewPrompt';
 import { createProvider, type ReviewProvider } from './reviewProvider';
 import { createQuota, type QuotaSend } from './reviewQuota';
 
@@ -31,8 +31,37 @@ async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<
   }
 }
 
+interface ReviewJob {
+  prompt: ReviewPrompt;
+  /** AIの出力を検証して整える。使えなければ null */
+  parse: (output: unknown) => Review | ReasonReview | null;
+}
+
+/** 何を講評するかを決める。questionId があれば「なぜ？」の答え、無ければ図 */
+function readJob(event: APIGatewayProxyEventV2WithJWTAuthorizer): ReviewJob | { error: APIGatewayProxyResultV2 } {
+  const read = readBody(event);
+  if ('error' in read) return read;
+  if (read.body.questionId !== undefined) {
+    const req = parseReasonBody(read.body);
+    if ('error' in req) return req;
+    return { prompt: buildReasonPrompt(req.problem, req.question, req.answer), parse: parseReasonReview };
+  }
+  const req = parseDiagramBody(read.body);
+  if ('error' in req) return req;
+  // 空の図で回数と費用を使わない
+  if (req.diagram.nodes.length === 0) return { error: json(400, { message: 'empty diagram' }) };
+  return {
+    prompt: buildReviewPrompt(req.problem, req.diagram),
+    parse: (output) => {
+      const review = parseReview(output);
+      return review && removeNodeNumbers(review);
+    },
+  };
+}
+
 /**
- * POST /reviews … 図を提出してAIの講評を受け取る（1回分を消費。失敗したら戻す）
+ * POST /reviews … 図か「なぜ？」の答えを送り、AIの講評を受け取る（どちらも同じ枠から1回分を消費。失敗したら戻す）。
+ *                 送られた図と答えは、保存もログへの記録もしない
  * GET  /reviews … 今日の利用回数
  */
 export function createHandler(deps: {
@@ -54,19 +83,16 @@ export function createHandler(deps: {
     if (event.routeKey === 'GET /reviews') return json(200, { usage: await quota.usage(userPk, now()) });
 
     if (event.routeKey === 'POST /reviews') {
-      const req = readDiagramRequest(event);
-      if ('error' in req) return req.error;
-      // 空の図で回数と費用を使わない
-      if (req.diagram.nodes.length === 0) return json(400, { message: 'empty diagram' });
+      const job = readJob(event);
+      if ('error' in job) return job.error;
 
       const slot = await quota.consume(userPk, now());
       if (!slot.ok) return refuse(429, slot.code);
 
       try {
-        const prompt = buildReviewPrompt(req.problem, req.diagram);
-        const review = parseReview(await withTimeout(timeoutMs, (signal) => provider.review(prompt, signal)));
+        const review = job.parse(await withTimeout(timeoutMs, (signal) => provider.review(job.prompt, signal)));
         if (!review) throw new Error('unexpected review format');
-        return json(200, { review: removeNodeNumbers(review), usage: slot.usage });
+        return json(200, { review, usage: slot.usage });
       } catch (e) {
         console.error('review failed', e);
         // 回数を戻せなかったら「減っていない」とは伝えない（code を付けない）

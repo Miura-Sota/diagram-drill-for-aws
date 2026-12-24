@@ -57,8 +57,19 @@ export type CheckRule =
   | { type: 'path'; from: NodeSelector; to: NodeSelector; via?: NodeSelector[] }
   /** from から to へのすべての経路が through を通る（迂回路が無い）。経路が無い場合も成立 */
   | { type: 'mustPass'; from: NodeSelector; to: NodeSelector; through: NodeSelector }
-  /** from から到達できる target ノードが min 個以上ある */
-  | { type: 'reachableCount'; from: NodeSelector; target: NodeSelector; min: number }
+  /**
+   * from から到達できる target ノードが min 個以上ある。数えるノードは次の条件で絞れる
+   * - reaches: その1つのノードから、並べた相手のすべてへ到達できる（同じ入口から両方へ届く、など）
+   * - notReachableFrom: 別の所（from）からは到達できない。avoiding を書くと、そのノードを通る経路は見ない
+   */
+  | {
+      type: 'reachableCount';
+      from: NodeSelector;
+      target: NodeSelector;
+      min: number;
+      reaches?: NodeSelector[];
+      notReachableFrom?: { from: NodeSelector; avoiding?: NodeSelector };
+    }
   /** from から to への直接の矢印が無い（途中に何か挟むべき） */
   | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
   /** いずれかのルールを満たす（別解の許容） */

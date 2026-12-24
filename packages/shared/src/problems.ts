@@ -719,12 +719,21 @@ export const PROBLEMS: Problem[] = [
       {
         id: 'failed',
         label: '取り込みに失敗した分をキューに残している',
-        hint: 'ファイルの到着を受けるキューのデッドレターキューか、処理から失敗した分を送るキューがありません',
+        hint: 'ファイルの到着を受けるキューのデッドレターキューか、処理から失敗した分を送る別のキューがありません',
         rule: {
           type: 'anyOf',
           rules: [
             { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'object-storage' } },
-            { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }, { role: 'compute' }] },
+            // 到着を受けるキューの先に、別のキューがある（デッドレターキューを別のアイコンで描いた図も含む）
+            { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }, { role: 'queue' }] },
+            {
+              type: 'allOf',
+              rules: [
+                { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }, { role: 'compute' }] },
+                // ファイルの到着を受けるキュー（処理の手前にあるもの）へ戻すだけでは、失敗した分を分けて残せない
+                { type: 'reachableCount', from: { role: 'object-storage' }, target: { role: 'queue' }, min: 1, notReachableFrom: { from: { role: 'object-storage' }, avoiding: { role: 'compute' } } },
+              ],
+            },
           ],
         },
       },
@@ -786,7 +795,25 @@ export const PROBLEMS: Problem[] = [
     palette: ['user', 'route53', 'cloudfront', 'waf', 's3', 'alb', 'apigw', 'ecs', 'ec2', 'lambda', 'aurora', 'rds'],
     checks: [
       { id: 'spa', label: '画面をCDN経由で配信している', hint: 'ユーザー→CDN→静的ホスティングの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' }, via: [{ role: 'cdn' }] } },
-      { id: 'api', label: 'APIもCDNを通して届けている', hint: 'ユーザー→CDN→コンテナの経路がありません。画面と同じCDNから、APIへも振り分けましょう', rule: { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ role: 'cdn' }] } },
+      {
+        id: 'api',
+        label: '画面と同じCDNを通して、APIも届けている',
+        hint: 'ユーザー→CDN→コンテナの経路が無いか、画面とは別のCDNになっています。画面を配るCDNから、APIへも振り分けましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ role: 'cdn' }] },
+            {
+              type: 'anyOf',
+              rules: [
+                { type: 'reachableCount', from: { role: 'client' }, target: { role: 'cdn' }, min: 1, reaches: [{ role: 'static-hosting' }, { role: 'container' }] },
+                // CDNから画面をまだ配っていない図は spa で不合格にするので、ここでは重ねて減点しない
+                { type: 'noDirectEdge', from: { role: 'cdn' }, to: { role: 'static-hosting' } },
+              ],
+            },
+          ],
+        },
+      },
       {
         id: 'balance',
         label: 'コンテナへ振り分ける役を置いている',
@@ -942,7 +969,25 @@ export const PROBLEMS: Problem[] = [
         rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }] },
       },
       { id: 'documents', label: '会社を確かめるAPIの処理から、書類を扱っている', hint: 'ユーザーからAPIの処理（コンピュート）を経由してオブジェクトストレージへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
-      { id: 'separate', label: '画面のファイルと書類の置き場所を分けている', hint: 'オブジェクトストレージが2つ以上つながっていません。画面用と書類用に分けましょう', rule: { type: 'reachableCount', from: { role: 'client' }, target: { role: 'object-storage' }, min: 2 } },
+      {
+        id: 'separate',
+        label: '画面のファイルと書類の置き場所を分けている',
+        hint: '画面用と書類用の、2つのオブジェクトストレージに分かれていません。画面用には、書類を扱う処理からつながないようにしましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'object-storage' }, min: 2 },
+            // 画面用 = 書類を扱う処理からは届かないもの。処理からCDNやユーザーへ戻る矢印の先は、処理が扱う先とみなさない
+            {
+              type: 'reachableCount',
+              from: { role: 'client' },
+              target: { role: 'object-storage' },
+              min: 1,
+              notReachableFrom: { from: { role: 'compute' }, avoiding: { anyOf: [{ role: 'cdn' }, { role: 'client' }] } },
+            },
+          ],
+        },
+      },
       { id: 'versioning', label: '書類を前の版に戻せる', hint: 'APIの処理からつながる、書類用のストレージのバージョニングが有効になっていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'versioning', from: { role: 'compute' } } },
       { id: 'audit', label: '書類を開いた記録をデータベースに残している', hint: 'ユーザーからAPIの処理（コンピュート）を経由してデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] } },
       { id: 'db-private', label: 'DBにはAPIの処理を通してしかアクセスできない', hint: '処理（コンピュート）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
@@ -1012,7 +1057,25 @@ export const PROBLEMS: Problem[] = [
         hint: 'DNSサービスから矢印をたどって届く入口（APIサービスやロードバランサー）が2つ以上ありません。DNSから、東京用と大阪用の入口へ矢印を引きましょう',
         rule: { type: 'reachableCount', from: { role: 'dns' }, target: { anyOf: [{ role: 'api' }, { role: 'load-balancer' }] }, min: 2 },
       },
-      { id: 'two-computes', label: '処理を2つのリージョンに用意している', hint: 'ユーザーから届く処理（コンピュート）が2つ以上ありません。東京用と大阪用を描きましょう', rule: { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 2 } },
+      {
+        id: 'two-computes',
+        label: '処理を2つのリージョンに用意している',
+        hint: 'ユーザーから届く処理（コンピュート）が2つ以上無いか、片方がデータベースにつながっていません。東京用と大阪用を、どちらもデータベースまで描きましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 2 },
+            {
+              type: 'anyOf',
+              rules: [
+                { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 2, reaches: [{ role: 'nosql' }] },
+                // どの処理もNoSQLにつないでいない図は data で不合格にするので、ここでは重ねて減点しない
+                { type: 'noDirectEdge', from: { role: 'compute' }, to: { role: 'nosql' } },
+              ],
+            },
+          ],
+        },
+      },
       {
         id: 'pay-per-use',
         label: '使った分だけ払う処理を、入口から呼んでいる',

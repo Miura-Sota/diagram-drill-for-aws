@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { findProblem, SERVICES } from '@dojo/shared';
-import { ApiError, createApi } from './api';
+import { findProblem, SERVICES, type ReasonReview } from '@dojo/shared';
+import { ApiError, createApi, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage } from './authErrors';
 import { About } from './components/About';
-import { ReviewBody, reviewErrorMessage } from './components/AiReview';
+import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
-import { Reasons } from './components/Reasons';
+import { ReasonReviewBody, Reasons } from './components/Reasons';
+import { remainingText, reviewErrorMessage, type ReviewQuota } from './hooks';
 import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
@@ -118,6 +119,22 @@ describe('AIレビューのAPI', () => {
     await expect(api(respond(200, JSON.stringify(body))).review('static-site', empty)).rejects.toMatchObject({ status: 502 });
   });
 
+  it('理由の講評は、質問と答えだけを同じ窓口に送る', async () => {
+    const reason = { summary: '全体', good: ['良い'], missing: ['足りない'], tip: '直し方', example: '例' };
+    const f = vi.fn(async (..._args: unknown[]) => new Response(JSON.stringify({ review: reason, usage })));
+    expect(await api(f as unknown as typeof fetch).reviewReason('static-site', 'delivery', '答え')).toEqual({ review: reason, usage });
+    const [url, init] = f.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/reviews');
+    expect(JSON.parse(init.body as string)).toEqual({ problemId: 'static-site', questionId: 'delivery', answer: '答え' });
+    await expect(api(respond(200, JSON.stringify({ review: {}, usage }))).reviewReason('static-site', 'delivery', '答え')).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('残り回数は、2つの講評で合わせた数だと分かるように出す', () => {
+    expect(remainingText(usage, '図の講評')).toBe('今日はあと4回使えます（図の講評と合わせて1日5回まで無料）。');
+    expect(remainingText({ ...usage, used: 9 }, '図の講評')).toContain('あと0回');
+    expect(remainingText(null, '図の講評')).toBe('');
+  });
+
   it('断られた理由を文言に出し分ける', async () => {
     const message = async (status: number, body: string) =>
       reviewErrorMessage(await api(respond(status, body)).review('static-site', empty).catch((e) => e));
@@ -175,7 +192,24 @@ describe('About', () => {
 });
 
 describe('Reasons', () => {
-  const html = (hidden: boolean) => renderToStaticMarkup(createElement(Reasons, { problem: findProblem('serverless-image-api')!, hidden }));
+  const html = (hidden: boolean, quota: ReviewQuota | null = null) =>
+    renderToStaticMarkup(createElement(Reasons, { problem: findProblem('serverless-image-api')!, hidden, quota }));
+  const quota = (email: string | null): ReviewQuota => ({ email, api: {} as Api, usage: { used: 2, limit: 5, resetAt: '2026-12-22T15:00:00.000Z' }, setUsage: () => {} });
+
+  it('AIレビューが無ければ、図でも理由でも講評のことを出さない', () => {
+    expect(html(false)).not.toContain('AI');
+    expect(renderToStaticMarkup(createElement(AiReview, { quota: null, problemId: 'x', diagram: { nodes: [], edges: [] } }))).toBe('');
+  });
+  it('未ログインならボタンを出さず、ログインすると使えると伝える', () => {
+    expect(html(false, quota(null))).toContain('ログインすると、答えの講評を');
+    expect(html(false, quota(null))).not.toContain('AIに講評してもらう');
+  });
+  it('ログイン中は、書いてはいけないことと残り回数を出す。答えが空の間は押せない', () => {
+    const on = html(false, quota('a@example.com'));
+    expect(on).toContain('個人情報や会社の秘密を書かないでください');
+    expect(on).toContain('あと3回使えます（図の講評と合わせて');
+    expect(on.match(/<button disabled="">AIに講評してもらう/g)).toHaveLength(3);
+  });
   it('採点するまでは隠し、回答例は開くまで出さない', () => {
     expect(html(true)).toMatch(/^<section class="reasons" hidden=""/);
     expect(html(false)).toMatch(/^<section class="reasons"><h2>構成の理由を答える（3問）/);
@@ -188,6 +222,21 @@ describe('Reasons', () => {
   });
   it('display を付けても hidden で隠れる', () => {
     expect(css).toMatch(/\.reasons\[hidden\] \{ display: none; \}/);
+  });
+});
+
+describe('ReasonReviewBody', () => {
+  const html = (over: Partial<ReasonReview> = {}, stale = false) =>
+    renderToStaticMarkup(createElement(ReasonReviewBody, { stale, review: { summary: '<img src=x>', good: [], missing: ['m'], tip: 't', example: 'e', ...over } }));
+  it('AIの文章をHTMLとして扱わず、空の見出しは出さない', () => {
+    expect(html()).toContain('&lt;img');
+    expect(html()).not.toContain('良い点');
+    expect(html()).toContain('足りない点');
+    expect(html({ tip: '', example: '' })).not.toContain('面接で話すなら');
+  });
+  it('答えが変わったら知らせる', () => {
+    expect(html()).not.toContain('答えが変わっています');
+    expect(html({}, true)).toContain('答えが変わっています');
   });
 });
 
