@@ -1,0 +1,65 @@
+name: 週1回の見回り
+
+# PR ごとの確認（ci.yml、verify.yml）では見ていないものを、週に1回まとめて確かめる。AI は使わない。
+# 失敗したら、定期実行の Claude が記録を読んで直すPRを出す（.claude/skills/patrol/SKILL.md）
+on:
+  schedule:
+    # 土曜 6:23（日本時間）。混み合う0分を避ける
+    - cron: '23 21 * * 5'
+  workflow_dispatch:
+  # 見回りで見つけたものを直すPR（枝の名前が claude/patrol- で始まる）でも動かして、直ったことを確かめる
+  pull_request:
+
+concurrency:
+  group: patrol-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  patrol:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'claude/patrol-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LIVE: ${{ github.event_name != 'pull_request' && '--live https://dujv10vzqiira.cloudfront.net/' || '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      # 1つ失敗しても、残りは全部確かめる
+      - name: 全部のお題を解く
+        run: node .claude/skills/verify/verify.mjs --problem all | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: 画面の崩れを探す
+        if: ${{ !cancelled() }}
+        run: node .claude/skills/verify/verify.mjs --layout | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # ログインしない人として開くだけで、何も保存しない。直すPRの中身はまだ公開していないので、PR では見ない
+      - name: 公開中のサイトを試す
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: node .claude/skills/verify/verify.mjs $LIVE | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 公開中のサイトで測る。PR では、直したコードを手元で組み立てて測る
+      - name: 速さを目標と比べる
+        if: ${{ !cancelled() }}
+        run: node .claude/skills/verify/verify.mjs --speed --strict $LIVE | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: ライブラリの危険な弱点を調べる
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 新しい版があるだけなら失敗にしない。上げるPRは Dependabot が出す（.github/dependabot.yml）
+      - name: 古いライブラリの一覧
+        if: ${{ !cancelled() }}
+        run: (npm outdated || true) | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,9 @@
+# ライブラリとアクションの更新を、まとめたPRで出してもらう。マージは持ち主。
+# 動かすには、リポジトリの Settings → Advanced Security → Dependabot version updates の Runner type を
+# 「Standard GitHub runner」にしておく（「Labeled runner」だと、動かす機械を待ったまま24時間で取り消される）
+#
 # ワークフローで使うアクションは、中身が勝手に入れ替わらないようコミットの番号で固定している。
-# 古いまま残らないよう、月に1回、更新をまとめたPRを出してもらう（マージは持ち主）
+# 古いまま残らないよう、月に1回まとめて上げる
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,3 +13,20 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+      time: '05:00'
+      timezone: Asia/Tokyo
+    # 出たばかりの版は、乗っ取られた版かもしれないので7日待つ（弱点を直す更新は待たない）
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ['*']
+    # 大きな版の更新は書き方の直しが要ることが多いので、自動では上げない（見回りの記録の一覧に出る）
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

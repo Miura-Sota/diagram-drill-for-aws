@@ -12,7 +12,8 @@ concurrency:
 jobs:
   review:
     # 下書きPRはレビューしない（Ready for review にした時点でレビューする）
-    if: github.event.pull_request.draft == false
+    # Dependabot のPRには登録したトークンが渡らず、必ず失敗するので動かさない（テストと画面の確認で判断する）
+    if: github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
