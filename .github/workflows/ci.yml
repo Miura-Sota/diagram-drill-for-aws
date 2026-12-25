@@ -107,5 +107,9 @@ jobs:
           echo "::add-mask::$AWS_SESSION_TOKEN"
           export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
           # DiagramDrill と、それが使う DiagramDrillEdge（WAF）を公開する。自動公開の権限そのもの（DiagramDrillGitHub）は対象にしない。
-          # LayerVersion は CDK の部品で、更新のたびに入れ替わるのが普通（データは持たない）
-          npx cdk deploy DiagramDrill --require-approval="$APPROVAL" --allow-change='destructive=AWS::Lambda::LayerVersion'
+          # 次の2つは CDK の部品で、更新のたびに「置き換えの可能性あり」と出るのが普通なので止めない
+          # - LayerVersion: データは持たない
+          # - CDKBucketDeployment: 画面のファイルを S3 に写す部品。S3 バケットそのものの置き換えや削除は、これとは別に止まる
+          npx cdk deploy DiagramDrill --require-approval="$APPROVAL" \
+            --allow-change='destructive=AWS::Lambda::LayerVersion' \
+            --allow-change='destructive=Custom::CDKBucketDeployment'
