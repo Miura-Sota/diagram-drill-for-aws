@@ -41,6 +41,14 @@ const files = api(`pulls/${pr.number}/files?per_page=100`);
 const outside = files.filter((f) => !ALLOWED.includes(f.filename) || f.status !== 'modified');
 if (outside.length > 0) hold(`お題作りで触らないファイルがあります（${outside.map((f) => f.filename).join('、')}）`);
 
+// README で変えてよいのは、お題の表の行の追加、問題数、「分かっている抜け」だけ。リンクは足せない
+const readme = files.find((f) => f.filename === 'README.md');
+if (readme) {
+  const changed = (readme.patch ?? '').split('\n').filter((l) => /^[+-]/.test(l));
+  const allowed = (l) => /^\+\| [123] \| [^|]+ \| [^|]+ \|$/.test(l) || /^[+-]いまは\d+問。/.test(l) || /^[+-]- 分かっている抜け: /.test(l);
+  if (changed.length === 0 || !changed.every((l) => allowed(l) && !(l.startsWith('+') && /https?:|\]\(/.test(l)))) hold('README で、お題の表・問題数・「分かっている抜け」のほかが変わっています');
+}
+
 // 2. 決まった場所に足しただけか。中身を動かさず、文字だけで比べる（マージの権限があるので、PRのコードは実行しない）
 const base = pr.merged ? pr.base.sha : api(`compare/main...${sha}`).merge_base_commit.sha;
 const read = (path, ref) => execFileSync('gh', ['api', `repos/${REPO}/contents/${path}?ref=${ref}`, '-H', 'Accept: application/vnd.github.raw+json'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
@@ -72,7 +80,11 @@ function idsOf(text) {
   for (const [i, token] of tokens.entries()) {
     if (depth === 0 && token !== '{' && token !== ',') return null;
     if (depth === 0 && token === '{') count++;
-    if (depth === 1 && token === 'id' && tokens[i + 1] === ':') ids.push(tokens[i + 2].slice(1, -1));
+    if (depth === 1 && token === 'id' && tokens[i + 1] === ':') {
+      const value = tokens[i + 2] ?? '';
+      if (!value.startsWith("'")) return null;
+      ids.push(value.slice(1, -1));
+    }
     if ('{[('.includes(token)) depth++;
     if ('}])'.includes(token)) depth--;
   }
