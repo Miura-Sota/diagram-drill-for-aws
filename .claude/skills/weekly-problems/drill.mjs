@@ -1,7 +1,7 @@
 // お題作りで使う道具。使い方は同じフォルダの SKILL.md。
 // 動かし方: npx tsx .claude/skills/weekly-problems/drill.mjs <show|score> <お題のid> [図のファイル]
 import { readFile } from 'node:fs/promises';
-import { SERVICES, findProblem, findService, graphOf, scoreProblem } from '../../../packages/shared/src/index.ts';
+import { findProblem, findService, graphOf, scoreProblem } from '../../../packages/shared/src/index.ts';
 
 const [command, id, file] = process.argv.slice(2);
 const stop = (message) => {
@@ -30,17 +30,22 @@ function show() {
 }
 
 /** 書き間違いのまま採点して「採点がおかしい」と誤解しないよう、先に形を確かめる */
-function mistakes({ nodes, edges }) {
-  if (!Array.isArray(nodes) || !Array.isArray(edges)) return ['nodes と edges がありません'];
+function mistakes(answer) {
+  const { nodes, edges } = answer ?? {};
+  const isNode = (n) => Array.isArray(n) && typeof n[0] === 'string' && typeof n[1] === 'string' && (n[2] === undefined || Array.isArray(n[2]));
+  const isEdge = (e) => Array.isArray(e) && e.length === 2;
+  if (!Array.isArray(nodes) || !nodes.every(isNode)) return ['nodes は [["id", "サービス", ["設定"]], …] の形で書いてください'];
+  if (!Array.isArray(edges) || !edges.every(isEdge)) return ['edges は [["始点のid", "終点のid"], …] の形で書いてください'];
   const ids = new Set(nodes.map(([nodeId]) => nodeId));
   return [
     ...(ids.size === nodes.length ? [] : ['アイコンのidが重なっています']),
     ...nodes.flatMap(([nodeId, serviceId, options = []]) => {
       if (!problem.palette.includes(serviceId)) return [`${nodeId}: ${serviceId} はこのお題では使えません`];
-      const known = SERVICES.find((s) => s.id === serviceId).options.map((o) => o.id);
+      const known = findService(serviceId).options.map((o) => o.id);
       return options.filter((o) => !known.includes(o)).map((o) => `${nodeId}: ${serviceId} に ${o} という設定はありません`);
     }),
     ...edges.flat().filter((nodeId) => !ids.has(nodeId)).map((nodeId) => `矢印の先の ${nodeId} がありません`),
+    ...edges.filter(([a, b]) => a === b).map(([a]) => `${a} から自分自身への矢印があります（画面では描けません）`),
   ];
 }
 
@@ -53,7 +58,7 @@ async function score() {
     const wrong = mistakes(answer);
     if (wrong.length > 0) {
       ok = false;
-      console.log(`書き間違い  ${answer.name}\n${wrong.map((w) => `  - ${w}`).join('\n')}`);
+      console.log(`書き間違い  ${answer?.name ?? '名前なし'}\n${wrong.map((w) => `  - ${w}`).join('\n')}`);
       continue;
     }
     const result = scoreProblem(graphOf(answer.nodes, answer.edges), problem);

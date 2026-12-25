@@ -1,7 +1,7 @@
 // 週1回のお題作り（.claude/skills/weekly-problems）のPRを、条件がすべてそろったときだけマージする。
 // 判断はAIに任せず、ここに書いた条件だけで決める。条件は CLAUDE.md の「マージの方針」と同じか、それより厳しい。
 //
-// 試すだけ（マージしない）: node .github/scripts/merge-problems.mjs <PRの枝> --dry-run
+// 試すだけ（マージしない。マージ済みのPRでも試せる）: node .github/scripts/merge-problems.mjs <PRの枝> --dry-run
 import { execFileSync } from 'node:child_process';
 
 const REPO = process.env.GITHUB_REPOSITORY ?? 'Miura-Sota/diagram-drill-for-aws';
@@ -24,33 +24,66 @@ const hold = (reason) => {
   console.log(`マージしません: ${reason}`);
   process.exit(0);
 };
-const removedLines = (file) => (file.patch ?? '').split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1));
 
 if (!branch) throw new Error('PRの枝の名前を指定してください');
 if (!branch.startsWith(PREFIX) && !dryRun) hold(`${PREFIX} で始まる枝ではありません`);
 
 const owner = REPO.split('/')[0];
-const [found] = api(`pulls?state=open&base=main&head=${owner}:${encodeURIComponent(branch)}`);
-if (!found) hold('main 向けの開いているPRがありません');
+const [found] = api(`pulls?state=${dryRun ? 'all' : 'open'}&base=main&head=${owner}:${encodeURIComponent(branch)}`);
+if (!found) hold('main 向けのPRがありません');
 const pr = api(`pulls/${found.number}`);
 const sha = pr.head.sha;
 if (pr.draft) hold('下書きのPRです');
 if (pr.head.repo?.full_name !== pr.base.repo.full_name) hold('ほかのリポジトリからのPRです');
 
-// 1. 触ってよいファイルだけか。公開済みのお題とそのテストを、書き換えたり消したりしていないか
+// 1. 触ってよいファイルだけか
 const files = api(`pulls/${pr.number}/files?per_page=100`);
 const outside = files.filter((f) => !ALLOWED.includes(f.filename) || f.status !== 'modified');
 if (outside.length > 0) hold(`お題作りで触らないファイルがあります（${outside.map((f) => f.filename).join('、')}）`);
-const problems = files.find((f) => f.filename === PROBLEMS);
-if (!problems?.patch) hold('お題が増えていないか、変更が大きすぎて中身を確かめられません');
-if (problems.deletions > 0) hold('公開済みのお題か用語の行が変わっています');
-const tests = files.find((f) => f.filename === TESTS);
-if (!tests?.patch) hold('テストが増えていないか、変更が大きすぎて中身を確かめられません');
-// 「お題は N 問以上」の数字だけは書き換えてよい
-const changedTests = removedLines(tests).filter((l) => !/^\s*(it\('問題は\d+問以上', \(\) => \{|expect\(PROBLEMS\.length\)\.toBeGreaterThanOrEqual\(\d+\);)$/.test(l));
-if (changedTests.length > 0) hold('今あるテストの行が変わっています');
 
-// 2. いまの中身に対する3つの確認が、すべて成功しているか
+// 2. 決まった場所に足しただけか。中身を動かさず、文字だけで比べる（マージの権限があるので、PRのコードは実行しない）
+const base = pr.merged ? pr.base.sha : api(`compare/main...${sha}`).merge_base_commit.sha;
+const read = (path, ref) => execFileSync('gh', ['api', `repos/${REPO}/contents/${path}?ref=${ref}`, '-H', 'Accept: application/vnd.github.raw+json'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
+/** marks の直前に足した分だけを返す。ほかの場所が1文字でも変わっていたら null */
+function insertions(before, after, marks) {
+  const added = [];
+  let rest = after;
+  let from = 0;
+  for (const mark of marks) {
+    const at = before.indexOf(mark, from);
+    if (at < 0 || before.indexOf(mark, at + 1) >= 0) throw new Error(`足す場所の目印が1つに決まりません: ${mark.trim()}`);
+    const kept = before.slice(from, at);
+    if (!rest.startsWith(kept)) return null;
+    rest = rest.slice(kept.length);
+    const end = rest.indexOf(mark);
+    if (end < 0) return null;
+    added.push(rest.slice(0, end));
+    rest = rest.slice(end);
+    from = at;
+  }
+  return rest === before.slice(from) ? added : null;
+}
+const lines = (text) => text.split('\n').filter((l) => l !== '');
+const idsOf = (text) => [...text.matchAll(/^    id: '([^']+)',$/gm)].map((m) => m[1]);
+
+const oldProblems = read(PROBLEMS, base);
+const problems = insertions(oldProblems, read(PROBLEMS, sha), ['} as const satisfies Record<string, string>;\n', '];\n\n/** Map なので']);
+if (!problems) hold('公開済みのお題や用語など、足してよい場所のほかが変わっています');
+const [newTerms, newProblems] = problems;
+if (!lines(newTerms).every((l) => /^  (?:'[^'\\]+'|[^\s'":]+): '[^'\\]*',$/.test(l))) hold('用語の書き方が決まりと違います');
+if (!lines(newProblems).every((l) => l.startsWith('  '))) hold('お題のほかのコードが足されています');
+const added = idsOf(newProblems);
+if (added.length < 1 || added.length > 2 || (newProblems.match(/^  \{$/gm) ?? []).length !== added.length) hold('足すお題は1〜2問だけです');
+const known = idsOf(oldProblems);
+if (new Set([...known, ...added]).size !== known.length + added.length) hold('お題のidが重なっています');
+
+// 「お題は N 問以上」の数字だけは変わってよいので、そろえてから比べる
+const plain = (text) => text.replace(/問題は\d+問以上/, '問題はN問以上').replace(/toBeGreaterThanOrEqual\(\d+\);\n  \}\);\n\n  it\('IDが/, "toBeGreaterThanOrEqual(N);\n  });\n\n  it('IDが");
+const tests = insertions(plain(read(TESTS, base)), plain(read(TESTS, sha)), ['};\n\n/** 模範解答の補足', '};\n\nconst cases =']);
+if (!tests) hold('今あるテストが変わっています');
+if (!tests.every((t) => lines(t).every((l) => l.startsWith('  ')) && added.every((id) => t.includes(`\n  '${id}': [`) || t.startsWith(`  '${id}': [`)))) hold('足したお題の、崩した図か別解のテストがありません');
+
+// 3. いまの中身に対する3つの確認が、すべて成功しているか
 const { workflow_runs: runs } = api(`actions/runs?head_sha=${sha}&event=pull_request&per_page=100`);
 const latest = (path) => runs.filter((r) => r.path.split('@')[0] === path).sort((a, b) => b.run_number - a.run_number)[0];
 for (const path of WORKFLOWS) {
@@ -60,12 +93,17 @@ for (const path of WORKFLOWS) {
   if (run.conclusion !== 'success') hold(`${run.name} が成功していません（${run.conclusion}）`);
 }
 
-// 3. いまの中身に対する自動レビューの判定。前のプッシュへのコメントは数えない
-const startedAt = Date.parse(latest(REVIEW).run_started_at);
-const verdict = api(`issues/${pr.number}/comments?per_page=100&since=${new Date(startedAt).toISOString()}`)
-  .filter((c) => c.user.login === 'claude[bot]' && c.user.type === 'Bot' && Date.parse(c.created_at) >= startedAt)
-  .at(-1);
-if (!verdict) hold('自動レビューの判定コメントがありません');
+// 4. いまの中身に対する自動レビューの判定。前のプッシュへのコメントは数えない
+// お題を作るセッションのコメントは本人のアカウントで付くので、claude[bot] のものはレビューだけ。
+// 念のため、レビューが動いていた間に付いた1件だけのときに限って読む
+const review = latest(REVIEW);
+const startedAt = Date.parse(review.run_started_at);
+const endedAt = Date.parse(review.updated_at);
+const verdicts = api(`issues/${pr.number}/comments?per_page=100&since=${new Date(startedAt).toISOString()}`).filter(
+  (c) => c.user.login === 'claude[bot]' && c.user.type === 'Bot' && Date.parse(c.created_at) >= startedAt && Date.parse(c.created_at) <= endedAt && c.body.includes('判定'),
+);
+if (verdicts.length !== 1) hold(`自動レビューの判定コメントが${verdicts.length}件あります（1件のときだけ読む）`);
+const [verdict] = verdicts;
 const says = (line) => verdict.body.split('\n').some((l) => l.replace(/[*\s]/g, '') === line);
 if (!says('判定:高・中の指摘なし')) hold('自動レビューの判定が「高・中の指摘なし」ではありません');
 if (!says('マージ区分:AIマージ可')) hold('自動レビューのマージ区分が「AIマージ可」ではありません');
@@ -79,5 +117,9 @@ if (dryRun) {
 api(`pulls/${pr.number}/merge`, '-X', 'PUT', '-f', 'merge_method=merge', '-f', `sha=${sha}`);
 console.log(`PR #${pr.number} をマージしました`);
 // GitHub Actions がマージしても、main のテストと公開は自動では始まらないので、ここで始める
-api('actions/workflows/ci.yml/dispatches', '-X', 'POST', '-f', 'ref=main');
+try {
+  api('actions/workflows/ci.yml/dispatches', '-X', 'POST', '-f', 'ref=main');
+} catch {
+  throw new Error('マージはできましたが、main のテストと公開を始められませんでした。Actions の画面で CI の「Run workflow」を main に対して押してください');
+}
 console.log('main のテストと公開を始めました');
