@@ -63,25 +63,47 @@ function insertions(before, after, marks) {
   }
   return rest === before.slice(from) ? added : null;
 }
-const lines = (text) => text.split('\n').filter((l) => l !== '');
 const idsOf = (text) => [...text.matchAll(/^    id: '([^']+)',$/gm)].map((m) => m[1]);
+/**
+ * データ（文字列・数・決まった名前の項目）だけでできているか。文字列とコメントを除いた残りに、
+ * 決まった名前と括弧・コンマ・コロン・数字しかなければ、式や関数は書けない
+ */
+function onlyData(text, names) {
+  const rest = text.replace(/'(?:[^'\\\n]|\\['\\n])*'|\/\/[^\n]*/g, ' ');
+  return /^[\s{}[\](),:\w-]*$/.test(rest) && (rest.match(/[A-Za-z_]\w*/g) ?? []).every((name) => names.has(name));
+}
+const PROBLEM_WORDS = new Set(
+  ('id title difficulty scenario requirements palette checks label hint rule rules type target min option from all to via through reaches ' +
+    'notReachableFrom avoiding role service anyOf modelAnswer modelAnswerNote reasons question answer points terms diagram PUBLISHER true false').split(' '),
+);
+const TEST_WORDS = new Set(['name', 'diagram', 'graphOf', 'fails']);
 
 const oldProblems = read(PROBLEMS, base);
 const problems = insertions(oldProblems, read(PROBLEMS, sha), ['} as const satisfies Record<string, string>;\n', '];\n\n/** Map なので']);
 if (!problems) hold('公開済みのお題や用語など、足してよい場所のほかが変わっています');
 const [newTerms, newProblems] = problems;
-if (!lines(newTerms).every((l) => /^  (?:'[^'\\]+'|[^\s'":]+): '[^'\\]*',$/.test(l))) hold('用語の書き方が決まりと違います');
-if (!lines(newProblems).every((l) => l.startsWith('  '))) hold('お題のほかのコードが足されています');
+if (!/^(?:  (?:'[^'\\\n]+'|[^\s'":[\]()]+): '[^'\\\n]*',\n)*$/.test(newTerms)) hold('用語の書き方が決まりと違います');
+if (!onlyData(newProblems, PROBLEM_WORDS)) hold('足したお題に、データ以外のコードが入っています');
 const added = idsOf(newProblems);
 if (added.length < 1 || added.length > 2 || (newProblems.match(/^  \{$/gm) ?? []).length !== added.length) hold('足すお題は1〜2問だけです');
 const known = idsOf(oldProblems);
-if (new Set([...known, ...added]).size !== known.length + added.length) hold('お題のidが重なっています');
+const inMain = idsOf(read(PROBLEMS, 'main'));
+if (new Set(added).size !== added.length || added.some((id) => known.includes(id) || (!pr.merged && inMain.includes(id)))) hold('お題のidが重なっています');
 
-// 「お題は N 問以上」の数字だけは変わってよいので、そろえてから比べる
-const plain = (text) => text.replace(/問題は\d+問以上/, '問題はN問以上').replace(/toBeGreaterThanOrEqual\(\d+\);\n  \}\);\n\n  it\('IDが/, "toBeGreaterThanOrEqual(N);\n  });\n\n  it('IDが");
-const tests = insertions(plain(read(TESTS, base)), plain(read(TESTS, sha)), ['};\n\n/** 模範解答の補足', '};\n\nconst cases =']);
+// 「お題は N 問以上」の数字だけは変わってよいので、問題数と合うことを確かめ、そろえてから比べる
+const COUNT = /it\('問題は(\d+)問以上', \(\) => \{\n    expect\(PROBLEMS\.length\)\.toBeGreaterThanOrEqual\((\d+)\);/;
+const oldTests = read(TESTS, base);
+const newTests = read(TESTS, sha);
+const [, inName, inCheck] = newTests.match(COUNT) ?? [];
+const total = known.length + added.length;
+if (!COUNT.test(oldTests) || Number(inName) !== total || Number(inCheck) !== total) hold(`テストの「N問以上」を${total}にしてください`);
+const tests = insertions(oldTests.replace(COUNT, 'N'), newTests.replace(COUNT, 'N'), ['};\n\n/** 模範解答の補足', '};\n\nconst cases =']);
 if (!tests) hold('今あるテストが変わっています');
-if (!tests.every((t) => lines(t).every((l) => l.startsWith('  ')) && added.every((id) => t.includes(`\n  '${id}': [`) || t.startsWith(`  '${id}': [`)))) hold('足したお題の、崩した図か別解のテストがありません');
+for (const text of tests) {
+  if (!onlyData(text, TEST_WORDS)) hold('足したテストに、図のデータ以外のコードが入っています');
+  const names = [...text.matchAll(/^  '([^']+)': \[$/gm)].map((m) => m[1]);
+  if (names.join() !== added.join()) hold('足したお題の、崩した図か別解のテストがありません（お題と同じ順に書きます）');
+}
 
 // 3. いまの中身に対する3つの確認が、すべて成功しているか
 const { workflow_runs: runs } = api(`actions/runs?head_sha=${sha}&event=pull_request&per_page=100`);
