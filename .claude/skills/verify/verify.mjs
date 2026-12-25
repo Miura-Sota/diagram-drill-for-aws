@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants } from 'node:zlib';
+import { checkLayouts } from './layout.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const WEB = path.join(REPO, 'apps/web');
@@ -19,6 +20,9 @@ const { values: args } = parseArgs({
     view: { type: 'string', default: 'all' },
     problem: { type: 'string', default: 'static-site' },
     speed: { type: 'boolean', default: false },
+    strict: { type: 'boolean', default: false },
+    layout: { type: 'boolean', default: false },
+    live: { type: 'string' },
     shots: { type: 'boolean', default: false },
     out: { type: 'string', default: path.join(tmpdir(), 'diagram-drill-verify') },
   },
@@ -97,11 +101,11 @@ function findChrome() {
 }
 
 /** ふだんの Chrome とは別の、空のプロファイルで開く。外のサイトにはつながらないようにする */
-async function launch(profile) {
+async function launch(profile, allow) {
   const chrome = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--disable-background-networking', '--hide-scrollbars', '--lang=ja',
-    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost', 'about:blank',
+    `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost${allow ? ` , EXCLUDE ${allow}` : ''}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const ws = await new Promise((resolve, reject) => {
     let log = '';
@@ -430,42 +434,93 @@ async function measure(page, view, url, shared) {
 
 const ids = args.view === 'all' ? Object.keys(VIEWS) : [args.view];
 if (!ids.every((id) => Object.hasOwn(VIEWS, id))) throw new Error('--view は pc / phone / all のどれか');
+const live = args.live && new URL(args.live);
+if (live && live.protocol !== 'https:') throw new Error('--live には https:// で始まるアドレスを渡す');
+const mark = { ok: 'OK', ng: 'NG', skip: '--' };
 const work = await mkdtemp(path.join(tmpdir(), 'verify-'));
 let site;
 let browser;
 let failed = 0;
+
+/** 同時に動かす数を決めて、順に片付ける */
+async function pool(size, jobs) {
+  const out = [];
+  const queue = [...jobs.entries()];
+  await Promise.all(Array.from({ length: size }, async () => {
+    for (let job; (job = queue.shift()); ) out[job[0]] = await job[1]();
+  }));
+  return out;
+}
+
+async function showSpeed(shared) {
+  // 速さは互いに邪魔しないよう、1つずつ測る
+  for (const id of ids) {
+    const view = { id, ...VIEWS[id] };
+    const once = async () => measure(await openPage(browser, view, 4), view, site.url, shared);
+    const slow = (out) => out.rows.filter((r) => r.goal && r.median > r.goal);
+    let out = await once();
+    // 測るたびに揺れるので、目標より遅いときはもう一度測ってから決める
+    const again = args.strict && slow(out).length > 0;
+    if (again) out = await once();
+    console.log(`\n■ ${view.name}（${view.width}×${view.height}、${view.mbps}Mbps・往復${view.rtt}ms、CPU ${view.cpu === 1 ? 'そのまま' : `1/${view.cpu}`}） お題: ${out.problem.title}${again ? '（目標より遅かったので測り直した結果）' : ''}`);
+    for (const r of out.rows) {
+      const goal = r.goal ? `、目標 ${r.goal}ms ${r.median <= r.goal ? '以内' : '【目標より遅い】'}` : '';
+      console.log(`  ${r.name}: ${r.median}ms（5回の中央値。いちばん遅い回 ${r.max}ms${goal}）`);
+    }
+    if (args.strict) failed += slow(out).length;
+  }
+}
+
+async function showLayout(shared) {
+  for (const { view, count, problems } of await checkLayouts((view) => openPage(browser, view, 2), site.url, shared)) {
+    console.log(`\n■ 幅${view.width}px: ${count}画面${problems.length ? '' : ' OK'}`);
+    for (const p of problems) console.log(`  NG ${p}`);
+    failed += problems.length;
+  }
+}
+
+async function showFlow(shared) {
+  const problems = args.problem === 'all' ? shared.PROBLEMS : [shared.findProblem(args.problem)];
+  if (!problems[0]) throw new Error(`お題がありません: ${args.problem}（${shared.PROBLEMS.map((p) => p.id).join(', ')}）`);
+  const jobs = problems.flatMap((problem) => ids.map((id) => async () => {
+    const view = { id, ...VIEWS[id] };
+    const page = await openPage(browser, view, live ? 4 : 1);
+    return { view, problem, out: await flow(page, view, site.url, shared, problem) };
+  }));
+  for (const { view, problem, out } of await pool(4, jobs)) {
+    const ng = out.filter((r) => r.state === 'ng').length;
+    console.log(`\n■ ${view.name}（${view.width}×${view.height}） お題: ${problem.title}`);
+    // 全問のときは、だめだったお題だけ細かく出す
+    if (problems.length > 1 && ng === 0) console.log(`  OK ${out.length}項目`);
+    else for (const r of out) console.log(`  ${mark[r.state]} ${r.name}${r.state === 'skip' ? '（前の失敗のため未確認）' : r.note ? `: ${r.note}` : ''}`);
+    failed += ng;
+  }
+}
+
+/** 公開中のサイトの返事。画面からは分からない、守りの設定（CSP など）が外れていないかも見る */
+async function showLive() {
+  const res = await fetch(live, { redirect: 'manual', signal: AbortSignal.timeout(20000) }).catch((e) => ({ status: `つながらない（${e.cause?.code ?? e.message}）`, headers: new Headers() }));
+  const missing = ['content-security-policy', 'strict-transport-security', 'x-content-type-options'].filter((h) => !res.headers.get(h));
+  const rows = [
+    { name: 'サイトが返事をする', ok: res.status === 200, note: String(res.status) },
+    { name: '守りの設定（CSP など）が付いている', ok: missing.length === 0, note: missing.length ? `${missing.join('、')} がない` : '' },
+  ];
+  console.log(`\n■ 公開中のサイト（${live.host}）`);
+  for (const r of rows) console.log(`  ${r.ok ? 'OK' : 'NG'} ${r.name}${r.note ? `: ${r.note}` : ''}`);
+  failed += rows.filter((r) => !r.ok).length;
+}
+
 try {
-  const chrome = launch(path.join(work, 'profile'));
+  if (live) await showLive();
+  const chrome = launch(path.join(work, 'profile'), live?.hostname);
   chrome.catch(() => {});
   const shared = await prepare(path.join(work, 'dist'));
   browser = await chrome;
-  site = await serve(path.join(work, 'dist'));
-  const problem = shared.findProblem(args.problem);
-  if (!problem) throw new Error(`お題がありません: ${args.problem}（${shared.PROBLEMS.map((p) => p.id).join(', ')}）`);
-  const each = async (id) => {
-    const view = { id, ...VIEWS[id] };
-    const page = await openPage(browser, view, args.speed ? 4 : 1);
-    return { view, out: args.speed ? await measure(page, view, site.url, shared) : await flow(page, view, site.url, shared, problem) };
-  };
-  // 速さは互いに邪魔しないよう1つずつ、操作の確認は同時に
-  const all = [];
-  if (args.speed) for (const id of ids) all.push(await each(id));
-  else all.push(...(await Promise.all(ids.map(each))));
-
-  for (const { view, out } of all) {
-    if (args.speed) {
-      console.log(`\n■ ${view.name}（${view.width}×${view.height}、${view.mbps}Mbps・往復${view.rtt}ms、CPU ${view.cpu === 1 ? 'そのまま' : `1/${view.cpu}`}） お題: ${out.problem.title}`);
-      for (const r of out.rows) {
-        const goal = r.goal ? `、目標 ${r.goal}ms ${r.median <= r.goal ? '以内' : '【目標より遅い】'}` : '';
-        console.log(`  ${r.name}: ${r.median}ms（5回の中央値。いちばん遅い回 ${r.max}ms${goal}）`);
-      }
-    } else {
-      console.log(`\n■ ${view.name}（${view.width}×${view.height}） お題: ${problem.title}`);
-      for (const r of out) console.log(`  ${{ ok: 'OK', ng: 'NG', skip: '--' }[r.state]} ${r.name}${r.state === 'skip' ? '（前の失敗のため未確認）' : r.note ? `: ${r.note}` : ''}`);
-      failed += out.filter((r) => r.state === 'ng').length;
-    }
-  }
-  if (!args.speed) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
+  site = live ? { url: live.href, close: () => {} } : await serve(path.join(work, 'dist'));
+  if (args.speed) await showSpeed(shared);
+  else if (args.layout) await showLayout(shared);
+  else await showFlow(shared);
+  if (!args.speed || args.strict) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
   if (args.shots) console.log(`画面の写真: ${args.out}`);
 } catch (e) {
   if (!(e instanceof Fail)) throw e;
