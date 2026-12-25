@@ -1148,12 +1148,12 @@ export const PROBLEMS: Problem[] = [
       {
         id: 'archive',
         label: '集めたログを、長く残す保管先へ送っている',
-        hint: '監視サービスからオブジェクトストレージへ、ログが届く経路がありません。通知サービスの先につなぐと、残るのは通知だけです',
+        hint: '監視サービスからオブジェクトストレージへ、ログが届く経路がありません。通知サービスや担当者の先につなぐと、残るのは通知だけです',
         rule: {
           type: 'allOf',
           rules: [
             { type: 'path', from: { service: 'ec2' }, to: { role: 'object-storage' }, via: [{ role: 'monitoring' }] },
-            { type: 'noDirectEdge', from: { role: 'pubsub' }, to: { anyOf: [{ role: 'object-storage' }, { role: 'stream-delivery' }, { role: 'stream' }] } },
+            { type: 'noDirectEdge', from: { anyOf: [{ role: 'pubsub' }, { role: 'client' }] }, to: { anyOf: [{ role: 'object-storage' }, { role: 'stream-delivery' }, { role: 'stream' }] } },
           ],
         },
       },

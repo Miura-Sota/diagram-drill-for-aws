@@ -523,6 +523,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['archive'],
     },
     {
+      name: '通知を受けた担当者の先に、Firehoseをつなぐ',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['ops', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['archive'],
+    },
+    {
       name: 'LambdaがログをKinesisへ運ぶ',
       diagram: graphOf(
         [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fn', 'lambda'], ['ks', 'kinesis'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
