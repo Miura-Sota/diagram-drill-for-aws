@@ -489,6 +489,151 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['pay-per-use'],
     },
   ],
+  'server-log-archive': [
+    {
+      name: 'サーバーからS3へ直接コピーする',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['ec2', 's3']],
+      ),
+      fails: ['archive', 'no-program'],
+    },
+    {
+      name: 'Lambdaがログを読み出してS3へ運ぶ',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fn', 'lambda'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fn'], ['fn', 's3']],
+      ),
+      fails: ['no-program'],
+    },
+    {
+      name: 'Firehoseを描いても、LambdaがS3へ運んでいる',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['fn', 'lambda'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fh'], ['fh', 'fn'], ['fn', 's3']],
+      ),
+      fails: ['no-program'],
+    },
+    {
+      name: '通知サービスの先にFirehoseをつなぎ、残るのは通知だけ',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['sns', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['archive'],
+    },
+    {
+      name: '通知を受けた担当者の先に、Firehoseをつなぐ',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['ops', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['archive'],
+    },
+    {
+      name: 'LambdaがログをKinesisへ運ぶ',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fn', 'lambda'], ['ks', 'kinesis'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fn'], ['fn', 'ks'], ['ks', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['no-program'],
+    },
+    {
+      name: 'CloudWatchからS3へ書き出すだけ',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 's3']],
+      ),
+      fails: ['no-program'],
+    },
+    {
+      name: 'サーバーとつながっていないCloudWatchに、飾りのLambdaからログを送る',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['fn', 'lambda'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['fn', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['collect', 'alarm', 'notify', 'archive', 'lifecycle'],
+    },
+    {
+      name: '孤立したS3にだけライフサイクル、通知サービスの先に担当者がいない',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3'], ['s3b', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['cw', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['notify', 'lifecycle'],
+    },
+  ],
+  'lottery-entry-buffer': [
+    {
+      name: '申し込みのたびに、APIの処理がDBへ直接書く（キューなし）',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['fn', 'lambda'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'fn'], ['fn', 'db']],
+      ),
+      fails: ['buffer', 'smooth', 'dlq'],
+    },
+    {
+      name: 'キューにも入れるが、受け付けた処理がDBにも直接書く',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['fn', 'lambda'], ['q', 'sqs', ['dlq']], ['fn2', 'lambda'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'fn'], ['fn', 'q'], ['q', 'fn2'], ['fn2', 'db'], ['fn', 'db']],
+      ),
+      fails: ['smooth'],
+    },
+    {
+      name: 'キューからDBへ直接つなぐ',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['fn', 'lambda'], ['q', 'sqs', ['dlq']], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'fn'], ['fn', 'q'], ['q', 'db']],
+      ),
+      fails: ['record'],
+    },
+    {
+      name: '記録する処理が無く、キューからDBへ直接つなぐ',
+      diagram: graphOf([['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs', ['dlq']], ['db', 'rds']], [['u', 'w'], ['w', 'api'], ['api', 'q'], ['q', 'db']]),
+      fails: ['record'],
+    },
+    {
+      name: 'キューの次にロードバランサーを置く',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs', ['dlq']], ['alb', 'alb'], ['ecs', 'ecs'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'q'], ['q', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
+      ),
+      fails: ['record'],
+    },
+    {
+      name: '入口からDBへも直接つなぐ',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs', ['dlq']], ['fn', 'lambda'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'db'], ['api', 'db']],
+      ),
+      fails: ['smooth', 'db-private'],
+    },
+    {
+      name: 'WAFを通る道のほかに、APIへ直接届く道がある',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs', ['dlq']], ['fn', 'lambda'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['u', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'db']],
+      ),
+      fails: ['waf'],
+    },
+    {
+      name: '失敗した分を、同じキューへ戻すだけ',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs'], ['fn', 'lambda'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'q'], ['fn', 'db']],
+      ),
+      fails: ['dlq'],
+    },
+    {
+      name: 'つながっていないキューにだけDLQ、記録先はキャッシュ',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs'], ['q2', 'sqs', ['dlq']], ['fn', 'lambda'], ['c', 'elasticache'], ['db', 'rds']],
+        [['u', 'w'], ['w', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'c']],
+      ),
+      fails: ['record', 'dlq'],
+    },
+  ],
 };
 
 /** 模範解答の補足（modelAnswerNote）で挙げた別解。満点になること */
@@ -713,13 +858,45 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
   ],
+  'server-log-archive': [
+    {
+      name: 'CloudWatchとFirehoseの間にKinesisを挟む',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['ks', 'kinesis'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'ks'], ['ks', 'fh'], ['fh', 's3']],
+      ),
+    },
+    {
+      name: '通知の文面をLambdaで整えてから送る',
+      diagram: graphOf(
+        [['ec2', 'ec2'], ['cw', 'cloudwatch', ['alarm']], ['fn', 'lambda'], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['ec2', 'cw'], ['cw', 'fn'], ['fn', 'sns'], ['sns', 'ops'], ['cw', 'fh'], ['fh', 's3']],
+      ),
+    },
+  ],
+  'lottery-entry-buffer': [
+    {
+      name: '入力を確かめるLambdaを挟み、デッドレターキューを別のSQSとして描く',
+      diagram: graphOf(
+        [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['fn', 'lambda'], ['q', 'sqs'], ['dead', 'sqs'], ['fn2', 'lambda'], ['db', 'aurora']],
+        [['u', 'w'], ['w', 'api'], ['api', 'fn'], ['fn', 'q'], ['q', 'fn2'], ['q', 'dead'], ['fn2', 'db']],
+      ),
+    },
+    {
+      name: 'CloudFrontとWAFを前に置き、ALBとECSで受けて、別のECSが記録する',
+      diagram: graphOf(
+        [['u', 'user'], ['cf', 'cloudfront'], ['w', 'waf'], ['alb', 'alb'], ['web', 'ecs'], ['q', 'sqs', ['dlq']], ['worker', 'ecs'], ['db', 'rds']],
+        [['u', 'cf'], ['cf', 'w'], ['w', 'alb'], ['alb', 'web'], ['web', 'q'], ['q', 'worker'], ['worker', 'db']],
+      ),
+    },
+  ],
 };
 
 const cases = PROBLEMS.map((p) => [p.id, p] as const);
 
 describe('問題データ', () => {
-  it('問題は15問以上', () => {
-    expect(PROBLEMS.length).toBeGreaterThanOrEqual(15);
+  it('問題は17問以上', () => {
+    expect(PROBLEMS.length).toBeGreaterThanOrEqual(17);
   });
 
   it('IDが重複しない', () => {

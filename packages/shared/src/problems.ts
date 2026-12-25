@@ -1128,6 +1128,202 @@ export const PROBLEMS: Problem[] = [
       },
     ],
   },
+  {
+    id: 'server-log-archive',
+    title: 'サーバーのログを集めて残す',
+    difficulty: 1,
+    scenario: '社内の業務システムをEC2数台で動かしている。ログは各サーバーの中にしかなく、調べるときは1台ずつ入って探している。先月はサーバーが壊れ、原因を調べるためのログも一緒になくなった。',
+    requirements: [
+      'サーバーが壊れても残るように、ログを監視サービスに集めて、まとめて検索したい',
+      '「ERROR」と書かれた行が急に増えたら、担当者にメールで知らせたい',
+      'ログは社内の決まりで5年残す。古いものはめったに見ないので、自動で安い保管先へ移したい',
+      '集めたログは、監視サービスから保管先へ自動で流し続けたい。運ぶプログラムは作りたくない',
+    ],
+    palette: ['user', 'ec2', 'cloudwatch', 'sns', 'firehose', 'kinesis', 'lambda', 's3', 'dynamodb', 'rds'],
+    checks: [
+      // 始点は、ログを出すサーバーそのもの。役割（コンピュート）にすると、飾りのLambdaから始まる図でも合格してしまう
+      { id: 'collect', label: 'サーバーのログを、外の監視サービスに集めている', hint: 'サーバー（EC2）から監視サービスへの経路がありません', rule: { type: 'path', from: { service: 'ec2' }, to: { role: 'monitoring' } } },
+      { id: 'alarm', label: 'エラーが増えたらアラームが鳴る', hint: '監視サービスにアラームが設定されていません', rule: { type: 'option', target: { role: 'monitoring' }, option: 'alarm', from: { service: 'ec2' } } },
+      { id: 'notify', label: 'アラームから担当者へ通知している', hint: '監視サービス→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { service: 'ec2' }, to: { role: 'client' }, via: [{ role: 'monitoring' }, { role: 'pubsub' }] } },
+      {
+        id: 'archive',
+        label: '集めたログを、長く残す保管先へ送っている',
+        hint: '監視サービスからオブジェクトストレージへ、ログが届く経路がありません。通知サービスや担当者の先につなぐと、残るのは通知だけです',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { service: 'ec2' }, to: { role: 'object-storage' }, via: [{ role: 'monitoring' }] },
+            { type: 'noDirectEdge', from: { anyOf: [{ role: 'pubsub' }, { role: 'client' }] }, to: { anyOf: [{ role: 'object-storage' }, { role: 'stream-delivery' }, { role: 'stream' }] } },
+          ],
+        },
+      },
+      {
+        id: 'no-program',
+        label: '保管先へは、運ぶプログラムを作らずに流している',
+        hint: '配信サービス（Firehose）を通らずに保管先へ届く経路があるか、Lambdaがログを運んでいます。監視サービスからの書き出しは、続けて残す使い方には向きません',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'mustPass', from: { service: 'ec2' }, to: { role: 'object-storage' }, through: { role: 'stream-delivery' } },
+            { type: 'noDirectEdge', from: { role: 'serverless' }, to: { anyOf: [{ role: 'object-storage' }, { role: 'stream-delivery' }, { role: 'stream' }] } },
+          ],
+        },
+      },
+      { id: 'lifecycle', label: '古いログを自動で安い保管先へ移している', hint: 'オブジェクトストレージにライフサイクルルールが設定されていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'lifecycle', from: { service: 'ec2' } } },
+    ],
+    modelAnswer: diagram(
+      [
+        ['ec2', 'ec2', 20, 180],
+        ['cw', 'cloudwatch', 220, 180, ['alarm']],
+        ['sns', 'sns', 420, 60],
+        ['ops', 'user', 620, 60],
+        ['fh', 'firehose', 420, 300],
+        ['s3', 's3', 620, 300, ['lifecycle']],
+      ],
+      [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fh'], ['fh', 's3']],
+    ),
+    modelAnswerNote:
+      'サーバーには、ログを送るソフト（CloudWatchエージェント）を入れます。「ERROR」の行は、CloudWatchの設定（メトリクスフィルター）で数えて、アラームにします。集めたログは、届いたそばからFirehoseへ渡す設定ができ、FirehoseがS3へ書き込みます。CloudWatchからS3へ書き出す機能もありますが、1回ずつの作業で、続けて残す使い方はAWSもすすめていません。ログを分析にも使うなら、CloudWatchとFirehoseの間にKinesis Data Streamsを挟む形もあります。',
+    reasons: [
+      {
+        id: 'outside',
+        question: 'ログを、サーバーの中に置いたままにしないのはなぜですか',
+        answer:
+          'サーバーと一緒になくなるからです。故障や台数の入れ替えでサーバーが消えると、原因を調べる手がかりも消えます。外に集めておけば、何台分でもまとめて検索できます。もし誰かに侵入されても、送り終えたログは、そのサーバーからは消せないようにしておけます。',
+        points: ['ログがいちばん要るのは、サーバーに何かあったときだということ', 'サーバーが複数あるときの探しやすさ'],
+        terms: [],
+      },
+      {
+        id: 'two-places',
+        question: '5年分のログを、検索に使う場所にすべて置いておかないのはなぜですか。残す期間はどう決めますか',
+        answer:
+          '長く置くほど、保管の費用が増えるからです。よく調べる直近の分だけを検索できる所に置き、たとえば30日で消します。古い分はS3に残し、日数がたったら安い保管先へ移します。いちばん安い所は、取り出すのに半日ほどかかることがあるので、急いで見たい期間の分は移しません。',
+        points: ['よく見る期間と、残す決まりの期間を分けて考えること', '安い保管先ほど、取り出すのに時間がかかること'],
+        terms: [],
+      },
+      {
+        id: 'too-many-alerts',
+        question: 'エラーの通知が多すぎて、だれも見なくなりました。どう直しますか',
+        answer:
+          'すぐに人が動く必要があるものだけを知らせます。1行出るたびではなく、「5分間に10件以上」のように、数と時間で決めます。急がないものは、翌朝にまとめて見ます。何もしなくてよかった通知は、そのつど条件を直します。ログが途絶えたときも、知らせるようにします。',
+        points: ['知らせるものと、あとで見ればよいものの区別', '何も届かないのは、正常とは限らないこと'],
+        terms: [],
+      },
+    ],
+  },
+  {
+    id: 'lottery-entry-buffer',
+    title: '花火大会の抽選の申し込み',
+    difficulty: 2,
+    scenario: '人気の花火大会で、有料席の抽選の申し込みをWebで受け付ける。受付を始めた直後に、ふだんの数百倍の申し込みが集中する。先着順ではないので、その場で当落を返す必要はない。',
+    requirements: [
+      '申し込みが集中しても、取りこぼさずに受け付けたい',
+      '申し込んだ人には、DBへの記録が終わるのを待たせずに「受け付けました」と返したい',
+      '申し込みは、抽選システムが使っているリレーショナルDBに記録する。DBの性能は急に上げられないので、書き込みが集中しないようにならしたい',
+      '記録に失敗した申し込みは、消さずに残して、あとから調べたい',
+      '機械で大量に送ってくる申し込みは、入口で止めたい',
+      'DBはインターネットから直接触れないようにしたい',
+    ],
+    palette: ['user', 'cloudfront', 'waf', 'apigw', 'alb', 'lambda', 'ecs', 'ec2', 'sqs', 'sns', 'elasticache', 'rds', 'aurora'],
+    checks: [
+      {
+        id: 'waf',
+        label: '機械で送られる大量の申し込みを、入口で止めている',
+        hint: 'WAFを通らずに、APIや処理へ届く経路があります。WAFは、ユーザーと入口の間の通り道として置きます',
+        // キューが無い図を重ねて減点しないよう、キューまでではなく処理かキューのどちらかまでを見る
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'compute' }, { role: 'queue' }] }, via: [{ role: 'waf' }] },
+            { type: 'mustPass', from: { role: 'client' }, to: { anyOf: [{ role: 'compute' }, { role: 'queue' }] }, through: { role: 'waf' } },
+          ],
+        },
+      },
+      {
+        id: 'buffer',
+        label: '受け付けた申し込みを、いったんキューにためている',
+        hint: 'ユーザーからAPIや処理を経由してキューへ届く経路がありません',
+        rule: { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ anyOf: [{ role: 'api' }, { role: 'compute' }] }] },
+      },
+      {
+        id: 'record',
+        label: '処理が、申し込みをリレーショナルDBに記録している',
+        hint: 'キューの次には、申し込みを取り出してリレーショナルDBに記録する処理（LambdaやECSなど）を置きましょう。矢印は、キューから処理へ、処理からDBへ向けます',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] },
+            // キューは自分から送り出さない。取り出せるのは処理だけ
+            {
+              type: 'noDirectEdge',
+              from: { role: 'queue' },
+              to: { anyOf: [{ role: 'database' }, { role: 'load-balancer' }, { role: 'api' }, { role: 'pubsub' }, { role: 'in-memory-cache' }] },
+            },
+          ],
+        },
+      },
+      { id: 'smooth', label: '集中した申し込みが、そのままDBに押し寄せない', hint: 'キューを通らずにリレーショナルDBへ届く経路があります。受け付ける処理と記録する処理は、別のアイコンに分けましょう。記録を見に行くだけの処理は、描かなくて構いません', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'rdb' }, through: { role: 'queue' } } },
+      {
+        id: 'dlq',
+        label: '記録に失敗した申し込みを残している',
+        hint: 'キューにデッドレターキューが設定されていません',
+        rule: {
+          type: 'anyOf',
+          rules: [
+            { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } },
+            // デッドレターキューを別のアイコンで描いた図と、処理から失敗した分を別のキューへ送る図
+            { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'queue' }] },
+          ],
+        },
+      },
+      {
+        id: 'db-private',
+        label: 'DBが入口から直接つながっていない',
+        hint: 'ユーザーや入口から、処理もキューも通らずにDBへ届く経路があります',
+        // キューからDBへ直接つないだ抜けは record で見るので、ここでは重ねて減点しない
+        rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { anyOf: [{ role: 'compute' }, { role: 'queue' }] } },
+      },
+    ],
+    modelAnswer: diagram(
+      [
+        ['u', 'user', 20, 180],
+        ['waf', 'waf', 200, 180],
+        ['api', 'apigw', 380, 180],
+        ['q', 'sqs', 560, 180, ['dlq']],
+        ['fn', 'lambda', 740, 180],
+        ['db', 'rds', 740, 320, ['multiAz', 'backup']],
+      ],
+      [['u', 'waf'], ['waf', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'db']],
+    ),
+    modelAnswerNote:
+      'API Gatewayは、Lambdaを挟まずにSQSへ直接メッセージを入れられます。入力の中身を確かめてから入れたいときは、間にLambdaを挟みます。デッドレターキューは、別のSQSとして描いても構いません。そこに残るのも最長14日なので、その前に調べるか、別の場所へ移します。実際のWAFはAPI Gatewayなどに「関連付け」て使うもので、図では通り道として表しています。',
+    reasons: [
+      {
+        id: 'accept-first',
+        question: '記録が終わる前に「受け付けました」と返して、問題はありませんか',
+        answer:
+          'キューに入ったのを確かめてから返せば、問題ありません。SQSは、処理が終わるまで申し込みを預かります。ただし預かる期間は初期設定で4日、長くても14日なので、その間に記録を終えます。画面には受付番号を出し、本当に記録されたかをあとで確かめられるようにします。',
+        points: ['何を確かめてから「受け付けました」と返すか', '返したあとで記録に失敗したとき、どう気づき、どう直すか'],
+        terms: [],
+      },
+      {
+        id: 'protect-db',
+        question: 'たまった申し込みを、DBに負荷をかけすぎずに記録するには、どうしますか',
+        answer:
+          '同時に動かす処理の数に上限を付けます。Lambdaは、たまった量に合わせて自動で増えるので、そのままだとDBへの接続が足りなくなります。そこで、SQSから動かす数を、DBが耐えられる数に絞ります。待ち時間は延びますが、抽選の日までに終わるかを先に計算しておきます。',
+        points: ['取り出す側が増えすぎると、キューを置いてもDBに集中すること', '上限を下げたときに、全部終わるまでの時間'],
+        terms: [],
+      },
+      {
+        id: 'double-entry',
+        question: '同じ申し込みが2件記録されてしまうのは、どんなときですか。どう防ぎますか',
+        answer:
+          '送信ボタンを2回押したときと、キューが同じメッセージを2回届けたときです。申し込みの画面を開いたときに番号を1つ決め、DBには同じ番号を1件しか入れられないようにします。2回目は「記録済み」として終わらせます。こうして、処理をべき等にします。',
+        points: ['利用者の操作と、しくみの側の、両方で起こること', '同じ申し込みかどうかを、何で見分けるか'],
+        terms: terms('べき等'),
+      },
+    ],
+  },
 ];
 
 /** Map なので "constructor" / "__proto__" などには反応しない */
