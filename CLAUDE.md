@@ -27,13 +27,13 @@ AI がマージしてよいのは**小さいPRだけ**。迷うものは持ち�
 
 - **AI がマージしてよい**: 次の変更だけでできているPR
   - 問題データの追加・修正（`packages/shared/src/problems.ts` と `packages/shared/src/problems.test.ts`）
-  - ドキュメント（`README.md`、`docs/` などの Markdown。ただし `CLAUDE.md` は除く）
+  - ドキュメント（`README.md`、`docs/` などの Markdown。ただし `CLAUDE.md` と `.claude/` は除く）
 - **持ち主がマージする**: 次を1つでも含むPR
   - 採点ロジック、型、サービス定義（`packages/shared/src/` の上記以外）
   - API（`apps/api/`）、フロントの仕組み（`apps/web/`）
   - インフラ（`infra/`）、CI・ワークフロー（`.github/`）
   - 依存関係（`package.json`、`package-lock.json`）
-  - `CLAUDE.md` 自体
+  - `CLAUDE.md` 自体と、`.claude/` の手順書・スクリプト（無人の実行がそのとおりに動くため）
 - **AI がマージする条件**（すべて満たすこと）
   - 自動レビューの判定が「高・中の指摘なし」で、マージ区分が「AIマージ可」
   - CI のテストが通っている
