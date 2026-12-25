@@ -63,7 +63,29 @@ function insertions(before, after, marks) {
   }
   return rest === before.slice(from) ? added : null;
 }
-const idsOf = (text) => [...text.matchAll(/^    id: '([^']+)',$/gm)].map((m) => m[1]);
+/** お題の並びから、1問ずつのid（いちばん外側のかっこのすぐ内側にあるもの）を取り出す。行の形には頼らない。読めない形なら null */
+function idsOf(text) {
+  const tokens = text.match(/'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*|\w+|\S/g)?.filter((t) => !t.startsWith('//')) ?? [];
+  const ids = [];
+  let depth = 0;
+  let count = 0;
+  for (const [i, token] of tokens.entries()) {
+    if (depth === 0 && token !== '{' && token !== ',') return null;
+    if (depth === 0 && token === '{') count++;
+    if (depth === 1 && token === 'id' && tokens[i + 1] === ':') ids.push(tokens[i + 2].slice(1, -1));
+    if ('{[('.includes(token)) depth++;
+    if ('}])'.includes(token)) depth--;
+  }
+  return depth === 0 && ids.length === count ? ids : null;
+}
+/** ファイル全体から、公開済みのお題のidを取り出す */
+const publishedIds = (file) => {
+  const start = 'export const PROBLEMS: Problem[] = [\n';
+  const from = file.indexOf(start);
+  const ids = from < 0 ? null : idsOf(file.slice(from + start.length, file.indexOf('];\n\n/** Map なので', from)));
+  if (!ids?.length) throw new Error('公開済みのお題を読み取れません');
+  return ids;
+};
 /**
  * データ（文字列・数・決まった名前の項目）だけでできているか。文字列とコメントを除いた残りに、
  * 決まった名前と括弧・コンマ・コロン・数字しかなければ、式や関数は書けない
@@ -85,9 +107,10 @@ const [newTerms, newProblems] = problems;
 if (!/^(?:  (?:'[^'\\\n]+'|[^\s'":[\]()]+): '[^'\\\n]*',\n)*$/.test(newTerms)) hold('用語の書き方が決まりと違います');
 if (!onlyData(newProblems, PROBLEM_WORDS)) hold('足したお題に、データ以外のコードが入っています');
 const added = idsOf(newProblems);
-if (added.length < 1 || added.length > 2 || (newProblems.match(/^  \{$/gm) ?? []).length !== added.length) hold('足すお題は1〜2問だけです');
-const known = idsOf(oldProblems);
-const inMain = idsOf(read(PROBLEMS, 'main'));
+if (!added) hold('足したお題の形が決まりと違います');
+if (added.length < 1 || added.length > 2) hold('足すお題は1〜2問だけです');
+const known = publishedIds(oldProblems);
+const inMain = publishedIds(read(PROBLEMS, 'main'));
 if (new Set(added).size !== added.length || added.some((id) => known.includes(id) || (!pr.merged && inMain.includes(id)))) hold('お題のidが重なっています');
 
 // 「お題は N 問以上」の数字だけは変わってよいので、問題数と合うことを確かめ、そろえてから比べる
