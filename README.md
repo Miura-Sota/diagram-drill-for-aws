@@ -490,3 +490,24 @@ AWS 公式アイコンを、問題で使うサービスの分だけ入れてい�
 - **`points`**: どの構成でも触れたいこと。自分の答えと見比べる目安になる
 - **用語**: 同じファイルの `TERMS` に一言の説明を足し、`terms('用語')` で付ける
 - **`id`**: 端末に残した答えの名前に使うので、公開後は変えない
+
+### 週1回、自動で増やす
+
+お題は週に1回、2問ずつ AI が増やす。手順は `.claude/skills/weekly-problems/SKILL.md` にあり、手で頼むときも同じものを使う（Claude Code で `/weekly-problems`）。
+
+1. **作る**: 今あるお題と重ならない題材を選び、問題データ・テスト・README を書く
+2. **解いて確かめる**: 別の AI が要件だけを見て解き、そのあと採点の抜け道と事実の間違いを探す
+3. **直す**: 3回まで。だめなお題は外し、報告する
+4. **マージして公開する**: `.github/workflows/merge-problems.yml` が、次の条件をすべて満たすPRだけをマージする。AI の判断ではマージしない
+   - 枝の名前が `claude/problem-loop-` で始まる
+   - 変わったのが問題データ・そのテスト・README だけで、公開済みのお題と今あるテストの行は変わっていない
+   - CI・画面の確認・自動レビューが成功し、レビューの判定が「高・中の指摘なし」「AIマージ可」
+
+止めるときは、週1回の予定を止める。マージだけを止めるなら、GitHub の Actions の画面で「お題のマージ」を Disable にする。
+
+新しいお題の図を試しに採点するには、次を使う（`show` は要件とパレットだけを出す）。
+
+```bash
+npx tsx .claude/skills/weekly-problems/drill.mjs show static-site
+npx tsx .claude/skills/weekly-problems/drill.mjs score static-site answers.json
+```

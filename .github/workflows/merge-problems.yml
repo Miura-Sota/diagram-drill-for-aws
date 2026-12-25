@@ -1,0 +1,40 @@
+name: お題のマージ
+
+# 週1回のお題作り（.claude/skills/weekly-problems）のPRだけを、テスト・画面の確認・自動レビューが
+# すべて通ったあとにマージして、公開まで進める。条件は .github/scripts/merge-problems.mjs。
+# 止めたいときは、Actions の画面でこのワークフローを Disable にする（PRは残り、手でマージできる）
+on:
+  # 3つのうち、最後に終わったもののあとで条件がそろう。動くのは、いつも main にあるこのファイルとスクリプト
+  workflow_run:
+    workflows: [CI, 画面の確認, Claude Code Review]
+    types: [completed]
+
+concurrency:
+  group: merge-problems
+
+permissions:
+  contents: read
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'claude/problem-loop-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # マージ
+      pull-requests: write # PRを読んでマージ
+      actions: write # 実行結果を読み、main のテストと公開を始める
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Merge when every condition is met
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: node .github/scripts/merge-problems.mjs "$BRANCH"
