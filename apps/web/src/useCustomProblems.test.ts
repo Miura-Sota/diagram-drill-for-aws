@@ -38,13 +38,13 @@ function container() {
 
 let now: CustomProblems;
 let root: ReturnType<typeof createRoot>;
-function Probe({ hash, onList }: { hash: string; onList: boolean }) {
-  now = useCustomProblems(hash, onList);
+function Probe({ path, onList }: { path: string; onList: boolean }) {
+  now = useCustomProblems(path, onList);
   return null;
 }
 /** 画面を出し直し、続く処理（お題の移動の間隔を含む）が終わるまで待つ */
-const show = async (hash = '#/', onList = true, wait = 5000) => {
-  await act(async () => root.render(createElement(Probe, { hash, onList })));
+const show = async (path = '/', onList = true, wait = 5000) => {
+  await act(async () => root.render(createElement(Probe, { path, onList })));
   await act(async () => void (await vi.advanceTimersByTimeAsync(wait)));
 };
 const signIn = (email: string | null) => {
@@ -95,7 +95,7 @@ describe('useCustomProblems', () => {
     expect(loadCustomProblems()).toEqual([]);
 
     // 一覧に戻って読み直しても、二重に送らない
-    await show('#/my/my-a', false);
+    await show('/my/my-a', false);
     await show();
     expect(api.saveCustomProblem).toHaveBeenCalledTimes(2);
     expect(now.moved).toBe(0);
@@ -169,16 +169,16 @@ describe('useCustomProblems', () => {
   it('お題のURLを直接開いたときも読み込む。続けて別のお題へ移っても読み直さない', async () => {
     signedIn = 'a';
     accounts.a = [mine('my-1')];
-    await show('#/my/my-1', false);
+    await show('/my/my-1', false);
     expect(titles()).toEqual(['題']);
-    await show('#/my/my-1/edit', false);
+    await show('/my/my-1/edit', false);
     expect(api.customProblems).toHaveBeenCalledTimes(1);
   });
 
   it('移している途中で人が変わったら、残りを次の人のアカウントに送らない', async () => {
     for (const id of ['my-1', 'my-2', 'my-3']) saveCustomProblem(mine(id));
     signedIn = 'a';
-    await show('#/', true, 10);
+    await show('/', true, 10);
     expect(accounts.a).toHaveLength(1);
     await signIn(null);
     expect(accounts.a).toHaveLength(1);

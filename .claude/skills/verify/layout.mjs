@@ -100,6 +100,7 @@ const clickAll = (selector) => document.querySelectorAll(selector).forEach((e) =
 
 /** 開いて確かめる画面。どれもログインしていない人の画面 */
 function screens(shared) {
+  // 前の形のURL（#/…）でも開けることを、ここで合わせて確かめる
   const go = (hash) => async (page) => page.run((h) => void (location.hash = h), hash);
   const long = 'とても長い題名でも崩れないか確かめるお題VeryLongUnbrokenTitleForLayoutCheck'.slice(0, 60);
   const list = [
@@ -140,7 +141,7 @@ function screens(shared) {
       ready: '.check-group input:checked',
     },
     { name: '作ったお題', open: (page) => page.run(click, '.custom-form button.primary'), ready: '.practice' },
-    { name: '作ったお題がある一覧', open: go('#/'), ready: 'a.problem[href^="#/my/"]' },
+    { name: '作ったお題がある一覧', open: go('#/'), ready: 'a.problem[href*="/my/"]' },
     { name: 'ログイン', open: (page) => page.run(click, '.account > button', 'ログイン'), ready: 'dialog[open] form' },
     { name: '新規登録', open: (page) => page.run(click, 'dialog[open] .link', 'はじめての方'), ready: 'dialog[open] form' },
     {

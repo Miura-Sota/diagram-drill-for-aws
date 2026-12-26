@@ -181,6 +181,29 @@ describe('画面の配信', () => {
       FunctionCode: Match.stringLikeRegexp("content-security-policy.*default-src 'none'.*cognito-idp\\.ap-northeast-1\\.amazonaws\\.com"),
     });
   });
+
+  it('画面のURLを、S3 に置いた HTML の名前に直す', () => {
+    const [{ Properties }] = Object.entries(synth().findResources('AWS::CloudFront::Function')).filter(([id]) => id.startsWith('PageUrl')).map(([, f]) => f);
+    expect(Properties.FunctionCode).toMatch(/^[\x20-\x7e\n]+$/);
+    const handler = new Function(`${Properties.FunctionCode}; return handler`)();
+    const to = (uri: string) => handler({ request: { uri } }).uri;
+    expect(to('/')).toBe('/index.html');
+    expect(to('/p/static-site')).toBe('/p/static-site.html');
+    expect(to('/p/static-site/')).toBe('/p/static-site.html');
+    expect(to('/about')).toBe('/about.html');
+    expect(to('/my/my-1/edit')).toBe('/my.html');
+    for (const file of ['/config.json', '/assets/index-a.b.js', '/og.png', '/robots.txt', '/p/static-site.html']) expect(to(file)).toBe(file);
+  });
+
+  it('無いページには、404 と案内の画面を返す。S3 が 404 を返せるように、CloudFront に一覧の権限を付ける', () => {
+    const t = synth();
+    t.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: { DefaultRootObject: 'index.html', CustomErrorResponses: [{ ErrorCode: 404, ResponseCode: 404, ResponsePagePath: '/404.html' }] },
+    });
+    t.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Action: ['s3:GetObject', 's3:ListBucket'], Effect: 'Allow', Principal: { Service: 'cloudfront.amazonaws.com' } })]) },
+    });
+  });
 });
 
 describe('API', () => {

@@ -22,8 +22,6 @@ jobs:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'claude/patrol-')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      LIVE: ${{ github.event_name != 'pull_request' && '--live https://dujv10vzqiira.cloudfront.net/' || '' }}
     defaults:
       run:
         shell: bash
@@ -36,6 +34,10 @@ jobs:
           cache: npm
 
       - run: npm ci --ignore-scripts
+
+      - name: 公開先のURLを読む
+        if: github.event_name != 'pull_request'
+        run: echo "LIVE=--live $(jq -er .siteUrl infra/deploy.json)" >> "$GITHUB_ENV"
 
       # 1つ失敗しても、残りは全部確かめる
       - name: 全部のお題を解く

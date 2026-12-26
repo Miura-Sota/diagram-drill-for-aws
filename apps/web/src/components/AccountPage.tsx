@@ -13,7 +13,7 @@ export function AccountPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
-  const back = <p><a href="#/">お題の一覧へ戻る</a></p>;
+  const back = <p><a href="/">お題の一覧へ戻る</a></p>;
 
   if (done) {
     return (
@@ -66,7 +66,7 @@ export function AccountPage() {
         <li>このブラウザに残っている図と点数、「構成の理由を答える」で書いた答え</li>
       </ul>
       <p>ほかの端末のブラウザに残っている図・点数・答えは、ここからは消せません。その端末で、このサイトのデータを消してください。</p>
-      <p>しばらく残る記録は「<a href="#/about">このアプリについて</a>」に書いています。</p>
+      <p>しばらく残る記録は「<a href="/about">このアプリについて</a>」に書いています。</p>
       <label className="option">
         <input type="checkbox" checked={sure} disabled={busy} onChange={(e) => setSure(e.target.checked)} />
         元に戻せないことを確かめました

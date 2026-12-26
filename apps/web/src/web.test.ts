@@ -242,7 +242,7 @@ describe('About', () => {
     expect(renderToStaticMarkup(createElement(About))).toContain('href="https://x.com/sota_inf"');
   });
   it('自分で退会できることと、退会しても残る記録を書く', () => {
-    expect(html(null)).toContain('href="#/account"');
+    expect(html(null)).toContain('href="/account"');
     expect(html(null)).toContain('35日');
   });
 });

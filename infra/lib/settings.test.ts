@@ -20,6 +20,8 @@ describe('parseSettings', () => {
     expect(() => parseSettings({ alertEmail: 'example.com' })).toThrow('alertEmail');
     expect(() => parseSettings({ monthlyBudgetUsd: 0 })).toThrow('monthlyBudgetUsd');
     expect(() => parseSettings({ monthlyBudgetUsd: '10' })).toThrow('monthlyBudgetUsd');
+    expect(() => parseSettings({ siteUrl: 'http://example.com' })).toThrow('siteUrl');
+    expect(() => parseSettings({ siteUrl: 'https://example.com/' })).toThrow('siteUrl');
     expect(() => parseSettings([])).toThrow();
   });
 
