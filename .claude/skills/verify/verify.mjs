@@ -10,10 +10,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { checkLayouts } from './layout.mjs';
-
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const WEB = path.join(REPO, 'apps/web');
+import { checkLayouts, markDiffs, takePictures } from './layout.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -24,9 +21,16 @@ const { values: args } = parseArgs({
     layout: { type: 'boolean', default: false },
     live: { type: 'string' },
     shots: { type: 'boolean', default: false },
+    pictures: { type: 'string' },
+    against: { type: 'string' },
+    root: { type: 'string', default: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..') },
     out: { type: 'string', default: path.join(tmpdir(), 'diagram-drill-verify') },
   },
 });
+
+/** 組み立てるコードの場所。前と後を比べるときは、変更前のコードを別の場所に置いて渡す */
+const REPO = path.resolve(args.root);
+const WEB = path.join(REPO, 'apps/web');
 
 // 速さを測るときの条件は、PageSpeed Insights（Lighthouse）のスマホ・PCの標準にそろえる
 const VIEWS = {
@@ -547,6 +551,17 @@ async function showLayout(shared) {
   }
 }
 
+/** 写真を1つのファイルにまとめて残す。比べるのは compare.mjs */
+async function savePictures(shared) {
+  const views = ids.map((id) => ({ id, ...VIEWS[id] }));
+  const pictures = await takePictures((view) => openPage(browser, view, 1), views, site.url, shared);
+  if (args.against) await markDiffs(await openPage(browser, VIEWS.pc), JSON.parse(await readFile(args.against, 'utf8')), pictures);
+  await writeFile(args.pictures, JSON.stringify(pictures));
+  const lost = pictures.filter((p) => p.error);
+  console.log(`写真 ${pictures.length - lost.length}枚: ${args.pictures}`);
+  for (const p of lost) console.log(`  撮れなかった ${p.name}: ${p.error}`);
+}
+
 async function showFlow(shared) {
   const problems = args.problem === 'all' ? shared.PROBLEMS : [shared.findProblem(args.problem)];
   if (!problems[0]) throw new Error(`お題がありません: ${args.problem}（${shared.PROBLEMS.map((p) => p.id).join(', ')}）`);
@@ -597,8 +612,9 @@ try {
   site = live ? { url: live.href, close: () => {} } : await serve(path.join(work, 'dist'));
   if (args.speed) await showSpeed(shared);
   else if (args.layout) await showLayout(shared);
+  else if (args.pictures) await savePictures(shared);
   else await showFlow(shared);
-  if (!args.speed || args.strict) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
+  if (!args.pictures && (!args.speed || args.strict)) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
   if (args.shots) console.log(`画面の写真: ${args.out}`);
 } catch (e) {
   if (!(e instanceof Fail)) throw e;
