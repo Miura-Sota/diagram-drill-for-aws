@@ -228,7 +228,7 @@ async function takeWidth(open, view, url, shared) {
     try {
       await s.open(page);
       await page.until(`「${s.name}」が開かない`, has, s.ready);
-      out.push({ name, wide: !view.touch, ...(await takePicture(page)) });
+      out.push({ name, wide: !view.touch, reach: view.scale, ...(await takePicture(page)) });
     } catch (e) {
       out.push({ name, wide: !view.touch, error: e.message.split('\n')[0] });
     }
@@ -239,8 +239,8 @@ async function takeWidth(open, view, url, shared) {
 /** 渡した幅ごとに、おもな画面の写真を撮る。撮れなかった画面は、理由だけを残す */
 export const takePictures = async (open, views, url, shared) => (await Promise.all(views.map((view) => takeWidth(open, view, url, shared)))).flat();
 
-/** 2枚の写真の違う点を数え、違う所を囲む四角（割合）を返す。同じ画面でも、撮るたびに文字が1点ほどずれることがあるので、そのくらいの差は数えない */
-async function diffPng(a, b) {
+/** 2枚の写真の違う点を数え、違う所を囲む四角（割合）を返す。同じ画面でも、撮るたびに文字やボタンが1px（reach 点）ほどずれることがあるので、そのくらいの差は数えない */
+async function diffPng(a, b, reach) {
   const pixels = async (png) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
     const context = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
@@ -249,11 +249,11 @@ async function diffPng(a, b) {
   };
   const [p, q] = await Promise.all([pixels(a), pixels(b)]);
   const [width, height] = [Math.max(p.width, q.width), Math.max(p.height, q.height)];
-  /** a の点の色が、b の同じ場所とそのまわり1点の色の幅に収まるか */
+  /** a の点の色が、b の同じ場所とそのまわりの色の幅に収まるか */
   const near = (a, b, x, y) => [0, 1, 2].every((c) => {
     let [low, high] = [255, 0];
-    for (let v = Math.max(0, y - 1); v <= Math.min(b.height - 1, y + 1); v++)
-      for (let u = Math.max(0, x - 1); u <= Math.min(b.width - 1, x + 1); u++) {
+    for (let v = Math.max(0, y - reach); v <= Math.min(b.height - 1, y + reach); v++)
+      for (let u = Math.max(0, x - reach); u <= Math.min(b.width - 1, x + reach); u++) {
         const value = b.data[(v * b.width + u) * 4 + c];
         low = Math.min(low, value);
         high = Math.max(high, value);
@@ -283,5 +283,5 @@ async function diffPng(a, b) {
 /** 後の写真に、前の写真との違いを書き足す */
 export async function markDiffs(page, before, after) {
   const old = new Map(before.map((p) => [p.name, p.png]));
-  for (const p of after) if (p.png && old.get(p.name)) p.diff = p.png === old.get(p.name) ? { count: 0, most: 0 } : await page.run(diffPng, old.get(p.name), p.png);
+  for (const p of after) if (p.png && old.get(p.name)) p.diff = p.png === old.get(p.name) ? { count: 0, most: 0 } : await page.run(diffPng, old.get(p.name), p.png, p.reach);
 }
