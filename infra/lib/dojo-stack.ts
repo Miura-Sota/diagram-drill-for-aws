@@ -452,7 +452,7 @@ export class DojoStack extends Stack {
         // 連打されても、メールは多くて1時間に1通ほど
         stopped.metric({ statistic: 'Sum', period: Duration.hours(1) }),
         1,
-        '新規登録が1日の上限に達しました。日本時間の18時に戻ります。することは docs/SECURITY.md の「何か起きたとき」にあります。',
+        '新規登録の受付か、登録コードのメールが、1日の上限に達しました。日本時間の18時に戻ります。することは docs/SECURITY.md の「何か起きたとき」にあります。',
       );
     }
 
