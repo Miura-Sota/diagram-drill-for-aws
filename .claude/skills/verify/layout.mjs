@@ -208,6 +208,8 @@ async function takePicture(page) {
 
 async function takeWidth(open, view, url, shared) {
   const page = await open(view);
+  // 同時に開いているページのうち、選ばれているものだけに入力欄の枠が出る。どのページでも出るようにして、撮るたびに変わらないようにする
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.send('Page.navigate', { url });
   await page.until('一覧が出ない', has, 'a.problem');
