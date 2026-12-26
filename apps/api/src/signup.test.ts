@@ -105,6 +105,8 @@ describe('新規登録の受付', () => {
     for (let i = 0; i < 5; i++) await t.post(`c${i}@example.com`, `1.1.2.${i}`);
     expect(t.s.writes).toBe(writes);
     expect(t.created).toHaveLength(1);
+    // 持ち主に知らせるメールの目印。infra の指標がこの言葉を探す。連打されても1回だけ残す
+    expect(logged).toEqual(['{"event":"signup_daily_limit"}']);
     t.s.at = new Date('2026-12-24T09:00:00Z');
     expect(await t.post('b@example.com', '1.1.1.2')).toMatchObject({ statusCode: 202 });
   });

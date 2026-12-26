@@ -122,6 +122,34 @@ describe('請求の歯止め', () => {
     synth().resourceCountIs('AWS::Budgets::Budget', 0);
   });
 
+  it('宛先があれば、API の失敗と新規登録の上限を、同じ宛先にメールで知らせる。なければ何も作らない', () => {
+    const t = synth({ alertEmail: 'a@example.com' });
+    t.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'a@example.com' });
+    const [topic] = Object.keys(t.findResources('AWS::SNS::Topic'));
+    const [apiId] = Object.keys(t.findResources('AWS::ApiGatewayV2::Api'));
+    const common = { AlarmActions: [{ Ref: topic }], Statistic: 'Sum', EvaluationPeriods: 1, ComparisonOperator: 'GreaterThanOrEqualToThreshold', TreatMissingData: 'notBreaching' };
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      ...common, AlarmName: 'Test-ApiErrors', Namespace: 'AWS/ApiGateway', MetricName: '5xx', Dimensions: [{ Name: 'ApiId', Value: { Ref: apiId } }], Period: 900, Threshold: 3,
+    });
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { ...common, AlarmName: 'Test-SignUpStopped', Namespace: 'Test', MetricName: 'SignUpStopped', Period: 3600, Threshold: 1 });
+
+    // 探す先は、新規登録の受付のログ
+    const { LogGroup } = signUpFn(t)[1].Properties.LoggingConfig;
+    t.hasResourceProperties('AWS::Logs::MetricFilter', { LogGroupName: LogGroup, FilterPattern: '?"signup_daily_limit" ?"LimitExceededException"' });
+
+    // 無料の枠（アラーム10個、自分で作る指標10個）に収める
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 2);
+    t.resourceCountIs('AWS::Logs::MetricFilter', 1);
+
+    const none = synth();
+    for (const type of ['AWS::SNS::Topic', 'AWS::CloudWatch::Alarm', 'AWS::Logs::MetricFilter']) none.resourceCountIs(type, 0);
+  });
+
+  it('部品の名前に、メールの宛先が入らない（公開の記録に出るため）', () => {
+    const ids = Object.keys(synth({ alertEmail: 'someone@example.com' }).toJSON().Resources);
+    expect(ids.filter((id) => /someone/i.test(id))).toEqual([]);
+  });
+
   it('自分で作る Lambda のログには期限がある', () => {
     synth({ aiReview: 'mock' }).allResourcesProperties('AWS::Logs::LogGroup', { RetentionInDays: 90 });
   });
