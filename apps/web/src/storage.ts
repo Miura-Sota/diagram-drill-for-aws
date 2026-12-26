@@ -27,9 +27,12 @@ export function write(key: string, value: unknown): boolean {
   }
 }
 
-/** 位置と大きさを除いた中身。採点後にアイコンを動かしただけなら「同じ図」とみなす */
+/** 位置と大きさを除いた中身。外したオプションは、付けていないのと同じに扱う */
 const content = (d: Diagram) =>
-  JSON.stringify([d.nodes.map((n) => [n.id, n.serviceId, Object.keys(n.options ?? {})]), d.edges.map((e) => [e.from, e.to])]);
+  JSON.stringify([d.nodes.map((n) => [n.id, n.serviceId, Object.keys(n.options ?? {}).filter((o) => n.options[o]).sort()]), d.edges.map((e) => [e.from, e.to])]);
+
+/** 採点に関わる中身が同じか。採点後にアイコンを動かしただけなら「同じ図」とみなす */
+export const sameContent = (a: Diagram, b: Diagram) => content(a) === content(b);
 
 /**
  * お題を開いたときの図。採点が済んだままの図なら白紙から始め、previous で前回の図を呼び出せるようにする。
@@ -38,7 +41,7 @@ const content = (d: Diagram) =>
 export function openDraft(problemId: string): { diagram: Diagram; previous: Diagram | null } {
   const draft = read(draftKey(problemId), normalizeDiagram) ?? { nodes: [], edges: [] };
   const previous = read(gradedKey(problemId), normalizeDiagram);
-  const graded = previous !== null && content(draft) === content(previous);
+  const graded = previous !== null && sameContent(draft, previous);
   return { diagram: graded ? { nodes: [], edges: [] } : draft, previous };
 }
 
@@ -68,6 +71,18 @@ export function clearBrowserData() {
     for (const key of keys) if (key?.startsWith('dojo:')) localStorage.removeItem(key);
   } catch {
     /* 保存が止められているブラウザ。残っているものも無い */
+  }
+}
+
+/**
+ * 前にログインしたままか。ログインの確認が終わるまでの間に、あとから出るものの場所を空けておくためだけに使う。
+ * 新しく何かを保存せず、ログインの部品（Amplify）が残す名前があるかだけを見る
+ */
+export function mayBeSignedIn(): boolean {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some((k) => k?.startsWith('CognitoIdentityServiceProvider.') && k.endsWith('.LastAuthUser'));
+  } catch {
+    return false;
   }
 }
 

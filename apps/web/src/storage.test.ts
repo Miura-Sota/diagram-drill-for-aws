@@ -1,7 +1,7 @@
 import type { Diagram } from '@dojo/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REASON_MAX } from '@dojo/shared';
-import { clearBrowserData, openDraft, openReason, saveDraft, saveGraded, saveReason } from './storage';
+import { clearBrowserData, mayBeSignedIn, openDraft, openReason, sameContent, saveDraft, saveGraded, saveReason } from './storage';
 
 const node = (id: string, serviceId: string, options: Record<string, boolean> = {}, x = 0) => ({ id, serviceId, x, y: 0, w: 120, h: 64, options });
 const drawn: Diagram = { nodes: [node('u', 'user'), node('s', 's3', { versioning: true })], edges: [{ id: 'e', from: 'u', to: 's' }] };
@@ -28,6 +28,27 @@ describe('clearBrowserData', () => {
   it('保存が止められているブラウザでも落ちない', () => {
     vi.stubGlobal('localStorage', undefined);
     expect(clearBrowserData).not.toThrow();
+  });
+});
+
+describe('mayBeSignedIn', () => {
+  it('ログインの部品が残した名前があるときだけ true', () => {
+    vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null });
+    expect(mayBeSignedIn()).toBe(false);
+    store.set('CognitoIdentityServiceProvider.abc.a@example.com.idToken', 'x');
+    expect(mayBeSignedIn()).toBe(false);
+    store.set('CognitoIdentityServiceProvider.abc.LastAuthUser', 'a@example.com');
+    expect(mayBeSignedIn()).toBe(true);
+  });
+});
+
+describe('sameContent', () => {
+  it('動かしただけ、設定を付けて外しただけなら同じ図。設定や矢印を変えたら違う図', () => {
+    const [user, s3] = drawn.nodes;
+    expect(sameContent(drawn, { ...drawn, nodes: [{ ...user, x: 300, w: 200 }, s3] })).toBe(true);
+    expect(sameContent(drawn, { ...drawn, nodes: [{ ...user, options: { any: false } }, s3] })).toBe(true);
+    expect(sameContent(drawn, { ...drawn, nodes: [user, { ...s3, options: {} }] })).toBe(false);
+    expect(sameContent(drawn, { ...drawn, edges: [] })).toBe(false);
   });
 });
 

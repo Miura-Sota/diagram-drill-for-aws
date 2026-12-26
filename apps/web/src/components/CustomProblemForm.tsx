@@ -72,7 +72,7 @@ export function CustomProblemForm({ problem, store }: { problem?: CustomProblem;
     <main className="list">
       <div className="list-head">
         <h1>{problem ? 'お題を直す' : '自分でお題を作る'}</h1>
-        <p className="muted">書いた要件で構成図を描き、選んだ項目で採点します。お題は{inAccount ? 'アカウントに保存され、ログインすればほかの端末でも使えます' : 'このブラウザの中だけに保存されます'}。ほかの利用者には見えません。</p>
+        <p className="muted">書いた要件で構成図を描き、選んだ項目で採点します。お題は{inAccount ? 'アカウントに保存され、ログインすればほかの端末でも使えます' : 'このブラウザの中だけに保存されます（ログインすると、ほかの端末でも使えます）'}。ほかの利用者には見えません。</p>
       </div>
       <form className="custom-form" onSubmit={submit} ref={formRef} noValidate>
         <Field label="題名" error={errors.title}>

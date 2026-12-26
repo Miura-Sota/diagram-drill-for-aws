@@ -7,7 +7,7 @@ export function History({ items, loading, error }: { items: Submission[]; loadin
   return (
     <section className="history">
       <h2>これまでの提出</h2>
-      {loading && <p className="muted">読み込み中…</p>}
+      {loading && <p className="muted">履歴を読み込んでいます</p>}
       {error && <p className="error">{error}</p>}
       {!loading && !error && items.length === 0 && <p className="muted">まだ提出がありません</p>}
       {items.length > 0 && (

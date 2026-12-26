@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { findProblem, SERVICES, type ReasonReview } from '@dojo/shared';
+import { findProblem, PROBLEMS, scoreProblem, SERVICES, type ReasonReview } from '@dojo/shared';
 import { ApiError, createApi, requestLeave, requestSignUp, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage, leaveErrorMessage } from './authErrors';
@@ -10,6 +10,7 @@ import { About } from './components/About';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { ReasonReviewBody, Reasons } from './components/Reasons';
+import { Result } from './components/Result';
 import { remainingText, reviewErrorMessage, type ReviewQuota } from './hooks';
 import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
@@ -17,6 +18,7 @@ import { AuthDialog } from './components/AuthDialog';
 import { serviceIcon } from './serviceIcons';
 import css from './styles.css?raw';
 import indexHtml from '../index.html?raw';
+import readme from '../../../README.md?raw';
 
 const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/', userPoolId: 'ap-northeast-1_AbC123', userPoolClientId: 'abc123def' };
 
@@ -373,6 +375,34 @@ describe('iPhone の自動拡大', () => {
   });
   it('拡大操作は禁止しない', () => {
     expect(indexHtml).not.toMatch(/user-scalable|maximum-scale/);
+  });
+});
+
+describe('採点の結果', () => {
+  it('図を直しても足りない項目と理由を残し、前の結果だと伝える', () => {
+    const problem = findProblem('static-site')!;
+    const result = scoreProblem({ nodes: problem.modelAnswer.nodes, edges: [] }, problem);
+    const html = (stale: boolean) => renderToStaticMarkup(createElement(Result, { result, stale, beside: true }));
+    const missing = result.results.filter((r) => !r.passed);
+    expect(missing.length).toBeGreaterThan(0);
+    for (const stale of [false, true]) for (const r of missing) expect(html(stale)).toContain(r.hint);
+    expect(html(false)).not.toContain('前の採点結果');
+    expect(html(true)).toContain('前の採点結果');
+    expect(html(true)).toContain('もう一度採点すると変わります');
+  });
+});
+
+describe('お題の一覧', () => {
+  it('「練習になること」は README の表と同じ文にする', () => {
+    const table = [...readme.matchAll(/^\| ([123]) \| ([^|]+) \| ([^|]+) \|$/gm)].map(([, level, title, focus]) => `${level} ${title} ${focus}`);
+    expect(PROBLEMS.map((p) => `${p.difficulty} ${p.title} ${p.focus}`).sort()).toEqual(table.sort());
+  });
+});
+
+describe('見た目の決まり', () => {
+  it('文字の大きさは、決めた6つと、図の中の10pxだけ', () => {
+    const sizes = new Set([...css.matchAll(/font-size: ([^;]+);/g)].map(([, s]) => s));
+    expect([...sizes].filter((s) => !['10px', '12px', '14px', '16px', '20px', '24px', '56px', 'inherit'].includes(s))).toEqual([]);
   });
 });
 

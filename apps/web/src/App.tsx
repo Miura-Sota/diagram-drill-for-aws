@@ -5,15 +5,19 @@ import { Account } from './components/Account';
 import { AccountPage } from './components/AccountPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomProblemForm } from './components/CustomProblemForm';
-import { useBestScores } from './hooks';
+import { useBestScores, useLikelySignedIn } from './hooks';
 import { Practice } from './components/Practice';
-import { useSession } from './session';
+import { read, write } from './storage';
 import { useCustomProblems, type CustomProblems } from './useCustomProblems';
 
 /** 難易度ごとにまとめる。お題のない難易度は出さない */
 const LEVELS = [1, 2, 3]
   .map((difficulty) => ({ difficulty, problems: PROBLEMS.filter((p) => p.difficulty === difficulty) }))
   .filter((l) => l.problems.length > 0);
+
+/** 自分のお題のまとまりの高さ（px）。次に開いたとき、読み込むまで同じ場所を空けておく */
+const MINE_HEIGHT = 'dojo:mine-height';
+const parseHeight = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null);
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -64,7 +68,6 @@ export function CustomStatus({ custom: { loading, failed, moved, left, retry } }
 
 export function App() {
   const hash = useHash();
-  const session = useSession();
   const [, myId, edit] = /^#\/my\/([^/]+)(\/edit)?$/.exec(hash) ?? [];
   const about = hash === '#/about';
   const account = hash === '#/account';
@@ -75,8 +78,18 @@ export function App() {
   const problem = mine ? toPracticeProblem(mine) : official;
   // アカウントのお題は、読み込むまで中身が分からない。一覧に戻さずに待つ
   const waiting = Boolean(myId && !mine) && (custom.loading || custom.failed);
+  const onList = !problem && !about && !account && !editing && !waiting;
   // 一覧に最高点を出す（ログイン中のみ）。問題画面から戻ったときに読み直す
-  const best = useBestScores(!problem && !about && !account && !editing && !waiting);
+  const best = useBestScores(onList);
+
+  // 最高点と自分のお題は、一覧より遅れて届く。先に場所を空けておき、押そうとした行を動かさない
+  const signedIn = useLikelySignedIn();
+  const hasMine = custom.items.length > 0 || custom.failed;
+  const space = custom.loading && signedIn && !hasMine ? read(MINE_HEIGHT, parseHeight) : null;
+  const mineRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (onList && signedIn && !custom.loading) write(MINE_HEIGHT, mineRef.current?.offsetHeight ?? 0);
+  }, [onList, signedIn, custom.loading, custom.failed, custom.items.length]);
 
   return (
     <div className="app">
@@ -104,13 +117,16 @@ export function App() {
           <div className="list-head">
             <h1>AWS構成図のお題 {PROBLEMS.length}問</h1>
             <p className="muted">要件を読んで構成図を描くと、お題ごとのチェック項目で採点します。難易度は3段階です。</p>
-            <p>
-              <a href="#/new">自分でお題を作る</a>
-              {session.status === 'ready' && !session.user && <span className="muted small">　ログインすると、作ったお題をほかの端末でも使えます</span>}
-            </p>
+            <p><a href="#/new">自分でお題を作る</a></p>
           </div>
-          {(custom.items.length > 0 || custom.failed) && (
-            <section className="level" aria-labelledby="level-custom">
+          {space !== null && (
+            <section className="level" style={{ minHeight: space }}>
+              <div className="level-head"><h2>自分のお題</h2></div>
+              <p className="custom-status muted" role="status">自分のお題を読み込んでいます</p>
+            </section>
+          )}
+          {hasMine && (
+            <section className="level" ref={mineRef} aria-labelledby="level-custom">
               <div className="level-head">
                 <h2 id="level-custom">自分のお題</h2>
                 {!custom.failed && <span className="muted small">{custom.items.length}問</span>}
@@ -123,7 +139,6 @@ export function App() {
                       <a href={`#/my/${p.id}`} className="problem">
                         <span className="problem-title">{p.title}</span>
                         <span className="muted">{p.scenario || p.requirements.join('、')}</span>
-                        <span className="muted small">要件{p.requirements.length}つ、チェック{p.checks.length}項目</span>
                       </a>
                     </li>
                   ))}
@@ -137,13 +152,13 @@ export function App() {
                 <h2 id={`level-${difficulty}`}>難易度{difficulty}</h2>
                 <span className="muted small">{problems.length}問</span>
               </div>
-              <ul className="problem-list">
+              <ul className={signedIn ? 'problem-list with-best' : 'problem-list'}>
                 {problems.map((p) => (
                   <li key={p.id}>
                     <a href={`#/p/${p.id}`} className="problem">
                       <span className="problem-title">{p.title}</span>
                       <span className="muted">{p.scenario}</span>
-                      <span className="muted small">要件{p.requirements.length}つ、チェック{p.checks.length}項目</span>
+                      <span className="muted small">練習になること: {p.focus}</span>
                       {best.has(p.id) && <span className="best">最高 <span className="best-score">{best.get(p.id)}点</span></span>}
                     </a>
                   </li>

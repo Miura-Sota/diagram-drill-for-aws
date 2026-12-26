@@ -286,7 +286,7 @@ async function flow(page, view, url, shared, problem) {
     // ボタンが画面のいちばん下にあるとき（結果が隠れる位置）に押す
     await page.tap('「採点する」', '.actions button', '採点する', 'end');
     const got = await page.until('採点の結果が出ない', () => {
-      const r = document.querySelector('.result');
+      const r = document.querySelector('.result:not(.stale)');
       return r && { score: Number(r.querySelector('.score-value b').textContent), ng: [...r.querySelectorAll('.checklist .ng')].map((e) => e.querySelector('.hint')?.textContent ?? ''), ok: r.querySelectorAll('.checklist .ok').length };
     });
     if (got.score !== want.score || got.ok !== want.passed || got.ng.length !== want.total - want.passed)
@@ -331,9 +331,15 @@ async function flow(page, view, url, shared, problem) {
     return `${partial.length}本`;
   });
   await step('足りない図を採点すると、理由が出る', () => grade(score(partial)));
-  await step('図を直すと、前の結果が消える', async () => {
+  await step('図を直しても、理由が残り、前の結果だと分かる', async () => {
     await connect(last);
-    await page.until('前の採点結果が残っている', () => !document.querySelector('.result'));
+    const at = await page.until('前の採点結果だと分かる形で残っていない', () => {
+      const r = document.querySelector('.result.stale');
+      if (!r?.querySelector('.ng .hint') || !r.querySelector('h2').textContent.includes('前の')) return null;
+      const [a, b] = [r, document.querySelector('svg.canvas.editable')].map((e) => e.getBoundingClientRect());
+      return { beside: a.left >= b.right && a.top < b.bottom && a.bottom <= b.bottom + 2, below: a.top >= b.bottom };
+    });
+    if (!(view.touch ? at.below : at.beside)) throw new Fail(`結果が図の${view.touch ? '下' : '横'}に出ていない`);
   });
   await step('読み込み直しても、描いた図が残る', async () => {
     await sleep(400); // 図の保存は、手が止まって0.3秒後

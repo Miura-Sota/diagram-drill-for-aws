@@ -1,7 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReviewUsage } from '@dojo/shared';
 import { ApiError, type Api, type Reviewed, type Submission } from './api';
 import { useSession } from './session';
+import { mayBeSignedIn } from './storage';
+
+/** 図の横に欄を置ける幅か。styles.css の並びの切り替え（860px）とそろえる */
+const WIDE = '(min-width: 861px)';
+const onWide = (f: () => void) => {
+  const m = matchMedia(WIDE);
+  m.addEventListener('change', f);
+  return () => m.removeEventListener('change', f);
+};
+export const useWide = () => useSyncExternalStore(onWide, () => matchMedia(WIDE).matches, () => false);
+
+/** ログイン中か。まだ確かめている間は、前にログインしたままなら true（あとから出るものの場所を空けておくため） */
+export function useLikelySignedIn(): boolean {
+  const session = useSession();
+  const [before] = useState(mayBeSignedIn);
+  return session.status === 'loading' ? before : session.status === 'ready' && Boolean(session.user);
+}
 
 /**
  * ログイン中のユーザーの、この問題の最近の提出（50件まで）。遅れて返った古いリクエストの結果は捨てる。

@@ -24,6 +24,12 @@ function findBroken(width) {
     return false;
   };
 
+  /** 縦に動かして見る場所の中なら、いま見えている上下の範囲（隠れている文字は、下の文字と重なって見えない） */
+  const visibleArea = (el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p.getBoundingClientRect();
+    return { top: -Infinity, bottom: Infinity };
+  };
+
   const over = document.documentElement.scrollWidth - width;
   if (over > 0) found.push(`画面が横に${over}pxはみ出している`);
 
@@ -49,7 +55,8 @@ function findBroken(width) {
       if (n.nodeType !== 3 || !n.data.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
-      for (const r of range.getClientRects()) if (r.width > 1) lines.push({ el, r });
+      const area = visibleArea(el);
+      for (const r of range.getClientRects()) if (r.width > 1 && r.bottom > area.top && r.top < area.bottom) lines.push({ el, r });
     }
   for (const [i, a] of lines.entries())
     for (const b of lines.slice(i + 1)) {

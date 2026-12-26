@@ -173,7 +173,7 @@ export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? '処理中…' : SUBMIT[mode]}
+            {busy ? '送っています' : SUBMIT[mode]}
           </button>
           <button type="button" onClick={() => ref.current?.close()}>閉じる</button>
         </div>

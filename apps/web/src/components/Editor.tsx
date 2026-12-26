@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Diagram, DiagramNode } from '@dojo/shared';
 import { findService } from '@dojo/shared';
 import { serviceIcon } from '../serviceIcons';
@@ -27,9 +27,11 @@ interface Props {
   onChange?: (d: Diagram) => void;
   palette?: string[];
   readOnly?: boolean;
+  /** 図の右の欄の、設定の下に出すもの（採点の結果） */
+  side?: ReactNode;
 }
 
-export function Editor({ diagram, onChange, palette = [], readOnly = false }: Props) {
+export function Editor({ diagram, onChange, palette = [], readOnly = false, side }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   // 編集用と模範解答用のEditorが同時に表示されるので、マーカーIDをインスタンスごとに分ける
   const uid = useId().replace(/:/g, '');
@@ -40,7 +42,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
   const [view, setView] = useState<View>(IDENTITY);
   // 触れている指（マウスも1本と数える）の、キャンバス内の位置
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  // 押し始めの位置。少し動くまではタップとみなす（指の震えで図が動いて、採点結果が消えるのを防ぐ）
+  // 押し始めの位置。少し動くまではタップとみなす（押しただけのつもりで、指の震えで図が動くのを防ぐ）
   const press = useRef({ x: 0, y: 0, touch: false, moved: false });
   const update = (d: Diagram) => onChange?.(d);
   // 未知のサービスのノードは描かない（壊れたデータでも落ちないように）
@@ -204,11 +206,6 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
   return (
     <div className="editor">
       {!readOnly && (
-        <p className="tip">
-          サービスを押すかドラッグして置き、右端の●から別のアイコンへドラッグして矢印を引きます。何もない所のドラッグで表示が動き、2本指で拡大・縮小できます。
-        </p>
-      )}
-      {!readOnly && (
         <aside className="palette">
           <h2>サービス</h2>
           <div className="palette-items">
@@ -334,59 +331,69 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false }: Pr
             ))}
           </g>
         </svg>
+        {/* 図の上に重ねるので、最初のアイコンを置いて消えても、図の位置は動かない */}
+        {!readOnly && nodes.length === 0 && (
+          <p className="tip">サービスを押してアイコンを置き、右端の●から別のアイコンへドラッグすると矢印を引けます</p>
+        )}
         {!readOnly && (
           <div className="view-controls" role="group" aria-label="表示の大きさ">
             <button onClick={() => zoom(1 / 1.25)} aria-label="縮小">−</button>
-            <button onClick={() => setView(fitView(nodes, canvasSize()))}>全体</button>
+            <button onClick={() => setView(fitView(nodes, canvasSize()))}>全体を表示</button>
             <button onClick={() => zoom(1.25)} aria-label="拡大">＋</button>
           </div>
         )}
       </div>
 
       {!readOnly && (
-        <aside className="inspector" aria-label="選んだアイコン・矢印の設定">
-          {selectedNode && selectedService ? (
-            <>
-              <h2>{selectedService.name}</h2>
-              {selectedService.options.length === 0 && <p className="muted small">設定できるオプションはありません</p>}
-              {selectedService.options.map((o) => (
-                <label key={o.id} className="option">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(selectedNode.options[o.id])}
-                    onChange={(e) => patchNode(selectedNode.id, { options: { ...selectedNode.options, [o.id]: e.target.checked } })}
-                  />
-                  {o.label}
-                </label>
-              ))}
-              <button className="danger" onClick={deleteSelection}>削除</button>
-            </>
-          ) : sel?.kind === 'edge' ? (
-            <>
-              <h2>矢印</h2>
-              <button
-                onClick={() => {
-                  const cur = diagram.edges.find((e) => e.id === sel.id);
-                  if (!cur) return;
-                  // 反転すると逆向きの矢印と重複する場合は、重複分を消すだけにする
-                  const dup = diagram.edges.some((e) => e.from === cur.to && e.to === cur.from);
-                  update({
-                    ...diagram,
-                    edges: dup
-                      ? diagram.edges.filter((e) => e.id !== cur.id)
-                      : diagram.edges.map((e) => (e.id === cur.id ? { ...e, from: e.to, to: e.from } : e)),
-                  });
-                  if (dup) setSel(null);
-                }}
-              >
-                向きを反転
-              </button>
-              <button className="danger" onClick={deleteSelection}>削除</button>
-            </>
-          ) : (
-            <p className="muted small">アイコンか矢印を選ぶと、ここで設定できます</p>
+        <div className="side">
+          {/* 何も選んでいなければ、結果に場所をゆずる */}
+          {(sel || !side) && (
+            <aside className="inspector" aria-label="選んだアイコン・矢印の設定">
+              {selectedNode && selectedService ? (
+                <>
+                  <h2>{selectedService.name}</h2>
+                  {selectedService.options.length === 0 && <p className="muted small">設定できるオプションはありません</p>}
+                  {selectedService.options.map((o) => (
+                    <label key={o.id} className="option">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedNode.options[o.id])}
+                        onChange={(e) => patchNode(selectedNode.id, { options: { ...selectedNode.options, [o.id]: e.target.checked } })}
+                      />
+                      {o.label}
+                    </label>
+                  ))}
+                  <button className="danger" onClick={deleteSelection}>削除</button>
+                </>
+              ) : sel?.kind === 'edge' ? (
+                <>
+                  <h2>矢印</h2>
+                  <button
+                    onClick={() => {
+                      const cur = diagram.edges.find((e) => e.id === sel.id);
+                      if (!cur) return;
+                      // 反転すると逆向きの矢印と重複する場合は、重複分を消すだけにする
+                      const dup = diagram.edges.some((e) => e.from === cur.to && e.to === cur.from);
+                      update({
+                        ...diagram,
+                        edges: dup
+                          ? diagram.edges.filter((e) => e.id !== cur.id)
+                          : diagram.edges.map((e) => (e.id === cur.id ? { ...e, from: e.to, to: e.from } : e)),
+                      });
+                      if (dup) setSel(null);
+                    }}
+                  >
+                    向きを反転
+                  </button>
+                  <button className="danger" onClick={deleteSelection}>削除</button>
+                </>
+              ) : (
+                <p className="muted small">アイコンか矢印を選ぶと、ここで設定できます</p>
+              )}
+            </aside>
           )}
-        </aside>
+          {side}
+        </div>
       )}
     </div>
   );

@@ -58,7 +58,7 @@ function ReviewPanel({ quota, problemId, diagram }: { quota: ReviewQuota; proble
     <>
       <p className="muted small">良い点と直すとよい点を文章で返します。{remainingText(quota.usage, '理由の講評')}</p>
       <button onClick={() => request(diagram, () => quota.api.review(problemId, diagram))} disabled={pending || empty}>
-        {pending ? '図を読んでいます（10〜20秒ほど）…' : 'AIに講評してもらう'}
+        {pending ? '図を読んでいます（10〜20秒ほど）' : 'AIに講評してもらう'}
       </button>
       {empty && <p className="muted small">図を描くと使えます</p>}
       {error && <p className="error small" role="alert">{error}</p>}
