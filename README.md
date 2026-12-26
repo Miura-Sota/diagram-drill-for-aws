@@ -6,6 +6,8 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 
 何を守るか、変更の前に確かめること、何か起きたときに止める所は [セキュリティ方針](docs/SECURITY.md) にまとめている。
 
+これからやることは [Issues](https://github.com/Miura-Sota/diagram-drill-for-aws/issues) にある。時期はマイルストーンで分けている（決まりは [CLAUDE.md](CLAUDE.md) の「やることの管理」）。
+
 ## 構成
 
 | パス | 内容 |
