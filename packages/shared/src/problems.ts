@@ -13,6 +13,13 @@ const NO_PUBLIC_STORAGE: CheckRule = {
   ],
 };
 
+/** 利用者や機器から、データの置き場所へ直接つながっていない。白紙でも成立するので、allOf で path と組み合わせる */
+const NO_DIRECT_DATA: CheckRule = {
+  type: 'noDirectEdge',
+  from: { anyOf: [{ role: 'client' }, { role: 'device' }] },
+  to: { anyOf: [{ role: 'database' }, { role: 'in-memory-cache' }] },
+};
+
 /** 「なぜ？」の練習で使う用語。同じ言葉は、どのお題でも同じ説明を出す */
 const TERMS = {
   SPA: '画面を最初に1回だけ読み込み、あとはJavaScriptが中身を入れ替えていくWebアプリ（Single Page Application）',
@@ -137,12 +144,19 @@ export const PROBLEMS: Problem[] = [
       {
         id: 'cache',
         label: 'キャッシュ層で応答を速くしている',
-        hint: 'キャッシュ層が経路上にありません（ユーザーとアプリの間のCDN、またはアプリから使うインメモリキャッシュ）',
+        hint: 'キャッシュ層が経路上にないか（ユーザーとアプリの間のCDN、またはアプリから使うインメモリキャッシュ）、ユーザーがインメモリキャッシュへ直接つながっています',
         rule: {
-          type: 'anyOf',
+          type: 'allOf',
           rules: [
-            { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'cache' }] },
-            { type: 'path', from: { role: 'client' }, to: { role: 'in-memory-cache' }, via: [{ role: 'compute' }] },
+            {
+              type: 'anyOf',
+              rules: [
+                { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'cache' }] },
+                { type: 'path', from: { role: 'client' }, to: { role: 'in-memory-cache' }, via: [{ role: 'compute' }] },
+              ],
+            },
+            // DBへの直接の矢印は、下の db-private で見ている
+            { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'in-memory-cache' } },
           ],
         },
       },
@@ -208,7 +222,7 @@ export const PROBLEMS: Problem[] = [
       { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してオブジェクトストレージへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
       { id: 'async', label: 'キューを挟んで非同期処理している', hint: 'APIの処理からキューを経由して別の処理に渡す経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'compute' }, { role: 'queue' }] } },
       { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } } },
-      { id: 'nosql', label: 'メタデータをスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してNoSQLデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
+      { id: 'nosql', label: '処理を通して、メタデータをスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してNoSQLデータベースへ届く経路がないか、ユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
     ],
     modelAnswer: diagram(
       [
@@ -331,7 +345,7 @@ export const PROBLEMS: Problem[] = [
         hint: 'スケジューラー（イベントサービス）からサーバーレスやコンテナの処理への経路がありません',
         rule: { type: 'path', from: { role: 'event-bus' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] } },
       },
-      { id: 'source', label: '売上データを読み込んでいる', hint: 'スケジュールで起動した処理からNoSQLデータベースへの経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
+      { id: 'source', label: '処理から売上データを読み込んでいる', hint: 'スケジュールで起動した処理からNoSQLデータベースへの経路がないか、担当者がDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'event-bus' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'report', label: 'レポートをオブジェクトストレージに保存している', hint: 'スケジュールで起動した処理からオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
       { id: 'monitor', label: '処理のエラーを監視している', hint: 'スケジュールで起動した処理から監視サービスへの経路がありません', rule: { type: 'path', from: { role: 'event-bus' }, to: { role: 'monitoring' }, via: [{ role: 'compute' }] } },
       { id: 'alarm', label: 'エラー時にアラームが鳴る', hint: '監視サービスにアラームが設定されていません', rule: { type: 'option', target: { role: 'monitoring' }, option: 'alarm', from: { role: 'event-bus' } } },
@@ -391,7 +405,7 @@ export const PROBLEMS: Problem[] = [
     ],
     palette: ['user', 'apigw', 'lambda', 'ec2', 'dynamodb', 'rds', 'sns', 'eventbridge', 'sqs', 's3', 'cloudwatch'],
     checks: [
-      { id: 'save', label: '注文をデータベースに保存している', hint: 'ユーザーから注文の処理（LambdaやEC2など）を経由してデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] } },
+      { id: 'save', label: '注文の処理からデータベースに保存している', hint: 'ユーザーから注文の処理（LambdaやEC2など）を経由してデータベースへ届く経路がないか、ユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'publish', label: '注文確定をイベントとして発行している', hint: '注文の処理から通知（Pub/Sub）サービスやイベントバスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: PUBLISHER, via: [{ role: 'compute' }] } },
       { id: 'fanout', label: 'イベントを複数のキューに配っている', hint: '通知サービス（イベントバス）から届くキューが2つ以上ありません。後続処理ごとにキューを分けましょう', rule: { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 2 } },
       { id: 'consume', label: 'キューから後続処理を動かしている', hint: '通知サービス→キュー→処理（LambdaやEC2など）の経路がありません', rule: { type: 'path', from: PUBLISHER, to: { role: 'compute' }, via: [{ role: 'queue' }] } },
@@ -539,7 +553,7 @@ export const PROBLEMS: Problem[] = [
           ],
         },
       },
-      { id: 'rdb', label: '記事をリレーショナルDBから読んでいる', hint: 'ユーザーからアプリ（EC2など）を経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] } },
+      { id: 'rdb', label: 'アプリを通して、記事をリレーショナルDBから読んでいる', hint: 'ユーザーからアプリ（EC2など）を経由してRDBへ届く経路がないか、ユーザーがDBやキャッシュへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'replica', label: '読み込みをDBの複製に逃がしている', hint: 'RDBにリードレプリカが設定されていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'readReplica', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
@@ -608,7 +622,7 @@ export const PROBLEMS: Problem[] = [
         hint: 'コンテナからセッションストア（インメモリキャッシュやNoSQL）への経路がありません',
         rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'in-memory-cache' }, { role: 'nosql' }] }, via: [{ role: 'container' }] },
       },
-      { id: 'rdb', label: '会員データをリレーショナルDBに保存している', hint: 'ユーザーからコンテナを経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'container' }] } },
+      { id: 'rdb', label: 'コンテナから会員データをリレーショナルDBに保存している', hint: 'ユーザーからコンテナを経由してRDBへ届く経路がないか、ユーザーがDBやセッションの置き場所へ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'container' }] }, NO_DIRECT_DATA] } },
       { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
@@ -667,7 +681,7 @@ export const PROBLEMS: Problem[] = [
     checks: [
       { id: 'ingest', label: 'ストリーミングサービスでデータを受け付けている', hint: 'デバイスからストリーミングサービスへの経路がありません', rule: { type: 'path', from: { role: 'device' }, to: { role: 'stream' } } },
       { id: 'process', label: 'ストリームのデータをすぐ処理している', hint: 'ストリーミングサービスからサーバーレスの処理への経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'serverless' } } },
-      { id: 'latest', label: '最新値をNoSQLに保存している', hint: 'ストリーム→処理→NoSQLデータベースの経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] } },
+      { id: 'latest', label: '処理を通して、最新値をNoSQLに保存している', hint: 'ストリーム→処理→NoSQLデータベースの経路がないか、デバイスかユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'stream' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'alert', label: '異常値を担当者へ通知している', hint: 'ストリーム→処理→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'client' }, via: [{ role: 'compute' }, { role: 'pubsub' }] } },
       { id: 'archive', label: '生データをオブジェクトストレージに保管している', hint: 'ストリーミングサービスからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'object-storage' } } },
       { id: 'lifecycle', label: '古いデータを安いストレージに移している', hint: 'オブジェクトストレージにライフサイクルルールが設定されていません', rule: { type: 'option', target: { role: 'object-storage' }, option: 'lifecycle', from: { role: 'device' } } },
@@ -735,7 +749,7 @@ export const PROBLEMS: Problem[] = [
         hint: 'オブジェクトストレージからサーバーレスやコンテナの処理への経路がありません。矢印は、きっかけを送る側から処理へ向けます',
         rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] }, via: [{ role: 'object-storage' }] },
       },
-      { id: 'save', label: '取り込んだ売上をデータベースに保存している', hint: 'オブジェクトストレージ→処理（LambdaやEC2など）→データベースの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'object-storage' }, { role: 'compute' }] } },
+      { id: 'save', label: '取り込みの処理から、売上をデータベースに保存している', hint: 'オブジェクトストレージ→処理（LambdaやEC2など）→データベースの経路がないか、ユーザー（取扱店）がDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'object-storage' }, { role: 'compute' }] }, NO_DIRECT_DATA] } },
       {
         id: 'failed',
         label: '取り込みに失敗した分をキューに残している',
@@ -922,7 +936,7 @@ export const PROBLEMS: Problem[] = [
       },
       { id: 'auth', label: '認証サービスでログインしている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
       { id: 'history', label: 'やり取りの履歴をデータベースに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してデータベースへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] } },
-      { id: 'db-private', label: 'DBには処理を通してしかアクセスできない', hint: '処理（LambdaやEC2など）を通らずにDBへ届く経路があります', rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } } },
+      { id: 'db-private', label: 'DBやキャッシュには処理を通してしかアクセスできない', hint: '処理（LambdaやEC2など）を通らずに、DBやキャッシュへ届く経路があります', rule: { type: 'allOf', rules: [{ type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } }, NO_DIRECT_DATA] } },
       { id: 'mail', label: '新しい問い合わせを担当者へ通知している', hint: '処理→通知サービス→担当者（ユーザー）の経路がありません', rule: { type: 'path', from: { role: 'compute' }, to: { role: 'client' }, via: [{ role: 'pubsub' }] } },
     ],
     modelAnswer: diagram(
