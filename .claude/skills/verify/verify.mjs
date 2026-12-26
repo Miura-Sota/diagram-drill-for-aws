@@ -285,6 +285,11 @@ async function flow(page, view, url, shared, problem) {
     await page.drag(...at);
     await page.until(`${label} の矢印が増えない`, (s, n) => document.querySelectorAll(s).length === n, EDGES, before + 1);
   };
+  /** 1手戻す。PCはキー、スマホはボタンで */
+  const undoOnce = async () => {
+    if (view.touch) return page.tap('「元に戻す」', '.undo-controls [aria-label="元に戻す"]');
+    for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 2 });
+  };
   const grade = async (want) => {
     // ボタンが画面のいちばん下にあるとき（結果が隠れる位置）に押す
     await page.tap('「採点する」', '.actions button', '採点する', 'end');
@@ -333,6 +338,23 @@ async function flow(page, view, url, shared, problem) {
     }
     return `${nodes.length}個`;
   });
+  await step('動かしたアイコンが、1回の「元に戻す」で元の場所に戻る', async () => {
+    const at = await page.run(async (NODES) => {
+      const el = document.querySelector(NODES);
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, place: `${el.getAttribute('x')},${el.getAttribute('y')}` };
+    }, NODES);
+    const place = (sel, was, same) => {
+      const el = document.querySelector(sel);
+      return (`${el.getAttribute('x')},${el.getAttribute('y')}` === was) === same;
+    };
+    await page.drag(at, { x: at.x + 30, y: at.y + 24 });
+    await page.until('ドラッグしてもアイコンが動かない', place, NODES, at.place, false);
+    await undoOnce();
+    await page.until('元の場所に戻らない', place, NODES, at.place, true);
+  });
   await step('矢印を引く', async () => {
     for (const e of partial) await connect(e);
     return `${partial.length}本`;
@@ -347,6 +369,20 @@ async function flow(page, view, url, shared, problem) {
       return { beside: a.left >= b.right && a.top < b.bottom && a.bottom <= b.bottom + 2, below: a.top >= b.bottom };
     });
     if (!(view.touch ? at.below : at.beside)) throw new Fail(`結果が図の${view.touch ? '下' : '横'}に出ていない`);
+  });
+  await step('矢印を「元に戻す」「やり直す」と、図も採点の結果もその時のものになる', async () => {
+    await undoOnce();
+    await page.until('矢印が1本減って、採点した図に戻らない', (s, n) => document.querySelectorAll(s).length === n && Boolean(document.querySelector('.result:not(.stale)')), EDGES, partial.length);
+    await page.tap('「やり直す」', '.undo-controls [aria-label="やり直す"]');
+    await page.until('矢印が戻らない', (s, n) => document.querySelectorAll(s).length === n && Boolean(document.querySelector('.result.stale')), EDGES, edges.length);
+  });
+  await step('「図を消す」で消した図が、「元に戻す」で全部戻る', async () => {
+    // 確認には「はい」と答える
+    await page.run(() => void (window.confirm = () => true));
+    await page.tap('「図を消す」', '.actions button', '図を消す');
+    await page.until('図が消えない', (s) => document.querySelectorAll(s).length === 0, NODES);
+    await undoOnce();
+    await page.until('アイコンか矢印の数が、消す前と違う', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
   });
   await step('読み込み直しても、描いた図が残る', async () => {
     await sleep(400); // 図の保存は、手が止まって0.3秒後

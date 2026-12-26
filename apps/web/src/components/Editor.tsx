@@ -3,6 +3,7 @@ import type { Diagram, DiagramNode } from '@dojo/shared';
 import { findService } from '@dojo/shared';
 import { serviceIcon } from '../serviceIcons';
 import { boundaryPoint, center, nodeLayout } from './geometry';
+import { changedNodes, undoKey } from './undo';
 import { clampScale, clampView, fitView, freeSpot, IDENTITY, isVisible, nodeAt, pickTarget, toWorld, viewWith, type View } from './view';
 
 type Selection = { kind: 'node' | 'edge'; id: string } | null;
@@ -19,19 +20,24 @@ const textWidth = (t: string) => [...t].reduce((w, c) => w + (c.charCodeAt(0) < 
 
 const MIN_W = 80;
 const MIN_H = 48;
+/** 図の下の端に重ねるボタンの高さと余白。全体を表示するとき、この帯にアイコンが隠れないようにする */
+const CONTROLS_H = 60;
 let seq = 0;
 const newId = (p: string) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 interface Props {
   diagram: Diagram;
-  onChange?: (d: Diagram) => void;
+  /** group が同じ変更は、元に戻すときに1手にまとめる */
+  onChange?: (d: Diagram, group?: string) => void;
+  /** 元に戻す・やり直すと出る図（できなければ undefined）と、その操作 */
+  history?: { undo?: Diagram; redo?: Diagram; go: (to: 'undo' | 'redo') => void };
   palette?: string[];
   readOnly?: boolean;
   /** 図の右の欄の、設定の下に出すもの（採点の結果） */
   side?: ReactNode;
 }
 
-export function Editor({ diagram, onChange, palette = [], readOnly = false, side }: Props) {
+export function Editor({ diagram, onChange, history, palette = [], readOnly = false, side }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   // 編集用と模範解答用のEditorが同時に表示されるので、マーカーIDをインスタンスごとに分ける
   const uid = useId().replace(/:/g, '');
@@ -43,8 +49,8 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
   // 触れている指（マウスも1本と数える）の、キャンバス内の位置
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   // 押し始めの位置。少し動くまではタップとみなす（押しただけのつもりで、指の震えで図が動くのを防ぐ）
-  const press = useRef({ x: 0, y: 0, touch: false, moved: false });
-  const update = (d: Diagram) => onChange?.(d);
+  const press = useRef({ id: '', x: 0, y: 0, touch: false, moved: false });
+  const update = (d: Diagram, group?: string) => onChange?.(d, group);
   // 未知のサービスのノードは描かない（壊れたデータでも落ちないように）
   const nodes = diagram.nodes.filter((n) => findService(n.serviceId));
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -62,10 +68,15 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
     const r = svgRef.current!.getBoundingClientRect();
     return { w: r.width, h: r.height };
   };
+  /** 図の操作のボタンに隠れない範囲の大きさ */
+  const openSize = () => {
+    const { w, h } = canvasSize();
+    return { w, h: h - CONTROLS_H };
+  };
 
   // 開いたとき、描きかけの図が画面からはみ出していれば全体が見えるようにする
   useLayoutEffect(() => {
-    if (!readOnly) setView(fitView(nodes, canvasSize()));
+    if (!readOnly) setView(fitView(nodes, openSize()));
   }, []);
 
   const zoom = (factor: number) => {
@@ -75,7 +86,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
   };
 
   const addNode = (serviceId: string, at?: { x: number; y: number }) => {
-    const size = canvasSize();
+    const size = openSize();
     // 空の図に置くときは、前の図で動かした表示を元に戻す
     const v = nodes.length === 0 && !at ? IDENTITY : view;
     const spot = { ...freeSpot(nodes, v, size), ...at };
@@ -86,8 +97,8 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
     setView(at || isVisible(node, v, size) ? v : fitView([...nodes, node], size));
   };
 
-  const patchNode = (id: string, patch: Partial<DiagramNode>) =>
-    update({ ...diagram, nodes: diagram.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) });
+  const patchNode = (id: string, patch: Partial<DiagramNode>, group?: string) =>
+    update({ ...diagram, nodes: diagram.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }, group);
 
   const deleteSelection = () => {
     if (!sel) return;
@@ -102,10 +113,28 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
     setSel(null);
   };
 
+  const travel = (to: 'undo' | 'redo') => {
+    const next = history?.[to];
+    // ドラッグの途中で図を入れ替えると、動かしているものを見失う
+    if (!next || drag) return;
+    history.go(to);
+    setSel((s) => (s && (s.kind === 'node' ? next.nodes : next.edges).some((x) => x.id === s.id) ? s : null));
+    // 画面の外だけが変わると、何が起きたか分からない
+    const size = openSize();
+    if (changedNodes(diagram, next).some((n) => !isVisible({ ...center(n), w: 0, h: 0 }, view, size))) setView(fitView(next.nodes, size));
+  };
+
   useEffect(() => {
     if (readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      const to = undoKey(e);
+      // 文字を入れる欄では、文字を元に戻すキーのまま。オプションのチェックを押したあとは、図を戻す
+      if (to && !t.closest('input:not([type=checkbox]), textarea, dialog')) {
+        // 戻すものが無くても、ブラウザの同じキー（閉じたタブを開く、別の欄の文字を戻す）を動かさない
+        e.preventDefault();
+        return travel(to);
+      }
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return;
       if (e.key === 'Delete' || e.key === 'Backspace') deleteSelection();
       if (e.key === 'Escape') setSel(null);
@@ -132,7 +161,7 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
     }
 
     const touch = e.pointerType === 'touch';
-    press.current = { ...local, touch, moved: false };
+    press.current = { id: newId('p'), ...local, touch, moved: false };
     const p = toWorld(view, local);
     const target = pickTarget({ nodes, edges: diagram.edges }, sel?.kind === 'node' ? sel.id : undefined, p, view.s, touch);
     // 矢印の上でもドラッグすれば表示が動く（狭い画面では、矢印のない空白が少ないため）。動かさずに離せば選択
@@ -165,9 +194,9 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
       return;
     }
     const p = toWorld(view, local);
-    if (drag.mode === 'move') patchNode(drag.id, { x: Math.max(0, p.x - drag.dx), y: Math.max(0, p.y - drag.dy) });
+    if (drag.mode === 'move') patchNode(drag.id, { x: Math.max(0, p.x - drag.dx), y: Math.max(0, p.y - drag.dy) }, start.id);
     if (drag.mode === 'resize')
-      patchNode(drag.id, { w: Math.max(MIN_W, drag.w + p.x - drag.sx), h: Math.max(MIN_H, drag.h + p.y - drag.sy) });
+      patchNode(drag.id, { w: Math.max(MIN_W, drag.w + p.x - drag.sx), h: Math.max(MIN_H, drag.h + p.y - drag.sy) }, start.id);
     if (drag.mode === 'connect') setDrag({ ...drag, ...p });
   };
 
@@ -335,10 +364,21 @@ export function Editor({ diagram, onChange, palette = [], readOnly = false, side
         {!readOnly && nodes.length === 0 && (
           <p className="tip">サービスを押してアイコンを置き、右端の●から別のアイコンへドラッグすると矢印を引けます</p>
         )}
+        {history && (
+          <div className="undo-controls" role="group" aria-label="操作の取り消し">
+            {/* disabled にすると、押した直後にキーの操作を受け取れなくなるブラウザがある */}
+            <button onClick={() => travel('undo')} aria-disabled={!history.undo} aria-label="元に戻す" title="元に戻す（Ctrl+Z・⌘Z）">
+              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H10" /></svg>
+            </button>
+            <button onClick={() => travel('redo')} aria-disabled={!history.redo} aria-label="やり直す" title="やり直す（Ctrl+Shift+Z・⇧⌘Z）">
+              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H14" /></svg>
+            </button>
+          </div>
+        )}
         {!readOnly && (
           <div className="view-controls" role="group" aria-label="表示の大きさ">
             <button onClick={() => zoom(1 / 1.25)} aria-label="縮小">−</button>
-            <button onClick={() => setView(fitView(nodes, canvasSize()))}>全体を表示</button>
+            <button onClick={() => setView(fitView(nodes, openSize()))}>全体を表示</button>
             <button onClick={() => zoom(1.25)} aria-label="拡大">＋</button>
           </div>
         )}

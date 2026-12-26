@@ -45,7 +45,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 
 button { touch-action: manipulation; font: inherit; line-height: 1.5; letter-spacing: inherit; padding: var(--s2) var(--s4); border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); cursor: pointer; }
 button:hover { background: var(--quiet); }
-button:disabled { color: var(--muted); border-color: var(--line); background: var(--quiet); cursor: default; }
+button:disabled, button[aria-disabled=true] { color: var(--muted); border-color: var(--line); background: var(--quiet); cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 button.primary:hover { background: var(--accent-dark); }
 button.primary:disabled { background: var(--muted); border-color: var(--muted); color: #fff; }
@@ -136,8 +136,12 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .canvas { width: 100%; display: block; letter-spacing: 0; -webkit-user-select: none; user-select: none; }
 /* 編集中の図の上では、画面のスクロールや拡大ではなく図の操作に指を使う */
 .canvas.editable { height: 560px; touch-action: none; -webkit-touch-callout: none; }
-.view-controls { position: absolute; right: var(--s2); bottom: var(--s2); display: flex; gap: var(--s1); }
-.view-controls button { min-width: 36px; min-height: 32px; padding: var(--s1) var(--s2); font-size: 14px; }
+/* 高さを変えたら、Editor.tsx の CONTROLS_H も直す */
+.view-controls, .undo-controls { position: absolute; bottom: var(--s2); display: flex; gap: var(--s1); }
+.view-controls { right: var(--s2); }
+.undo-controls { left: var(--s2); }
+.undo-controls button { display: grid; place-items: center; }
+.view-controls button, .undo-controls button { min-width: 36px; min-height: 32px; padding: var(--s1) var(--s2); font-size: 14px; }
 .option { display: flex; gap: var(--s2); align-items: center; line-height: 1.5; }
 .option input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 
@@ -258,7 +262,7 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
   button:not(.link) { min-height: 44px; }
   .dialog-links button { min-height: 44px; }
   .account-link { align-items: center; min-height: 44px; }
-  .view-controls button { min-width: 44px; min-height: 44px; }
+  .view-controls button, .undo-controls button { min-width: 44px; min-height: 44px; }
   .option, .custom-form .option { min-height: 44px; }
   a.button { display: inline-flex; align-items: center; min-height: 44px; }
   .option input { width: 22px; height: 22px; }
@@ -303,4 +307,9 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
   /* 模範解答は、縮めすぎて文字が読めなくならない幅にして横スクロールで見る */
   .answer .canvas-wrap { overflow-x: auto; }
   .answer .canvas { min-width: 640px; }
+}
+
+/* いちばん狭い画面: 図の下の端で、左右のボタンが重ならないようにする */
+@media (max-width: 340px) {
+  .view-controls button { padding: var(--s1); font-size: 12px; }
 }
