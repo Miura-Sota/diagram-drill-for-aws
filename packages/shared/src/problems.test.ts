@@ -3,7 +3,7 @@ import { graphOf } from './build';
 import { PROBLEMS, findProblem } from './problems';
 import { evaluateRule, matches, scoreProblem } from './scoring';
 import { findService } from './services';
-import type { Diagram } from './types';
+import type { Diagram, NodeSelector } from './types';
 
 /**
  * 各問題の「崩した図」: 指定したチェックだけが不合格になること。
@@ -936,6 +936,26 @@ describe('問題データ', () => {
         expect([c.id, evaluateRule({ ...p.modelAnswer, nodes }, c.rule)]).toEqual([c.id, false]);
       }
     }
+  });
+
+  // 満点の図に間違った矢印を機械で足す。1問ずつ手で書く BROKEN では、書き忘れた間違いに気づけないため
+  it.each(cases)('%s: 利用者や機器をDBやキャッシュへ直接つなぐと、満点にならない', (id, p) => {
+    const entry: NodeSelector = { anyOf: [{ role: 'client' }, { role: 'device' }] };
+    const data: NodeSelector = { anyOf: [{ role: 'database' }, { role: 'in-memory-cache' }] };
+    for (const d of [p.modelAnswer, ...ALTERNATIVES[id]!.map((a) => a.diagram)]) {
+      for (const from of d.nodes.filter((n) => matches(n, entry))) {
+        for (const to of d.nodes.filter((n) => matches(n, data))) {
+          const wrong = { ...d, edges: [...d.edges, { id: 'wrong', from: from.id, to: to.id }] };
+          expect([from.serviceId, to.serviceId, scoreProblem(wrong, p).score]).not.toEqual([from.serviceId, to.serviceId, 100]);
+        }
+      }
+    }
+  });
+
+  it.each(cases)('%s: 全部のアイコンを全部つないだ図は、満点にならない', (_, p) => {
+    const nodes = p.palette.map((id): [string, string, string[]] => [id, id, findService(id)!.options.map((o) => o.id)]);
+    const edges = p.palette.flatMap((from) => p.palette.filter((to) => to !== from).map((to): [string, string] => [from, to]));
+    expect(scoreProblem(graphOf(nodes, edges), p).score).toBeLessThan(100);
   });
 
   it.each(cases)('%s: 項目と理由に、初心者に伝わりにくい「コンピュート」を使わない', (_, p) => {
