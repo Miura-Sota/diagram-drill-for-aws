@@ -9,7 +9,7 @@ export function About({ contact = CONTACT }: { contact?: { label: string; url: s
   return (
     <main className="list about">
       <h1>このアプリについて</h1>
-      <p>AWSの構成図を描く練習をするためのアプリです。個人が開発・運営しています。使うときの決まりは「<a href="/terms">利用規約</a>」にあります。</p>
+      <p>AWSの構成図を描く練習をするためのアプリです。個人が開発・運営しています。利用条件は「<a href="/terms">利用規約</a>」に定めています。</p>
 
       <h2>保存する情報</h2>
       <ul>
