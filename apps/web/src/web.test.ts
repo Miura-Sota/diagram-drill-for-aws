@@ -250,10 +250,10 @@ describe('About', () => {
 
 describe('利用規約', () => {
   const html = renderToStaticMarkup(createElement(Terms));
-  it('「このアプリについて」と行き来でき、いつからの決まりかを書く', () => {
+  it('「このアプリについて」と行き来でき、いつ決めたものかを書く', () => {
     expect(renderToStaticMarkup(createElement(About))).toContain('href="/terms"');
     expect(html).toContain('href="/about"');
-    expect(html).toMatch(/\d{4}年\d{1,2}月\d{1,2}日から/);
+    expect(html).toMatch(/\d{4}年\d{1,2}月\d{1,2}日 作成/);
   });
   it('責任を限るのは軽い過失のときだけだと分かるように書く（書かないと、法律で無効になることがある）', () => {
     expect(html).toContain('故意か重大な過失によるときは、この制限はつきません');

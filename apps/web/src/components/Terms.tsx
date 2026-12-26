@@ -1,7 +1,7 @@
 import { CONTACT } from './About';
 
-/** この規約を使い始める日。中身を変えたら、ここも直す */
-const SINCE = '2027年1月1日';
+/** この文面を決めた日。公開した時から使い始めるので、先の日付にしない。中身を変えたら、ここも直す */
+const WRITTEN = '2026年12月27日';
 
 /**
  * 利用規約。持ち主（三浦さん）の名前で出す文書なので、中身を変えるPRは持ち主がマージする。
@@ -50,7 +50,7 @@ export function Terms() {
           </p>
         </>
       )}
-      <p className="muted small">{SINCE}から</p>
+      <p className="muted small">{WRITTEN} 作成</p>
       <p><a href="/">お題の一覧へ戻る</a></p>
     </main>
   );
