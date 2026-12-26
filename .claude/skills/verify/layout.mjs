@@ -239,7 +239,7 @@ async function takeWidth(open, view, url, shared) {
 /** 渡した幅ごとに、おもな画面の写真を撮る。撮れなかった画面は、理由だけを残す */
 export const takePictures = async (open, views, url, shared) => (await Promise.all(views.map((view) => takeWidth(open, view, url, shared)))).flat();
 
-/** 2枚の写真の違う点を数え、違う所を囲む四角（割合）を返す。文字のふちの、見て分からない差は数えない */
+/** 2枚の写真の違う点を数え、違う所を囲む四角（割合）を返す。同じ画面でも、撮るたびに文字が1点ほどずれることがあるので、そのくらいの差は数えない */
 async function diffPng(a, b) {
   const pixels = async (png) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
@@ -249,6 +249,18 @@ async function diffPng(a, b) {
   };
   const [p, q] = await Promise.all([pixels(a), pixels(b)]);
   const [width, height] = [Math.max(p.width, q.width), Math.max(p.height, q.height)];
+  /** a の点の色が、b の同じ場所とそのまわり1点の色の幅に収まるか */
+  const near = (a, b, x, y) => [0, 1, 2].every((c) => {
+    let [low, high] = [255, 0];
+    for (let v = Math.max(0, y - 1); v <= Math.min(b.height - 1, y + 1); v++)
+      for (let u = Math.max(0, x - 1); u <= Math.min(b.width - 1, x + 1); u++) {
+        const value = b.data[(v * b.width + u) * 4 + c];
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+      }
+    const value = a.data[(y * a.width + x) * 4 + c];
+    return value >= low - 32 && value <= high + 32;
+  });
   const box = { left: width, top: height, right: 0, bottom: 0 };
   let count = 0;
   let most = 0;
@@ -258,7 +270,7 @@ async function diffPng(a, b) {
       const [i, j] = [(y * p.width + x) * 4, (y * q.width + x) * 4];
       const gap = inside ? Math.max(Math.abs(p.data[i] - q.data[j]), Math.abs(p.data[i + 1] - q.data[j + 1]), Math.abs(p.data[i + 2] - q.data[j + 2])) : 255;
       most = Math.max(most, gap);
-      if (gap <= 32) continue;
+      if (gap <= 32 || (inside && near(p, q, x, y) && near(q, p, x, y))) continue;
       count++;
       box.left = Math.min(box.left, x);
       box.top = Math.min(box.top, y);
