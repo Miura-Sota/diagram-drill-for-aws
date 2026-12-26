@@ -10,6 +10,7 @@ import { Editor } from './Editor';
 import { History } from './History';
 import { Reasons } from './Reasons';
 import { Result } from './Result';
+import { edit, redo, startSteps, undo } from './undo';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'leaving';
 
@@ -17,7 +18,10 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない
   const official = 'modelAnswer' in problem ? problem : null;
   const [opened] = useState(() => openDraft(problem.id));
-  const [diagram, setDiagram] = useState<Diagram>(opened.diagram);
+  // 元に戻すための前の図は、保存しない（開き直すと、そこから先だけを戻せる）
+  const [steps, setSteps] = useState(() => startSteps(opened.diagram));
+  const diagram = steps.now;
+  const change = (d: Diagram, group?: string) => setSteps((s) => edit(s, d, group));
   const [previous, setPrevious] = useState(opened.previous);
   // 前回の図を開いたとき、全体が見える位置に合わせ直すために図を作り直す
   const [editorKey, setEditorKey] = useState(0);
@@ -50,11 +54,11 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
     };
   }, [problem.id]);
 
-  // 図を直しても、採点の結果は残す（理由を読みながら直せるように）。最初からやり直すときだけ消す
+  // 図を直しても、採点の結果は残す（理由を読みながら直せるように）。最初からやり直すときだけ消す。消した図は「元に戻す」で戻せるが、結果は戻らない
   const attempt = useRef(0);
   const startOver = () => {
     attempt.current++;
-    setDiagram({ nodes: [], edges: [] });
+    change({ nodes: [], edges: [] });
     setGraded(null);
     setSaveState('idle');
   };
@@ -123,7 +127,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
         <p className="previous">
           <button
             onClick={() => {
-              setDiagram(previous);
+              change(previous);
               setEditorKey((k) => k + 1);
             }}
           >
@@ -133,7 +137,14 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
         </p>
       )}
 
-      <Editor key={editorKey} diagram={diagram} onChange={setDiagram} palette={problem.palette} side={beside ? resultView : null} />
+      <Editor
+        key={editorKey}
+        diagram={diagram}
+        onChange={change}
+        history={{ undo: steps.past.at(-1), redo: steps.next[0], go: (to) => setSteps(to === 'undo' ? undo : redo) }}
+        palette={problem.palette}
+        side={beside ? resultView : null}
+      />
 
       <div className="actions">
         <button className="primary" onClick={grade} disabled={saveState === 'saving'}>採点する</button>
