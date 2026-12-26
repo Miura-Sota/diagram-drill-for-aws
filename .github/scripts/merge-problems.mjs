@@ -11,7 +11,12 @@ const dryRun = flag === '--dry-run';
 const PREFIX = 'claude/problem-loop-';
 const PROBLEMS = 'packages/shared/src/problems.ts';
 const TESTS = 'packages/shared/src/problems.test.ts';
-const ALLOWED = [PROBLEMS, TESTS, 'README.md'];
+/** 文書で変えてよい行。お題の表の行の追加と問題数、「分かっている抜け」だけ */
+const DOCS = {
+  'README.md': (l) => /^\+\| [123] \| [^|]+ \| [^|]+ \|$/.test(l) || /^[+-]いまは\d+問。/.test(l),
+  'docs/GUIDE.md': (l) => /^[+-]- 分かっている抜け: /.test(l),
+};
+const ALLOWED = [PROBLEMS, TESTS, ...Object.keys(DOCS)];
 const WORKFLOWS = ['.github/workflows/ci.yml', '.github/workflows/verify.yml', '.github/workflows/claude-review.yml'];
 const REVIEW = '.github/workflows/claude-review.yml';
 
@@ -41,12 +46,12 @@ const files = api(`pulls/${pr.number}/files?per_page=100`);
 const outside = files.filter((f) => !ALLOWED.includes(f.filename) || f.status !== 'modified');
 if (outside.length > 0) hold(`お題作りで触らないファイルがあります（${outside.map((f) => f.filename).join('、')}）`);
 
-// README で変えてよいのは、お題の表の行の追加、問題数、「分かっている抜け」だけ。リンクは足せない
-const readme = files.find((f) => f.filename === 'README.md');
-if (readme) {
-  const changed = (readme.patch ?? '').split('\n').filter((l) => /^[+-]/.test(l));
-  const allowed = (l) => /^\+\| [123] \| [^|]+ \| [^|]+ \|$/.test(l) || /^[+-]いまは\d+問。/.test(l) || /^[+-]- 分かっている抜け: /.test(l);
-  if (changed.length === 0 || !changed.every((l) => allowed(l) && !(l.startsWith('+') && /https?:|\]\(/.test(l)))) hold('README で、お題の表・問題数・「分かっている抜け」のほかが変わっています');
+// 文書は、決めた行だけが変わっているか。リンクは足せない
+for (const [name, allowed] of Object.entries(DOCS)) {
+  const doc = files.find((f) => f.filename === name);
+  if (!doc) continue;
+  const changed = (doc.patch ?? '').split('\n').filter((l) => /^[+-]/.test(l));
+  if (changed.length === 0 || !changed.every((l) => allowed(l) && !(l.startsWith('+') && /https?:|\]\(/.test(l)))) hold(`${name} で、お題作りで変えてよい行のほかが変わっています`);
 }
 
 // 2. 決まった場所に足しただけか。中身を動かさず、文字だけで比べる（マージの権限があるので、PRのコードは実行しない）
