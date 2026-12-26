@@ -1,0 +1,102 @@
+name: 前と後の見比べ
+
+# 画面を変えるPRで、変更の前と後の写真を並べたページを作り、PRのコメントから開けるようにする。
+# マージすると公開まで進むので、持ち主が見た目を先に確かめるためのもの。通らなくても、マージは止めない
+on:
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - '.claude/skills/verify/**'
+      - '.github/workflows/before-after.yml'
+
+concurrency:
+  group: before-after-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+      total: ${{ steps.compare.outputs.total }}
+      unknown: ${{ steps.compare.outputs.unknown }}
+      url: ${{ steps.page.outputs.artifact-url }}
+    steps:
+      # PRを main に合わせた形を取り出す。その1つ前（HEAD^1）が、このPRを入れる前の main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: fc-list :lang=ja | head
+
+      - name: 前と後のコードを用意する
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/before" HEAD^1
+          npm ci --ignore-scripts
+          npm ci --ignore-scripts --prefix "$RUNNER_TEMP/before"
+
+      - name: 写真を撮る
+        run: |
+          node .claude/skills/verify/verify.mjs --pictures "$RUNNER_TEMP/before.json" --root "$RUNNER_TEMP/before"
+          node .claude/skills/verify/verify.mjs --pictures "$RUNNER_TEMP/after.json"
+
+      - name: 比べる
+        id: compare
+        shell: bash
+        run: node .claude/skills/verify/compare.mjs "$RUNNER_TEMP/before.json" "$RUNNER_TEMP/after.json" "$RUNNER_TEMP/before-after.html" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # zip にせず1枚のページのまま置くと、スマホのブラウザでそのまま開ける
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: page
+        with:
+          path: ${{ runner.temp }}/before-after.html
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+  # コメントを書く権限は、PRのコードを動かさないこのジョブだけに渡す
+  comment:
+    needs: pictures
+    # Dependabot のPRでは、書き込みの権限が渡らない
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: PRにリンクを書く
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+          REPO: repos/${{ github.repository }}
+          CHANGED: ${{ needs.pictures.outputs.changed }}
+          TOTAL: ${{ needs.pictures.outputs.total }}
+          UNKNOWN: ${{ needs.pictures.outputs.unknown }}
+          URL: ${{ needs.pictures.outputs.url }}
+        run: |
+          # 前のジョブはPRのコードを動かすので、受け取る値は形を確かめてから使う
+          [[ "$CHANGED/$TOTAL/$UNKNOWN" =~ ^[0-9]+/[0-9]+/[0-9]+$ ]]
+          [[ "$URL" =~ ^https://github\.com/[A-Za-z0-9_./-]+$ ]]
+          mark='<!-- before-after -->'
+          if [ "$CHANGED" = 0 ]; then
+            text="見た目が変わった画面はありません（${TOTAL}枚を比較）。"
+          else
+            text="見た目が変わった画面が${CHANGED}枚あります（${TOTAL}枚を比較）。**[前と後を見比べる]($URL)**"$'\n\n'"GitHub にログインしたブラウザで開きます。14日で消えます。"
+          fi
+          if [ "$UNKNOWN" != 0 ]; then text+=$'\n\n'"撮れなかった画面が${UNKNOWN}枚あります。"; fi
+          id=$(gh api "$COMMENTS?per_page=100" --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\")))][0].id // empty")
+          if [ -n "$id" ]; then
+            gh api -X PATCH "$REPO/issues/comments/$id" -f body="$mark"$'\n'"$text" --silent
+          elif [ "$CHANGED" != 0 ] || [ "$UNKNOWN" != 0 ]; then
+            gh api "$COMMENTS" -f body="$mark"$'\n'"$text" --silent
+          fi

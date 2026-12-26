@@ -1,4 +1,6 @@
 // 画面の崩れを探す（verify.mjs --layout）。いろいろな画面を、いろいろな幅で開いて、位置と大きさを計算で確かめる。
+// 同じ画面を写真に撮って、変更の前と後を比べるのにも使う（verify.mjs --pictures、compare.mjs）。
+import { createHash } from 'node:crypto';
 
 /** 小さいスマホから、PC の広い画面まで。860px と 480px で並びが変わる（styles.css） */
 const WIDTHS = [
@@ -179,3 +181,59 @@ async function checkWidth(open, view, url, shared) {
 }
 
 export const checkLayouts = (open, url, shared) => Promise.all(WIDTHS.map((view) => checkWidth(open, view, url, shared)));
+
+// ---- 前と後を比べるための写真 ----
+
+/** 写真の高さの上限（px）。スマホは2倍の細かさで撮るので、これを超えると画像にできない */
+const TALL = 6000;
+
+/** ページ全体を撮る。同じ見た目かは、劣化のない PNG で比べる */
+async function takePicture(page) {
+  const [width, height] = await page.run(async () => {
+    window.scrollTo(0, 0);
+    const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await wait();
+    const until = Date.now() + 3000;
+    while (Date.now() < until && [...document.images].some((i) => !i.complete)) await wait();
+    // 採点のあとは結果の場所まで動くので、止まってから撮る
+    await new Promise((r) => setTimeout(r, 300));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    await wait();
+    // 重ねて出る窓は、見えている範囲だけを撮る
+    return [innerWidth, document.querySelector('dialog[open]') ? innerHeight : document.documentElement.scrollHeight];
+  });
+  const clip = { x: 0, y: 0, width, height: Math.min(height, TALL), scale: 1 };
+  const shoot = (options) => page.send('Page.captureScreenshot', { ...options, clip, captureBeyondViewport: true }).then((r) => r.data);
+  return { hash: createHash('sha256').update(await shoot({ format: 'png' })).digest('hex'), image: await shoot({ format: 'webp', quality: 70 }) };
+}
+
+async function takeWidth(open, view, url, shared) {
+  const page = await open(view);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await page.send('Page.navigate', { url });
+  await page.until('一覧が出ない', has, 'a.problem');
+  await page.run(() => {
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }';
+    document.head.append(style);
+  });
+  const [first] = shared.PROBLEMS;
+  const graded = shared.findProblem('ec-three-tier') ?? shared.PROBLEMS.at(-1);
+  const [list, ...rest] = screens({ ...shared, PROBLEMS: [graded] });
+  const blank = { name: `お題「${first.title}」（描く前）`, open: (page) => page.run((id) => void (location.hash = `#/p/${id}`), first.id), ready: '.practice' };
+  const out = [];
+  for (const s of [list, blank, ...rest]) {
+    const name = `${s.name}・${view.name}`;
+    try {
+      await s.open(page);
+      await page.until(`「${s.name}」が開かない`, has, s.ready);
+      out.push({ name, wide: !view.touch, ...(await takePicture(page)) });
+    } catch (e) {
+      out.push({ name, wide: !view.touch, error: e.message.split('\n')[0] });
+    }
+  }
+  return out;
+}
+
+/** 渡した幅ごとに、おもな画面の写真を撮る。撮れなかった画面は、理由だけを残す */
+export const takePictures = async (open, views, url, shared) => (await Promise.all(views.map((view) => takeWidth(open, view, url, shared)))).flat();
