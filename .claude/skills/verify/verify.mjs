@@ -313,6 +313,10 @@ async function flow(page, view, url, shared, problem) {
     return `${shared.PROBLEMS.length}問`;
   });
   await step('一覧が横にはみ出さない', noOverflow, { keepGoing: true });
+  await step('初めての人に、最初の1問への案内が出る', async () => {
+    const first = await page.run(() => document.querySelector('.first a.button')?.getAttribute('href'));
+    if (!shared.PROBLEMS.some((p) => first === `#/p/${p.id}`)) throw new Fail('案内のボタンが無いか、行き先のお題が無い');
+  }, { keepGoing: true });
   await step('お題を開く', () => openProblem(page, problem));
   await step('アイコンを置き、オプションを選ぶ', async () => {
     for (const [i, n] of nodes.entries()) {
@@ -352,6 +356,16 @@ async function flow(page, view, url, shared, problem) {
     return got;
   });
   await step('お題の画面が横にはみ出さない', noOverflow, { keepGoing: true });
+  await step('一覧に戻ると、最高点が出て、最初の1問への案内が消える', async () => {
+    await page.tap('アプリの名前', 'a.brand');
+    const got = await page.until('一覧に戻らない', (id) => {
+      const row = document.querySelector(`a.problem[href="#/p/${id}"]`);
+      return row && { best: row.querySelector('.best')?.textContent ?? '', first: Boolean(document.querySelector('.first')) };
+    }, problem.id);
+    if (got.best !== '最高 100点') throw new Fail(`最高点の表示が「${got.best}」`);
+    if (got.first) throw new Fail('解いたあとも、最初の1問への案内が出ている');
+    if (args.shots) await page.shot(`${problem.id}-${view.id}-3-list.jpg`);
+  });
   const errors = [...new Set(page.errors)].slice(0, 3).join(' ／ ');
   results.push({ name: '画面の裏でエラーが出ていない', state: errors ? 'ng' : 'ok', note: errors });
   return results;
