@@ -61,6 +61,7 @@ export const PROBLEMS: Problem[] = [
     id: 'static-site',
     title: '企業の静的Webサイト',
     difficulty: 1,
+    focus: 'サーバーを置かない配信、誤削除からの復旧',
     scenario: '中小企業のコーポレートサイトをAWSでホスティングしたい。中身はHTML・CSS・画像だけの静的サイトで、更新は月に数回。',
     requirements: [
       '独自ドメイン（www.example.co.jp）で公開する',
@@ -117,6 +118,7 @@ export const PROBLEMS: Problem[] = [
     id: 'ec-three-tier',
     title: 'ECサイトの3層構成',
     difficulty: 2,
+    focus: '負荷分散、台数の増減、DBの切り替え',
     scenario: 'アパレルのECサイトをオンプレからAWSへ移行する。セール時はアクセスが平常時の10倍になる。',
     requirements: [
       'Webサーバーは複数台で負荷分散し、アクセス増に合わせて自動で台数を増減したい',
@@ -189,6 +191,7 @@ export const PROBLEMS: Problem[] = [
     id: 'serverless-image-api',
     title: 'スマホアプリの画像投稿API',
     difficulty: 2,
+    focus: '重い処理の切り離し',
     scenario: '写真共有アプリのバックエンドAPIを作る。利用者数の予測がつかず、夜間はほぼアクセスが無い。',
     requirements: [
       'ログインしたユーザーだけがAPIを使える',
@@ -252,6 +255,7 @@ export const PROBLEMS: Problem[] = [
     id: 'spa-serverless',
     title: 'SPAのToDoアプリをサーバーレスで',
     difficulty: 1,
+    focus: '画面とAPIの分け方',
     scenario: '個人開発のToDoアプリ（React製のSPA）を公開したい。利用者は少ないが、たまにSNSでバズることがある。',
     requirements: [
       '画面（HTML/JS/CSS）は速く配信したい',
@@ -310,6 +314,7 @@ export const PROBLEMS: Problem[] = [
     id: 'nightly-batch-alert',
     title: '夜間バッチと失敗通知',
     difficulty: 1,
+    focus: '時刻での起動、監視と通知',
     scenario: '毎晩2時に前日の売上を集計してレポートを作るバッチを、オンプレのcronからAWSへ移したい。',
     requirements: [
       '毎日決まった時刻に自動で実行したい',
@@ -376,6 +381,7 @@ export const PROBLEMS: Problem[] = [
     id: 'order-fanout',
     title: '注文確定後の処理を分ける',
     difficulty: 2,
+    focus: '1つの出来事を複数の処理に配る',
     scenario: 'ECサイトで注文が確定したら「確認メール送信」「在庫の引き当て」「分析用データの保存」の3つを行っている。今は1つの処理で順番に実行していて、どれかが遅いと注文画面まで遅くなる。',
     requirements: [
       '注文APIは注文を保存したらすぐ応答を返したい',
@@ -445,6 +451,7 @@ export const PROBLEMS: Problem[] = [
     id: 'secure-member-site',
     title: '攻撃から守る会員制サイト',
     difficulty: 2,
+    focus: '抜け道のない防御',
     scenario: '会員制の情報サイトを運営している。最近、SQLインジェクションや不審なアクセスが増えていると指摘された。',
     requirements: [
       'SQLインジェクションなどの一般的なWeb攻撃をアプリに届く前に防ぎたい',
@@ -507,6 +514,7 @@ export const PROBLEMS: Problem[] = [
     id: 'news-read-heavy',
     title: '読み取り中心のニュースサイト',
     difficulty: 2,
+    focus: 'キャッシュと読み込みの分散',
     scenario: 'ニュースサイトを運営している。アクセスの9割以上が記事の閲覧で、大きな事件があると数分でアクセスが急増する。',
     requirements: [
       '記事の画像は大量にあり、表示を速くしたい',
@@ -579,6 +587,7 @@ export const PROBLEMS: Problem[] = [
     id: 'container-members',
     title: 'コンテナアプリの会員サービス移行',
     difficulty: 3,
+    focus: 'コンテナの運用、ログイン状態の共有',
     scenario: 'Dockerで動いている会員向けWebアプリを、オンプレのサーバーからAWSへ移したい。',
     requirements: [
       'コンテナはそのまま使いたい。サーバーのOS管理はしたくない',
@@ -646,6 +655,7 @@ export const PROBLEMS: Problem[] = [
     id: 'iot-sensor-pipeline',
     title: '工場センサーデータの収集',
     difficulty: 3,
+    focus: '大量データの受け付けと保管',
     scenario: '工場にある1万台のセンサーが、1秒ごとに温度や振動のデータを送ってくる。',
     requirements: [
       '大量のデータを取りこぼさずに受け付けたい',
@@ -707,6 +717,7 @@ export const PROBLEMS: Problem[] = [
     id: 'csv-auto-import',
     title: '取引先から届くCSVの自動取り込み',
     difficulty: 1,
+    focus: 'ファイルの到着をきっかけにした処理',
     scenario: '全国の取扱店から、売上のCSVが1日に数十回届く。届く時刻は決まっていない。今は担当者が1つずつ開いて、手作業でシステムに入力している。',
     requirements: [
       '取扱店がファイル置き場にCSVを置いたら、人が操作しなくても、すぐ取り込みを始めたい',
@@ -791,6 +802,7 @@ export const PROBLEMS: Problem[] = [
     id: 'spa-container-api',
     title: '画面とAPIを1つの入口にまとめる',
     difficulty: 2,
+    focus: 'URLでの振り分け、外に出す範囲の絞り方',
     scenario:
       '貸し会議室の予約サービスを作る。画面はReactで作ったSPA、APIはコンテナで動かす。試作では画面とAPIのドメインが別々で、ブラウザがAPIの呼び出しを止めるエラー（CORSのエラー）に悩まされた。',
     requirements: [
@@ -884,6 +896,7 @@ export const PROBLEMS: Problem[] = [
     id: 'support-chat',
     title: 'すぐ届くサポートチャット',
     difficulty: 2,
+    focus: 'サーバーから画面への送信',
     scenario:
       '通販サイトに、利用者とサポート担当者がやり取りするチャットを付けたい。試作では、画面が10秒ごとに新着を確認していた。返事が遅れて見えるうえ、新着がないときのアクセスがほとんどだった。',
     requirements: [
@@ -957,6 +970,7 @@ export const PROBLEMS: Problem[] = [
     id: 'tenant-documents',
     title: '会社ごとに分ける書類の共有サービス',
     difficulty: 3,
+    focus: '契約者（テナント）ごとのデータの分け方',
     scenario:
       'たくさんの会社が契約して使う、請求書や契約書の共有サービスを作る。画面はSPAで、どの会社も同じ画面を使う。ほかの会社の書類が一度でも見えたら、信用を失ってしまう。',
     requirements: [
@@ -1047,6 +1061,7 @@ export const PROBLEMS: Problem[] = [
     id: 'multi-region-dr',
     title: '東京が止まっても使える安否確認',
     difficulty: 3,
+    focus: '2つのリージョンでの災害対策',
     scenario:
       '会社向けの安否確認サービスを運営している。大きな地震のときにこそ使われるのに、システムは東京リージョンにしかない。東京リージョンが丸ごと止まっても、大阪リージョンで続けられるようにしたい。',
     requirements: [
@@ -1141,6 +1156,7 @@ export const PROBLEMS: Problem[] = [
     id: 'server-log-archive',
     title: 'サーバーのログを集めて残す',
     difficulty: 1,
+    focus: 'ログの集め方、エラーの通知、長期の保管',
     scenario: '社内の業務システムをEC2数台で動かしている。ログは各サーバーの中にしかなく、調べるときは1台ずつ入って探している。先月はサーバーが壊れ、原因を調べるためのログも一緒になくなった。',
     requirements: [
       'サーバーが壊れても残るように、ログを監視サービスに集めて、まとめて検索したい',
@@ -1224,6 +1240,7 @@ export const PROBLEMS: Problem[] = [
     id: 'lottery-entry-buffer',
     title: '花火大会の抽選の申し込み',
     difficulty: 2,
+    focus: '集中する書き込みを、キューでならす',
     scenario: '人気の花火大会で、有料席の抽選の申し込みをWebで受け付ける。受付を始めた直後に、ふだんの数百倍の申し込みが集中する。先着順ではないので、その場で当落を返す必要はない。',
     requirements: [
       '申し込みが集中しても、取りこぼさずに受け付けたい',

@@ -6,7 +6,7 @@ import { openReason, saveReason, type ReasonAnswer } from '../storage';
 /**
  * 採点後に、構成の理由を自分の言葉で答える練習。点数には入れない。
  * 書いた答えを送るのは、AIの講評を頼むボタンを押したときだけ。AIレビューが無ければ（quota が null）ボタンも説明も出さない。
- * 図を直している間は hidden で隠すだけにして、書きかけの答えや開いた回答例を残す
+ * 採点するまでは hidden で隠す。図を消してやり直すときも隠すだけにして、書きかけの答えや開いた回答例を残す
  */
 export function Reasons({ problem, hidden, quota }: { problem: Problem; hidden: boolean; quota: ReviewQuota | null }) {
   return (
@@ -88,7 +88,7 @@ function ReasonReviewPanel({ quota, problemId, questionId, answer }: { quota: Re
     <div className="reason-review">
       <p className="muted small">AIに送る答えには、個人情報や会社の秘密を書かないでください。{remainingText(quota.usage, '図の講評')}</p>
       <button onClick={() => request(answer, () => quota.api.reviewReason(problemId, questionId, answer))} disabled={pending || !answer}>
-        {pending ? '答えを読んでいます（10〜20秒ほど）…' : 'AIに講評してもらう'}
+        {pending ? '答えを読んでいます（10〜20秒ほど）' : 'AIに講評してもらう'}
       </button>
       {error && <p className="error small" role="alert">{error}</p>}
       {result && <ReasonReviewBody review={result.review} stale={result.of !== answer} />}

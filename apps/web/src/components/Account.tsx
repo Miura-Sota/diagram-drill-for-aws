@@ -1,11 +1,23 @@
 import { useState } from 'react';
+import { useLikelySignedIn } from '../hooks';
 import { useSession } from '../session';
 import { AuthDialog } from './AuthDialog';
+
+const PERSON = <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7" /></svg>;
 
 /** ヘッダー右側のログイン状態 */
 export function Account() {
   const session = useSession();
   const [open, setOpen] = useState(false);
+  const likely = useLikelySignedIn();
+  // ログインを確かめている間も同じ大きさの場所を空けておき、下の一覧を動かさない
+  if (session.status === 'loading')
+    return (
+      <div className="account waiting" aria-hidden="true">
+        {likely && <span className="account-link">{PERSON}</span>}
+        <button disabled>{likely ? 'ログアウト' : 'ログイン'}</button>
+      </div>
+    );
   if (session.status !== 'ready') return null;
 
   if (session.user) {
@@ -13,7 +25,7 @@ export function Account() {
       <div className="account">
         <a href="#/account" className="account-link" title={session.user.email} aria-label={`アカウント（${session.user.email}）`}>
           <span className="account-email">{session.user.email}</span>
-          <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7" /></svg>
+          {PERSON}
         </a>
         <button
           onClick={async () => {
