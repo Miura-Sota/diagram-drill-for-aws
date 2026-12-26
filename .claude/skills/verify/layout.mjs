@@ -1,6 +1,5 @@
 // 画面の崩れを探す（verify.mjs --layout）。いろいろな画面を、いろいろな幅で開いて、位置と大きさを計算で確かめる。
 // 同じ画面を写真に撮って、変更の前と後を比べるのにも使う（verify.mjs --pictures、compare.mjs）。
-import { createHash } from 'node:crypto';
 
 /** 小さいスマホから、PC の広い画面まで。860px と 480px で並びが変わる（styles.css） */
 const WIDTHS = [
@@ -187,7 +186,7 @@ export const checkLayouts = (open, url, shared) => Promise.all(WIDTHS.map((view)
 /** 写真の高さの上限（px）。スマホは2倍の細かさで撮るので、これを超えると画像にできない */
 const TALL = 6000;
 
-/** ページ全体を撮る。同じ見た目かは、劣化のない PNG で比べる */
+/** ページ全体を撮る。比べるための劣化のない PNG と、見るための軽い WebP を残す */
 async function takePicture(page) {
   const [width, height] = await page.run(async () => {
     window.scrollTo(0, 0);
@@ -204,7 +203,7 @@ async function takePicture(page) {
   });
   const clip = { x: 0, y: 0, width, height: Math.min(height, TALL), scale: 1 };
   const shoot = (options) => page.send('Page.captureScreenshot', { ...options, clip, captureBeyondViewport: true }).then((r) => r.data);
-  return { hash: createHash('sha256').update(await shoot({ format: 'png' })).digest('hex'), image: await shoot({ format: 'webp', quality: 70 }) };
+  return { png: await shoot({ format: 'png' }), image: await shoot({ format: 'webp', quality: 70 }) };
 }
 
 async function takeWidth(open, view, url, shared) {
@@ -237,3 +236,38 @@ async function takeWidth(open, view, url, shared) {
 
 /** 渡した幅ごとに、おもな画面の写真を撮る。撮れなかった画面は、理由だけを残す */
 export const takePictures = async (open, views, url, shared) => (await Promise.all(views.map((view) => takeWidth(open, view, url, shared)))).flat();
+
+/** 2枚の写真の違う点を数え、違う所を囲む四角（割合）を返す。文字のふちの、見て分からない差は数えない */
+async function diffPng(a, b) {
+  const pixels = async (png) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, image.width, image.height);
+  };
+  const [p, q] = await Promise.all([pixels(a), pixels(b)]);
+  const [width, height] = [Math.max(p.width, q.width), Math.max(p.height, q.height)];
+  const box = { left: width, top: height, right: 0, bottom: 0 };
+  let count = 0;
+  let most = 0;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const inside = x < p.width && y < p.height && x < q.width && y < q.height;
+      const [i, j] = [(y * p.width + x) * 4, (y * q.width + x) * 4];
+      const gap = inside ? Math.max(Math.abs(p.data[i] - q.data[j]), Math.abs(p.data[i + 1] - q.data[j + 1]), Math.abs(p.data[i + 2] - q.data[j + 2])) : 255;
+      most = Math.max(most, gap);
+      if (gap <= 32) continue;
+      count++;
+      box.left = Math.min(box.left, x);
+      box.top = Math.min(box.top, y);
+      box.right = Math.max(box.right, x + 1);
+      box.bottom = Math.max(box.bottom, y + 1);
+    }
+  return { count, most, box: [box.left / q.width, box.top / q.height, Math.min(1, box.right / q.width), Math.min(1, box.bottom / q.height)] };
+}
+
+/** 後の写真に、前の写真との違いを書き足す */
+export async function markDiffs(page, before, after) {
+  const old = new Map(before.map((p) => [p.name, p.png]));
+  for (const p of after) if (p.png && old.get(p.name)) p.diff = p.png === old.get(p.name) ? { count: 0, most: 0 } : await page.run(diffPng, old.get(p.name), p.png);
+}

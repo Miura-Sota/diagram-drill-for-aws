@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { checkLayouts, takePictures } from './layout.mjs';
+import { checkLayouts, markDiffs, takePictures } from './layout.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -22,6 +22,7 @@ const { values: args } = parseArgs({
     live: { type: 'string' },
     shots: { type: 'boolean', default: false },
     pictures: { type: 'string' },
+    against: { type: 'string' },
     root: { type: 'string', default: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..') },
     out: { type: 'string', default: path.join(tmpdir(), 'diagram-drill-verify') },
   },
@@ -492,6 +493,7 @@ async function showLayout(shared) {
 async function savePictures(shared) {
   const views = ids.map((id) => ({ id, ...VIEWS[id] }));
   const pictures = await takePictures((view) => openPage(browser, view, 1), views, site.url, shared);
+  if (args.against) await markDiffs(await openPage(browser, VIEWS.pc), JSON.parse(await readFile(args.against, 'utf8')), pictures);
   await writeFile(args.pictures, JSON.stringify(pictures));
   const lost = pictures.filter((p) => p.error);
   console.log(`写真 ${pictures.length - lost.length}枚: ${args.pictures}`);

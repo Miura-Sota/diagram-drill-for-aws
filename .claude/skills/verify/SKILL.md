@@ -22,7 +22,7 @@ node .claude/skills/verify/verify.mjs
 | `--problem all` | 採点・エディタの共通の部分を変えたとき。全部のお題を解く（1分半ほど） |
 | `--layout` | 見た目や文言を変えたとき。ログイン前のすべての画面を5つの幅で開き、はみ出し・切れ・重なり・押せないボタンを探す（20秒ほど） |
 | `--shots` | 見た目を変えたとき。一覧と結果の画面を写真に残す |
-| `--pictures <ファイル.json>` | 変更の前と後を比べるとき。おもな画面の写真を1つのファイルに残す。`--root <場所>` で、別の場所に置いた変更前のコードを撮れる |
+| `--pictures <ファイル.json>` | 変更の前と後を比べるとき。おもな画面の写真を1つのファイルに残す。変更前のコードは `--root <場所>` で撮り、変更後は `--against <前のファイル.json>` を付けて違いを数える |
 | `--speed` | 速さに関わる変更のとき。操作の確認はせず、5回ずつ測る（30秒ほど） |
 | `--speed --strict` | 目標より遅いときに失敗にする。1度遅くても、測り直してから決める |
 | `--live <アドレス>` | 公開中のサイトを試す。ログインしない人として開くだけ |
@@ -49,10 +49,10 @@ gh api "$R/actions/jobs/<上の番号>/logs" | grep -E '■|  (OK|NG|--) |失敗
 `apps/web` を変えるPRでは、GitHub Actions の「前と後の見比べ」が、変更の前と後の写真を並べたページを作り、PRのコメントにリンクを書く。三浦さんがマージの前に見た目を確かめるためのもの。**変わるはずのない画面が「変わった」に入っていないかを、記録で確かめる**（写真は開かなくてよい）。
 
 ```bash
-gh api "$R/actions/jobs/<「pictures」の番号>/logs" | grep -E '比べた|変わった|撮れなかった'
+gh api "$R/actions/jobs/<「pictures」の番号>/logs" | grep -E '比べた|変わった|撮れなかった|見て分からない'
 ```
 
-撮る画面は `layout.mjs` の `screens` と同じ。画面を足したら、そこに足す。手元で比べるときは、`--pictures` で前と後を撮り、`node .claude/skills/verify/compare.mjs 前.json 後.json ページ.html`。
+撮る画面は `layout.mjs` の `screens` と同じ。画面を足したら、そこに足す。手元で比べるときは、`--pictures` で前と後を撮り（後のほうは `--against` も付ける）、`node .claude/skills/verify/compare.mjs 前.json 後.json ページ.html`。
 
 ## 速さの目標
 

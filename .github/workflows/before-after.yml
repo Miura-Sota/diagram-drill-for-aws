@@ -46,7 +46,7 @@ jobs:
       - name: 写真を撮る
         run: |
           node .claude/skills/verify/verify.mjs --pictures "$RUNNER_TEMP/before.json" --root "$RUNNER_TEMP/before"
-          node .claude/skills/verify/verify.mjs --pictures "$RUNNER_TEMP/after.json"
+          node .claude/skills/verify/verify.mjs --pictures "$RUNNER_TEMP/after.json" --against "$RUNNER_TEMP/before.json"
 
       - name: 比べる
         id: compare
