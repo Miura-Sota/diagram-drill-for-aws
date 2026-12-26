@@ -5,7 +5,7 @@ import { findProblem, PROBLEMS, scoreProblem, SERVICES, type ReasonReview } from
 import { ApiError, createApi, requestLeave, requestSignUp, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage, leaveErrorMessage } from './authErrors';
-import { CustomStatus } from './App';
+import { bestOf, CustomStatus } from './App';
 import { About } from './components/About';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
@@ -393,6 +393,19 @@ describe('採点の結果', () => {
 });
 
 describe('お題の一覧', () => {
+  it('ログインしていなければ、このブラウザの最高点を出す', () => {
+    expect(bestOf('p', false, null, new Map([['p', 60]]))).toEqual({ score: 60, unsaved: false });
+    expect(bestOf('q', false, null, new Map([['p', 60]]))).toBeNull();
+  });
+  it('ログイン中はアカウントの点数を出し、ブラウザの点のほうが高いときだけ「未保存」として出す', () => {
+    const account = new Map([['p', 80], ['q', 40]]);
+    const local = new Map([['p', 80], ['q', 100], ['r', 0]]);
+    expect(bestOf('p', true, account, local)).toEqual({ score: 80, unsaved: false });
+    expect(bestOf('q', true, account, local)).toEqual({ score: 100, unsaved: true });
+    expect(bestOf('r', true, account, local)).toEqual({ score: 0, unsaved: true });
+    // アカウントの点数が分からない間は、何も出さない
+    expect(bestOf('q', true, null, local)).toBeNull();
+  });
   it('「練習になること」は README の表と同じ文にする', () => {
     const table = [...readme.matchAll(/^\| ([123]) \| ([^|]+) \| ([^|]+) \|$/gm)].map(([, level, title, focus]) => `${level} ${title} ${focus}`);
     expect(PROBLEMS.map((p) => `${p.difficulty} ${p.title} ${p.focus}`).sort()).toEqual(table.sort());

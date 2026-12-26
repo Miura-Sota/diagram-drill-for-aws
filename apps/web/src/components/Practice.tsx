@@ -4,7 +4,7 @@ import { ACCOUNT_LEAVING, scoreDiagram } from '@dojo/shared';
 import { ApiError } from '../api';
 import { useHistory, useReviewQuota, useWide } from '../hooks';
 import { useSession } from '../session';
-import { openDraft, sameContent, saveDraft, saveGraded } from '../storage';
+import { openDraft, sameContent, saveBest, saveDraft, saveGraded } from '../storage';
 import { AiReview } from './AiReview';
 import { Editor } from './Editor';
 import { History } from './History';
@@ -57,9 +57,10 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
     setSaveState('idle');
   };
 
-  // 採点はブラウザ内ですぐ出す。ログイン中なら提出として保存する（サーバーでも同じロジックで再採点）
+  // 採点はブラウザ内ですぐ出す。点数は、ログイン中なら提出としてアカウントに（サーバーでも同じロジックで再採点）、していなければブラウザに残す
   const grade = async () => {
-    setGraded({ result: scoreDiagram(diagram, problem.checks), of: diagram });
+    const result = scoreDiagram(diagram, problem.checks);
+    setGraded({ result, of: diagram });
     saveGraded(problem.id, diagram);
     if (diagram.nodes.length > 0) setPrevious(diagram);
     // スマホでは結果が画面の下に隠れるので、見える位置まで動かす（見えていれば動かない）
@@ -67,7 +68,8 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       resultRef.current?.scrollTo(0, 0);
       resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
-    if (!official || session.status !== 'ready' || !session.user) return;
+    if (!official) return;
+    if (session.status !== 'ready' || !session.user) return saveBest(problem.id, result.score);
     const mine = ++attempt.current;
     setSaveState('saving');
     try {
@@ -87,7 +89,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       stale={!sameContent(graded.of, diagram)}
       beside={beside}
       ref={resultRef}
-      note={official && session.status === 'ready' && !signedIn && <p className="muted small">ログインすると採点結果が保存されます</p>}
+      note={official && session.status === 'ready' && !signedIn && <p className="muted small">点数は、このブラウザの中だけに残ります。ログインして採点すると、アカウントに保存します</p>}
     >
       {saveState === 'saving' && <p className="muted small">結果を保存しています</p>}
       {saveState === 'saved' && <p className="small" role="status">結果を保存しました</p>}

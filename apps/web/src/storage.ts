@@ -4,6 +4,8 @@ import { normalizeDiagram, REASON_MAX, type Diagram } from '@dojo/shared';
 const draftKey = (problemId: string) => `dojo:draft:${problemId}`;
 /** 最後に採点した図 */
 const gradedKey = (problemId: string) => `dojo:graded:${problemId}`;
+/** ログインせずに採点した最高点 */
+const bestKey = (problemId: string) => `dojo:best:${problemId}`;
 /** 「なぜ？」の練習で書いた答え */
 const reasonKey = (problemId: string, questionId: string) => `dojo:reason:${problemId}:${questionId}`;
 
@@ -54,6 +56,36 @@ export function saveGraded(problemId: string, d: Diagram) {
   if (d.nodes.length > 0) write(gradedKey(problemId), d);
 }
 
+const parseScore = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 100 ? v : null);
+
+const readBest = (problemId: string) => read(bestKey(problemId), parseScore);
+
+/** このブラウザに残した、お題ごとの最高点 */
+export function readBests(problemIds: string[]): Map<string, number> {
+  const best = new Map<string, number>();
+  for (const id of problemIds) {
+    const score = readBest(id);
+    if (score !== null) best.set(id, score);
+  }
+  return best;
+}
+
+/** 前より高いときだけ残す */
+export function saveBest(problemId: string, score: number) {
+  if (score > (readBest(problemId) ?? -1)) write(bestKey(problemId), score);
+}
+
+/** このブラウザで、お題を解き始めたことがあるか。開いただけ（図が白紙）なら false */
+export function hasStarted(): boolean {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').some(
+      (k) => k.startsWith(bestKey('')) || ([draftKey(''), gradedKey('')].some((p) => k.startsWith(p)) && Boolean(read(k, normalizeDiagram)?.nodes.length)),
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** お題ごと消すときに、描いた図も消す */
 export function removeDiagrams(problemId: string) {
   try {
@@ -64,7 +96,7 @@ export function removeDiagrams(problemId: string) {
   }
 }
 
-/** このブラウザに保存したもの（図、答え、自分のお題）をすべて消す。退会したときに使う */
+/** このブラウザに保存したもの（図、点数、答え、自分のお題）をすべて消す。退会したときに使う */
 export function clearBrowserData() {
   try {
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
