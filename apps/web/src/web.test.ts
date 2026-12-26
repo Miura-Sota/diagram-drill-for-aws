@@ -220,7 +220,7 @@ describe('authErrorMessage', () => {
     expect(refused(429, 'signup_daily_limit')).toContain('新規登録の受付は上限');
     expect(refused(429, 'signup_ip_limit')).toContain('接続元');
     expect(refused(429, 'signup_email_limit')).toContain('このメールアドレス');
-    expect(refused(403, 'signup_closed')).toContain('今は新規登録を受け付けていません');
+    expect(refused(403, 'signup_closed')).toContain('新規登録の受付は停止しています');
     expect(refused(429)).toContain('混み合っています');
     expect(refused(500, 'constructor')).toBe('うまくいきませんでした。もう一度試してください');
   });
@@ -298,9 +298,9 @@ describe('新規登録の入口', () => {
   const html = (signUpOpen: boolean) => renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, signUpOpen, onClose: () => {}, onSignedIn: () => {} }));
   it('閉じている間は入口の代わりに案内を出し、ログインと再設定は残す', () => {
     expect(html(true)).toContain('はじめての方は新規登録');
-    expect(html(true)).not.toContain('受け付けていません');
+    expect(html(true)).not.toContain('受付は停止しています');
     expect(html(false)).not.toContain('はじめての方は新規登録');
-    expect(html(false)).toContain('今は新規登録を受け付けていません');
+    expect(html(false)).toContain('新規登録の受付は停止しています');
     expect(html(false)).toContain('パスワードを忘れた方');
   });
 });
