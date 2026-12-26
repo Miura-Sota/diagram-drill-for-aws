@@ -37,6 +37,10 @@ jobs:
           node-version: 22
           cache: npm
 
+      # 入っていないと、日本語が四角で描かれて文字の幅も変わる。Ubuntu 公式のもの
+      - name: 日本語フォントを入れる
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+
       - name: 前と後のコードを用意する
         run: |
           git worktree add --detach "$RUNNER_TEMP/before" HEAD^1

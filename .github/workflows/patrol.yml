@@ -37,8 +37,19 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      # 公開中のサイトで測る。PR では、直したコードを手元で組み立てて測る。
+      # フォントを読む時間が混ざらないよう、フォントを入れる前に測る
+      - name: 速さを目標と比べる
+        run: node .claude/skills/verify/verify.mjs --speed --strict $LIVE | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 入っていないと、日本語が四角で描かれて文字の幅も変わる。Ubuntu 公式のもの
+      - name: 日本語フォントを入れる
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+
       # 1つ失敗しても、残りは全部確かめる
       - name: 全部のお題を解く
+        if: ${{ !cancelled() }}
         run: node .claude/skills/verify/verify.mjs --problem all | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 画面の崩れを探す
@@ -49,11 +60,6 @@ jobs:
       - name: 公開中のサイトを試す
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: node .claude/skills/verify/verify.mjs $LIVE | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # 公開中のサイトで測る。PR では、直したコードを手元で組み立てて測る
-      - name: 速さを目標と比べる
-        if: ${{ !cancelled() }}
-        run: node .claude/skills/verify/verify.mjs --speed --strict $LIVE | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: ライブラリの危険な弱点を調べる
         if: ${{ !cancelled() }}

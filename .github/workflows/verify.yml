@@ -32,11 +32,16 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      # Chrome は GitHub の実行環境に最初から入っているものを使う
-      - name: Operate the screen
-        shell: bash
-        run: node .claude/skills/verify/verify.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-
+      # Chrome は GitHub の実行環境に最初から入っているものを使う。
+      # フォントを読む時間が速さに混ざらないよう、フォントを入れる前に測る
       - name: Measure speed
         shell: bash
         run: node .claude/skills/verify/verify.mjs --speed | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 入っていないと、日本語が四角で描かれて文字の幅も変わる。Ubuntu 公式のもの
+      - name: 日本語フォントを入れる
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+
+      - name: Operate the screen
+        shell: bash
+        run: node .claude/skills/verify/verify.mjs | tee -a "$GITHUB_STEP_SUMMARY"
