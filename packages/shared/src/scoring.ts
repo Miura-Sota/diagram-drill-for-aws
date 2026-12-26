@@ -94,8 +94,25 @@ function optionTargets(d: Diagram, rule: OptionRule): DiagramNode[] {
 
 const NOT_CONNECTED_HINT = '設定は入っていますが、そのサービスまで矢印がつながっていません';
 
-/** 設定は入れたのに経路がないとき、「設定が有効になっていません」と出すと直す場所を間違えるので、言い方を変える */
+type MustPassRule = Extract<CheckRule, { type: 'mustPass' }>;
+
+/** 迂回を禁止する先まで、届いているか。届いていない図は、禁止を守ったことにしない（白紙でも合格してしまうため） */
+function reaches(d: Diagram, { from, to }: MustPassRule): boolean {
+  const { byId, adj } = graph(d);
+  const starts = d.nodes.filter((n) => matches(n, from)).map((n) => n.id);
+  return [...reachable(adj, starts)].some((id) => matches(byId.get(id), to));
+}
+
+const NOT_REACHED_HINT = 'この項目で見るサービスまで、まだ矢印がつながっていません。つなぐと採点できます';
+
+/**
+ * 直す場所を間違えないよう、図の状態に合わせて言い方を変える。
+ * - 迂回を禁止する先までまだ描いていないとき（「迂回する経路があります」では合わない）
+ * - 設定は入れたのに経路がないとき（「設定が有効になっていません」では合わない）
+ */
 function hintFor(d: Diagram, { rule, hint }: Check): string {
+  const parts = rule.type === 'allOf' ? rule.rules : [rule];
+  if (parts.some((r) => r.type === 'mustPass' && !reaches(d, r))) return NOT_REACHED_HINT;
   if (rule.type !== 'option' || optionTargets(d, rule).length > 0) return hint;
   return d.nodes.some((n) => matches(n, rule.target) && n.options?.[rule.option] === true) ? NOT_CONNECTED_HINT : hint;
 }
@@ -118,17 +135,17 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
       const isThrough = (id: string) => matches(byId.get(id), rule.through);
       const starts = idsOf(rule.from).filter((id) => !isThrough(id));
       const r = reachable(adj, starts, isThrough);
-      return ![...r].some((id) => matches(byId.get(id), rule.to));
+      return reaches(d, rule) && ![...r].some((id) => matches(byId.get(id), rule.to));
     }
     case 'reachableCount': {
-      const { reaches = [], notReachableFrom: other } = rule;
+      const { reaches: ends = [], notReachableFrom: other } = rule;
       const avoided = (id: string) => other?.avoiding !== undefined && matches(byId.get(id), other.avoiding);
       const excluded = other ? reachable(adj, idsOf(other.from).filter((id) => !avoided(id)), avoided) : new Set<string>();
       const counts = (id: string) => {
         if (!matches(byId.get(id), rule.target) || excluded.has(id)) return false;
-        if (reaches.length === 0) return true;
+        if (ends.length === 0) return true;
         const next = [...reachable(adj, [id])];
-        return reaches.every((sel) => next.some((n) => matches(byId.get(n), sel)));
+        return ends.every((sel) => next.some((n) => matches(byId.get(n), sel)));
       };
       return [...reachable(adj, idsOf(rule.from))].filter(counts).length >= rule.min;
     }

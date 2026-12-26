@@ -95,6 +95,18 @@ describe('ルール', () => {
     expect(evaluateRule(bypass, rule)).toBe(false);
   });
 
+  it('mustPass は、守る先まで届いていない図では不合格にし、つながっていないことを理由に出す', () => {
+    const rule: CheckRule = { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } };
+    const nodes: [string, string][] = [['u', 'user'], ['alb', 'alb'], ['ec2', 'ec2'], ['db', 'rds']];
+    const check = { id: 'p', label: 'p', hint: '処理を通らずにDBへ届く経路があります', rule };
+    const hint = (d: ReturnType<typeof graphOf>, r: CheckRule = rule) => scoreDiagram(d, [{ ...check, rule: r }]).results[0].hint;
+    expect(hint(graphOf([], []))).toContain('まだ矢印がつながっていません');
+    expect(hint(graphOf(nodes, [['u', 'alb'], ['alb', 'ec2']]))).toContain('まだ矢印がつながっていません');
+    expect(hint(graphOf(nodes, [['u', 'alb'], ['alb', 'ec2']]), { type: 'allOf', rules: [rule] })).toContain('まだ矢印がつながっていません');
+    expect(hint(graphOf(nodes, [['u', 'alb'], ['alb', 'db']]))).toBe(check.hint);
+    expect(hint(graphOf(nodes, [['u', 'alb'], ['alb', 'ec2'], ['ec2', 'db']]))).toBeUndefined();
+  });
+
   it('reachableCount は到達できるノードだけ数える', () => {
     const rule = { type: 'reachableCount', from: { role: 'pubsub' }, target: { role: 'queue' }, min: 2 } as const;
     const one = graphOf([['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs']], [['sns', 'q1']]);

@@ -55,7 +55,7 @@ export type CheckRule =
   | { type: 'option'; target: NodeSelector; option: string; from: NodeSelector; all?: boolean }
   /** from から to へ矢印をたどって到達できる（via を順に経由）。始点や経由に使ったノードは終点にできない */
   | { type: 'path'; from: NodeSelector; to: NodeSelector; via?: NodeSelector[] }
-  /** from から to へのすべての経路が through を通る（迂回路が無い）。経路が無い場合も成立 */
+  /** from から to へ届いていて、そのすべての経路が through を通る（迂回路が無い） */
   | { type: 'mustPass'; from: NodeSelector; to: NodeSelector; through: NodeSelector }
   /**
    * from から到達できる target ノードが min 個以上ある。数えるノードは次の条件で絞れる
@@ -70,7 +70,7 @@ export type CheckRule =
       reaches?: NodeSelector[];
       notReachableFrom?: { from: NodeSelector; avoiding?: NodeSelector };
     }
-  /** from から to への直接の矢印が無い（途中に何か挟むべき） */
+  /** from から to への直接の矢印が無い（途中に何か挟むべき）。白紙でも成立するので、allOf で path などと組み合わせる */
   | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
   /** いずれかのルールを満たす（別解の許容） */
   | { type: 'anyOf'; rules: CheckRule[] }

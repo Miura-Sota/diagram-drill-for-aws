@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { graphOf } from './build';
 import { PROBLEMS, findProblem } from './problems';
-import { scoreProblem } from './scoring';
+import { evaluateRule, matches, scoreProblem } from './scoring';
 import { findService } from './services';
 import type { Diagram } from './types';
 
@@ -378,7 +378,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ec2', 'ec2'], ['c', 'elasticache'], ['sns', 'sns'], ['staff', 'user']],
         [['u', 'auth'], ['u', 'alb'], ['alb', 'ec2'], ['ec2', 'alb'], ['alb', 'staff'], ['ec2', 'c'], ['ec2', 'sns'], ['sns', 'staff']],
       ),
-      fails: ['entrance', 'history'],
+      fails: ['entrance', 'history', 'db-private'],
     },
     {
       name: 'API GatewayからDBへ直接つないで処理を迂回',
@@ -428,7 +428,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'user'], ['auth', 'cognito'], ['cf', 'cloudfront'], ['web', 's3'], ['api', 'apigw'], ['fn', 'lambda'], ['fn2', 'lambda'], ['docs', 's3', ['versioning']], ['ddb', 'dynamodb']],
         [['u', 'auth'], ['u', 'cf'], ['cf', 'web'], ['u', 'api'], ['api', 'fn'], ['fn2', 'docs'], ['fn2', 'ddb']],
       ),
-      fails: ['documents', 'separate', 'audit'],
+      fails: ['documents', 'separate', 'audit', 'db-private'],
     },
   ],
   'multi-region-dr': [
@@ -446,7 +446,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'user'], ['dns', 'route53'], ['a1', 'apigw'], ['f1', 'lambda'], ['a2', 'apigw'], ['f2', 'lambda'], ['ddb', 'dynamodb', ['globalTables']]],
         [['u', 'dns'], ['dns', 'a1'], ['a1', 'f1'], ['dns', 'a2'], ['a2', 'f2']],
       ),
-      fails: ['data', 'replicate'],
+      fails: ['data', 'replicate', 'db-private'],
     },
     {
       name: 'DNSは描いただけで、入口を案内していない',
@@ -552,7 +552,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['ec2', 'ec2'], ['fn', 'lambda'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
         [['fn', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fh'], ['fh', 's3']],
       ),
-      fails: ['collect', 'alarm', 'notify', 'archive', 'lifecycle'],
+      fails: ['collect', 'alarm', 'notify', 'archive', 'no-program', 'lifecycle'],
     },
     {
       name: '孤立したS3にだけライフサイクル、通知サービスの先に担当者がいない',
@@ -631,7 +631,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'user'], ['w', 'waf'], ['api', 'apigw'], ['q', 'sqs'], ['q2', 'sqs', ['dlq']], ['fn', 'lambda'], ['c', 'elasticache'], ['db', 'rds']],
         [['u', 'w'], ['w', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'c']],
       ),
-      fails: ['record', 'dlq'],
+      fails: ['record', 'smooth', 'dlq', 'db-private'],
     },
   ],
 };
@@ -917,8 +917,29 @@ describe('問題データ', () => {
     for (const n of p.modelAnswer.nodes) expect(p.palette).toContain(n.serviceId);
   });
 
-  it.each(cases)('%s: 空の図では合格しない', (_, p) => {
-    expect(scoreProblem({ nodes: [], edges: [] }, p).score).toBeLessThan(50);
+  it.each(cases)('%s: 白紙と、矢印を引いていない図は0点', (_, p) => {
+    const options = (id: string) => findService(id)!.options.map((o) => o.id);
+    const placed: Diagram[] = [
+      graphOf([], []),
+      graphOf(p.palette.map((id) => [id, id, options(id)]), []),
+      { ...p.modelAnswer, edges: [] },
+    ];
+    for (const d of placed) expect(scoreProblem(d, p).results.filter((x) => x.passed).map((x) => x.id)).toEqual([]);
+  });
+
+  it.each(cases)('%s: 「してはいけない」の項目は、その相手を描かないと合格しない', (_, p) => {
+    for (const c of p.checks) {
+      const parts = c.rule.type === 'allOf' ? c.rule.rules : [c.rule];
+      for (const r of parts) {
+        if (r.type !== 'mustPass' && r.type !== 'noDirectEdge') continue;
+        const nodes = p.modelAnswer.nodes.filter((n) => !matches(n, r.to));
+        expect([c.id, evaluateRule({ ...p.modelAnswer, nodes }, c.rule)]).toEqual([c.id, false]);
+      }
+    }
+  });
+
+  it.each(cases)('%s: 項目と理由に、初心者に伝わりにくい「コンピュート」を使わない', (_, p) => {
+    for (const c of p.checks) expect(c.label + c.hint).not.toContain('コンピュート');
   });
 
   it.each(cases)('%s: 「なぜ？」の質問に、回答例と見比べる目安がある', (_, p) => {
