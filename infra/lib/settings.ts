@@ -19,6 +19,8 @@ export const SIGN_UP = ['closed', 'open'] as const;
 export type SignUp = (typeof SIGN_UP)[number];
 
 export interface DeploySettings {
+  /** 公開先のURL（最後の「/」なし）。画面のビルドで、共有したときの見え方と検索エンジン向けのファイルに書く（apps/web/vite.config.ts） */
+  siteUrl?: string;
   /** 請求の警告と、失敗を知らせるメールの宛先。無ければどちらも作らない */
   alertEmail?: string;
   /** 予算アラートの基準（AWSアカウント全体の月額、米ドル） */
@@ -28,7 +30,7 @@ export interface DeploySettings {
   signUp: SignUp;
 }
 
-const KEYS = ['alertEmail', 'monthlyBudgetUsd', 'aiReview', 'cloudFrontPlan', 'signUp'];
+const KEYS = ['siteUrl', 'alertEmail', 'monthlyBudgetUsd', 'aiReview', 'cloudFrontPlan', 'signUp'];
 
 function oneOf<T extends string>(name: string, allowed: readonly T[], v: unknown, fallback: T): T {
   if (v === undefined) return fallback;
@@ -82,10 +84,15 @@ export function parseSettings(input: unknown): DeploySettings {
   if (typeof monthlyBudgetUsd !== 'number' || !Number.isFinite(monthlyBudgetUsd) || monthlyBudgetUsd <= 0) {
     throw new Error('monthlyBudgetUsd は0より大きい数を指定してください');
   }
+  const { siteUrl } = raw;
+  if (siteUrl !== undefined && (typeof siteUrl !== 'string' || !/^https:\/\/[a-z0-9.-]+$/.test(siteUrl))) {
+    throw new Error('siteUrl は https:// から始め、最後に / を付けずに指定してください');
+  }
   const aiReview = oneOf('aiReview', AI_REVIEW_PROVIDERS, raw.aiReview, 'none');
   // お金のかかるAIを、請求の警告なしで公開しない
   if (aiReview === 'bedrock' && !hasEmail) throw new Error('aiReview=bedrock にするときは、alertEmail（請求の警告メールの宛先）も設定してください');
   return {
+    ...(siteUrl === undefined ? {} : { siteUrl }),
     ...(hasEmail ? { alertEmail: alertEmail as string } : {}),
     monthlyBudgetUsd,
     aiReview,

@@ -35,14 +35,14 @@ export interface CustomProblems {
  * ログインしたとき、ブラウザの中にあったお題はアカウントへ移す。
  * onList が true になるたびに読み直す（ほかの端末で作ったお題を出すため）
  */
-export function useCustomProblems(hash: string, onList: boolean): CustomProblems {
+export function useCustomProblems(path: string, onList: boolean): CustomProblems {
   const session = useSession();
   const api = session.status === 'ready' && session.user ? session.api : null;
   const email = session.status === 'ready' ? (session.user?.email ?? null) : null;
 
   // 別のタブで作ったお題も出るように、画面が移るたびに読み直す
   const [version, setVersion] = useState(0);
-  const local = useMemo(loadCustomProblems, [hash, version]);
+  const local = useMemo(loadCustomProblems, [path, version]);
   const reloadLocal = () => setVersion((v) => v + 1);
 
   // 順番を待つ処理からも最新の中身が見えるよう、ref にも持つ。null はまだ読めていない

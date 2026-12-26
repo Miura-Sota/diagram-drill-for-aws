@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, CUSTOM_MAX, parseCustomProblem, SERVICES, splitRequirements, type CustomProblem } from '@dojo/shared';
 import { newCustomId } from '../customProblems';
+import { navigate } from '../router';
 import { serviceIcon } from '../serviceIcons';
 import type { CustomProblems } from '../useCustomProblems';
 
@@ -37,14 +38,14 @@ export function CustomProblemForm({ problem, store }: { problem?: CustomProblem;
     if (chosen === 0) found.checks = '採点する項目を1つ以上選んでください';
     const next = parseCustomProblem({ id, title, scenario, requirements: lines, palette, checks });
     if (Object.keys(found).length === 0) {
-      const here = location.hash;
+      const here = location.pathname;
       setPending(true);
       const result = next ? await store.save(next) : 'failed';
       // 待つ間に別の画面へ移っていたら、お題の画面に引き戻さない
-      if (location.hash !== here) return;
+      if (location.pathname !== here) return;
       setPending(false);
       if (result === 'ok') {
-        location.hash = `#/my/${id}`;
+        navigate(`/my/${id}`);
         return;
       }
       if (result === 'limit') found.save = `自分のお題は${CUSTOM_MAX}問までです。使わないお題を消してから保存してください`;
@@ -59,12 +60,12 @@ export function CustomProblemForm({ problem, store }: { problem?: CustomProblem;
 
   const remove = async () => {
     if (pending || !problem || !confirm('このお題を消しますか？描いた図も消え、元に戻せません。')) return;
-    const here = location.hash;
+    const here = location.pathname;
     setPending(true);
     const ok = await store.remove(problem.id);
-    if (location.hash !== here) return;
+    if (location.pathname !== here) return;
     setPending(false);
-    if (ok) location.hash = '#/';
+    if (ok) navigate('/');
     else setErrors({ save: `お題を消せませんでした。${inAccount ? '通信を確かめて、もう一度押してください' : ''}` });
   };
 
@@ -120,7 +121,7 @@ export function CustomProblemForm({ problem, store }: { problem?: CustomProblem;
         {errors.save && <p className="error small" role="alert">{errors.save}</p>}
         <div className="actions">
           <button className="primary" type="submit" disabled={pending}>{pending ? '保存しています' : problem ? '保存して描く' : '作って描く'}</button>
-          <a className="button" href={problem ? `#/my/${problem.id}` : '#/'}>やめる</a>
+          <a className="button" href={problem ? `/my/${problem.id}` : '/'}>やめる</a>
           {problem && <button className="danger" type="button" onClick={remove} disabled={pending}>お題を消す</button>}
         </div>
       </form>

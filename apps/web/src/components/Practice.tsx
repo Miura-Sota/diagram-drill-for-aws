@@ -97,7 +97,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       {saveState === 'saving' && <p className="muted small">結果を保存しています</p>}
       {saveState === 'saved' && <p className="small" role="status">結果を保存しました</p>}
       {saveState === 'error' && <p className="error small" role="alert">結果を保存できませんでした（採点結果は表示しています）</p>}
-      {saveState === 'leaving' && <p className="error small" role="alert">退会の途中なので、結果は保存していません。<a href="#/account">アカウントの画面</a>で退会を終わらせてください</p>}
+      {saveState === 'leaving' && <p className="error small" role="alert">退会の途中なので、結果は保存していません。<a href="/account">アカウントの画面</a>で退会を終わらせてください</p>}
     </Result>
   );
 
@@ -107,7 +107,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
         <h1>{problem.title}</h1>
         <div className="scenario">
           {problem.scenario && <p>{problem.scenario}</p>}
-          {!official && <p><a href={`#/my/${problem.id}/edit`}>このお題を直す・消す</a></p>}
+          {!official && <p><a href={`/my/${problem.id}/edit`}>このお題を直す・消す</a></p>}
         </div>
         <div className="requirements">
           <h2>要件</h2>

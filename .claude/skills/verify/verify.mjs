@@ -62,13 +62,16 @@ async function prepare(outDir) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const PACKED = new Set(['.html', '.js', '.css', '.svg', '.json']);
 
+/** 公開サイトと同じように、画面のURLをファイルの名前に直す（本物の CloudFront Functions のコードを動かす） */
+const pageUrl = new Function(`${await readFile(new URL('../../../infra/lib/page-url.js', import.meta.url), 'utf8')}; return handler`)();
+
 /** 公開サイトと同じく圧縮して配る。接続先は偽物なので、ログインしていない人の画面になる */
 async function serve(dir) {
   const cache = new Map();
   const server = createHttp(async (req, res) => {
     try {
-      const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-      const file = path.join(dir, name === '/' ? 'index.html' : name);
+      const name = decodeURIComponent(pageUrl({ request: { uri: new URL(req.url, 'http://x').pathname } }).uri);
+      const file = path.join(dir, name);
       const ext = path.extname(file);
       if (!file.startsWith(dir + path.sep)) throw new Error('outside');
       if (!cache.has(file)) {
@@ -240,7 +243,7 @@ const EDGES = 'svg.canvas.editable line.edge:not(.drawing)';
 const count = (selector) => document.querySelectorAll(selector).length;
 
 async function openProblem(page, problem) {
-  await page.tap(`お題「${problem.title}」`, `a.problem[href="#/p/${problem.id}"]`);
+  await page.tap(`お題「${problem.title}」`, `a.problem[href$="/p/${problem.id}"]`);
   await page.until('お題の画面が開かない', (t) => document.querySelector('.practice h1')?.textContent === t, problem.title);
 }
 
@@ -315,7 +318,7 @@ async function flow(page, view, url, shared, problem) {
   await step('一覧が横にはみ出さない', noOverflow, { keepGoing: true });
   await step('初めての人に、最初の1問への案内が出る', async () => {
     const first = await page.run(() => document.querySelector('.first a.button')?.getAttribute('href'));
-    if (!shared.PROBLEMS.some((p) => first === `#/p/${p.id}`)) throw new Fail('案内のボタンが無いか、行き先のお題が無い');
+    if (!shared.PROBLEMS.some((p) => first?.endsWith(`/p/${p.id}`))) throw new Fail('案内のボタンが無いか、行き先のお題が無い');
   }, { keepGoing: true });
   await step('お題を開く', () => openProblem(page, problem));
   await step('アイコンを置き、オプションを選ぶ', async () => {
@@ -350,6 +353,11 @@ async function flow(page, view, url, shared, problem) {
     await page.send('Page.reload');
     await page.until('アイコンか矢印の数が変わった', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
   });
+  await step('前の形のURL（/#/p/…）でも、同じお題が、描いた図のまま開く', async () => {
+    await page.send('Page.navigate', { url: `${url}#/p/${problem.id}` });
+    await page.until('URLか題名が、お題のものにならない', (id, t) => location.pathname === `/p/${id}` && !location.hash && document.title.startsWith(t) && document.querySelector('link[rel=canonical]')?.href.endsWith(`/p/${id}`), problem.id, problem.title);
+    await page.until('アイコンか矢印の数が変わった', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
+  });
   await step('完成した図を採点すると、満点になる', async () => {
     const got = await grade({ score: 100, passed: problem.checks.length, total: problem.checks.length });
     if (args.shots) await page.shot(`${problem.id}-${view.id}-2-result.jpg`);
@@ -359,12 +367,16 @@ async function flow(page, view, url, shared, problem) {
   await step('一覧に戻ると、最高点が出て、最初の1問への案内が消える', async () => {
     await page.tap('アプリの名前', 'a.brand');
     const got = await page.until('一覧に戻らない', (id) => {
-      const row = document.querySelector(`a.problem[href="#/p/${id}"]`);
+      const row = document.querySelector(`a.problem[href$="/p/${id}"]`);
       return row && { best: row.querySelector('.best')?.textContent ?? '', first: Boolean(document.querySelector('.first')) };
     }, problem.id);
     if (got.best !== '最高 100点') throw new Fail(`最高点の表示が「${got.best}」`);
     if (got.first) throw new Fail('解いたあとも、最初の1問への案内が出ている');
     if (args.shots) await page.shot(`${problem.id}-${view.id}-3-list.jpg`);
+  });
+  await step('ブラウザの「戻る」で、お題に戻る', async () => {
+    await page.run(() => history.back());
+    await page.until('お題の画面に戻らない', (t) => document.querySelector('.practice h1')?.textContent === t && document.title.startsWith(t), problem.title);
   });
   const errors = [...new Set(page.errors)].slice(0, 3).join(' ／ ');
   results.push({ name: '画面の裏でエラーが出ていない', state: errors ? 'ng' : 'ok', note: errors });
@@ -521,9 +533,19 @@ async function showFlow(shared) {
 async function showLive() {
   const res = await fetch(live, { redirect: 'manual', signal: AbortSignal.timeout(20000) }).catch((e) => ({ status: `つながらない（${e.cause?.code ?? e.message}）`, headers: new Headers() }));
   const missing = ['content-security-policy', 'strict-transport-security', 'x-content-type-options'].filter((h) => !res.headers.get(h));
+  // お題のURL、共有の画像、無いページは、CloudFront の設定に左右されるので、本物で確かめる
+  const get = async (path) => {
+    const r = await fetch(new URL(path, live), { redirect: 'manual', signal: AbortSignal.timeout(20000) }).catch(() => null);
+    return { status: r?.status ?? 0, type: r?.headers.get('content-type') ?? '', body: r ? await r.text() : '' };
+  };
+  const [problem, image, none] = await Promise.all([get('/p/static-site'), get('/og.png'), get('/p/no-such-problem')]);
+  const shared = problem.body.includes('/p/static-site"') && problem.body.includes('og:image');
   const rows = [
     { name: 'サイトが返事をする', ok: res.status === 200, note: String(res.status) },
     { name: '守りの設定（CSP など）が付いている', ok: missing.length === 0, note: missing.length ? `${missing.join('、')} がない` : '' },
+    { name: 'お題のURLを直接開くと、そのお題の題名と画像が書いてある', ok: problem.status === 200 && shared, note: String(problem.status) },
+    { name: '共有の画像が開ける', ok: image.status === 200 && image.type === 'image/png', note: `${image.status} ${image.type}` },
+    { name: '無いページには 404 を返す', ok: none.status === 404 && none.body.includes('ページが見つかりません'), note: String(none.status) },
   ];
   console.log(`\n■ 公開中のサイト（${live.host}）`);
   for (const r of rows) console.log(`  ${r.ok ? 'OK' : 'NG'} ${r.name}${r.note ? `: ${r.note}` : ''}`);
