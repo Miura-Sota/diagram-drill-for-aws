@@ -5,7 +5,7 @@ import shared from '../deploy.json';
 
 describe('parseSettings', () => {
   it('何も書かなければ、費用のかからない設定になる', () => {
-    expect(parseSettings({})).toEqual({ monthlyBudgetUsd: 10, aiReview: 'none', cloudFrontPlan: 'free', signUp: 'closed' });
+    expect(parseSettings({})).toEqual({ monthlyBudgetUsd: 3, aiReview: 'none', cloudFrontPlan: 'free', signUp: 'closed' });
   });
 
   it('見本のファイルをコピーしただけでも読める', () => {

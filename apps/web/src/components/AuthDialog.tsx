@@ -183,7 +183,7 @@ export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
           </p>
         )}
         {mode === 'signin' && !signUpOpen && (
-          <p className="muted small">今は新規登録を受け付けていません。ログインしなくても、お題を解いて採点できます。</p>
+          <p className="muted small">新規登録の受付は停止しています。ログインしなくても、お題を解いて採点できます。</p>
         )}
         <p className="small dialog-links">
           {mode === 'signin' && (

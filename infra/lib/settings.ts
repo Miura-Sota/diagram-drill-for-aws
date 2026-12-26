@@ -73,7 +73,7 @@ export function parseSettings(input: unknown): DeploySettings {
   const unknown = Object.keys(raw).filter((k) => !KEYS.includes(k));
   if (unknown.length > 0) throw new Error(`デプロイの設定に知らない項目があります: ${unknown.join(', ')}`);
 
-  const { alertEmail, monthlyBudgetUsd = 10 } = raw;
+  const { alertEmail, monthlyBudgetUsd = 3 } = raw;
   // 空文字は「未設定」（見本のファイルをそのままコピーした状態）
   const hasEmail = alertEmail !== undefined && alertEmail !== '';
   if (hasEmail && (typeof alertEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alertEmail))) {

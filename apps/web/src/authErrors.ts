@@ -1,7 +1,7 @@
 import type { SignUpErrorCode } from '@dojo/shared';
 import { ApiError } from './api';
 
-const CLOSED = '今は新規登録を受け付けていません（登録済みの方はログインできます）';
+const CLOSED = '新規登録の受付は停止しています（登録済みの方はログインできます）';
 
 /** 新規登録の受付（apps/api/src/signup.ts）が断った理由。1日の区切りは日本時間の18時 */
 const SIGN_UP_MESSAGES: Record<SignUpErrorCode, string> = {
