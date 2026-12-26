@@ -15,6 +15,7 @@ import { remainingText, reviewErrorMessage, type ReviewQuota } from './hooks';
 import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
+import { Terms } from './components/Terms';
 import { serviceIcon } from './serviceIcons';
 import css from './styles.css?raw';
 import indexHtml from '../index.html?raw';
@@ -244,6 +245,18 @@ describe('About', () => {
   it('自分で退会できることと、退会しても残る記録を書く', () => {
     expect(html(null)).toContain('href="/account"');
     expect(html(null)).toContain('35日');
+  });
+});
+
+describe('利用規約', () => {
+  const html = renderToStaticMarkup(createElement(Terms));
+  it('「このアプリについて」と行き来でき、いつからの決まりかを書く', () => {
+    expect(renderToStaticMarkup(createElement(About))).toContain('href="/terms"');
+    expect(html).toContain('href="/about"');
+    expect(html).toMatch(/\d{4}年\d{1,2}月\d{1,2}日から/);
+  });
+  it('責任を限るのは軽い過失のときだけだと分かるように書く（書かないと、法律で無効になることがある）', () => {
+    expect(html).toContain('故意か重大な過失によるときは、この制限はつきません');
   });
 });
 

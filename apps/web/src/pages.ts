@@ -24,6 +24,7 @@ export const pagesOf = (problems: Problem[]): Page[] => [
     description: `${p.scenario} 練習になること: ${p.focus}。`,
   })),
   { path: '/about', title: 'このアプリについて', description: `${SITE_NAME} が保存する情報と使い道、退会のしかた。` },
+  { path: '/terms', title: '利用規約', description: `${SITE_NAME} を使うときの決まり。してはいけないこと、保証できないこと、責任、規約を変えるときの知らせ方。` },
   { path: '/account', title: 'アカウント', description: ABOUT_APP, hidden: true },
   { path: '/new', title: '自分でお題を作る', description: ABOUT_APP, hidden: true },
   { path: '/my', title: '自分のお題', description: ABOUT_APP, hidden: true },

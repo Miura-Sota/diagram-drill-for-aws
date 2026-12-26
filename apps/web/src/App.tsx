@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomProblemForm } from './components/CustomProblemForm';
 import { useBestScores, useLikelySignedIn } from './hooks';
 import { Practice } from './components/Practice';
+import { Terms } from './components/Terms';
 import { hasStarted, read, readBests, write } from './storage';
 import { fullTitle, pagesOf, problemPath } from './pages';
 import { usePath } from './router';
@@ -90,15 +91,16 @@ export function App() {
   const path = usePath();
   const [, myId, edit] = /^\/my\/([^/]+)(\/edit)?$/.exec(path) ?? [];
   const about = path === '/about';
+  const terms = path === '/terms';
   const account = path === '/account';
   const official = path.startsWith('/p/') ? findProblem(safeDecode(path.slice(3))) : undefined;
-  const custom = useCustomProblems(path, !myId && !about && !account && !official && path !== '/new');
+  const custom = useCustomProblems(path, !myId && !about && !terms && !account && !official && path !== '/new');
   const mine = custom.items.find((p) => p.id === myId);
   const editing = path === '/new' || Boolean(mine && edit);
   const problem = mine ? toPracticeProblem(mine) : official;
   // アカウントのお題は、読み込むまで中身が分からない。一覧に戻さずに待つ
   const waiting = Boolean(myId && !mine) && (custom.loading || custom.failed);
-  const onList = !problem && !about && !account && !editing && !waiting;
+  const onList = !problem && !about && !terms && !account && !editing && !waiting;
   useScreen(path, mine?.title ?? (PAGES.find((p) => p.path === path) ?? PAGES[0]).title);
   // 一覧に出す最高点と、解き始めたことがあるか。問題画面から戻ったときに読み直す
   const saved = useBestScores(onList);
@@ -129,6 +131,8 @@ export function App() {
         </ErrorBoundary>
       ) : about ? (
         <About />
+      ) : terms ? (
+        <Terms />
       ) : account ? (
         <AccountPage />
       ) : waiting ? (
@@ -210,6 +214,7 @@ export function App() {
         、改変なし）。このアプリは個人が開発したもので、AWS による提供・承認・後援を受けたものではありません。
         AWS、Amazon Web Services は、Amazon.com, Inc. またはその関連会社の商標です。
         {' '}<a href="/about">このアプリについて（保存する情報と使い道）</a>
+        {' '}<a href="/terms">利用規約</a>
       </footer>
     </div>
   );

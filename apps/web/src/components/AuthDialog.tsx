@@ -179,7 +179,7 @@ export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
         </div>
         {mode === 'signup' && (
           <p className="muted small">
-            保存する情報と使い道は「<a href="/about" target="_blank" rel="noreferrer">このアプリについて</a>」に書いています。
+            登録すると、「<a href="/terms" target="_blank" rel="noreferrer">利用規約</a>」に同意したことになります。保存する情報と使い道は「<a href="/about" target="_blank" rel="noreferrer">このアプリについて</a>」に書いています。
           </p>
         )}
         {mode === 'signin' && !signUpOpen && (
