@@ -313,7 +313,7 @@ async function flow(page, view, url, shared, problem) {
     return `${shared.PROBLEMS.length}問`;
   });
   await step('一覧が横にはみ出さない', noOverflow, { keepGoing: true });
-  await step('お題を開く', () => openProblem(page, problem));
+  await step('お題を開く', async () => { await openProblem(page, problem); if (args.shots) await page.shot(`${problem.id}-${view.id}-1b-open.jpg`); });
   await step('アイコンを置き、オプションを選ぶ', async () => {
     for (const [i, n] of nodes.entries()) {
       const s = shared.findService(n.serviceId);
@@ -330,7 +330,7 @@ async function flow(page, view, url, shared, problem) {
     for (const e of partial) await connect(e);
     return `${partial.length}本`;
   });
-  await step('足りない図を採点すると、理由が出る', () => grade(score(partial)));
+  await step('足りない図を採点すると、理由が出る', async () => { const g = await grade(score(partial)); if (args.shots) await page.shot(`${problem.id}-${view.id}-2b-partial.jpg`); return g; });
   await step('図を直しても、理由が残り、前の結果だと分かる', async () => {
     await connect(last);
     const at = await page.until('前の採点結果だと分かる形で残っていない', () => {
@@ -339,6 +339,7 @@ async function flow(page, view, url, shared, problem) {
       const [a, b] = [r, document.querySelector('svg.canvas.editable')].map((e) => e.getBoundingClientRect());
       return { beside: a.left >= b.right && a.top < b.bottom && a.bottom <= b.bottom + 2, below: a.top >= b.bottom };
     });
+    if (args.shots) await page.shot(`${problem.id}-${view.id}-3-stale.jpg`);
     if (!(view.touch ? at.below : at.beside)) throw new Fail(`結果が図の${view.touch ? '下' : '横'}に出ていない`);
   });
   await step('読み込み直しても、描いた図が残る', async () => {
