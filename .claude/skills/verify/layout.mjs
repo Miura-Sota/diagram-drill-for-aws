@@ -107,6 +107,7 @@ function screens(shared) {
   const list = [
     { name: '一覧', open: go('#/'), ready: 'a.problem' },
     { name: 'このアプリについて', open: go('#/about'), ready: '.about' },
+    { name: '利用規約', open: go('#/terms'), ready: 'main.about a[href="/about"]' },
     { name: 'アカウント（ログイン前）', open: go('#/account'), ready: 'main h1' },
     ...shared.PROBLEMS.map((p) => ({
       name: `お題「${p.title}」（結果・模範解答・回答例を開いた所）`,
