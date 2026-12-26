@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Diagram, PracticeProblem, Problem, ScoreResult } from '@dojo/shared';
 import { ACCOUNT_LEAVING, scoreDiagram } from '@dojo/shared';
 import { ApiError } from '../api';
-import { useHistory, useReviewQuota, useWide } from '../hooks';
+import { useHistory, useLikelySignedIn, useReviewQuota, useWide } from '../hooks';
 import { useSession } from '../session';
 import { openDraft, sameContent, saveBest, saveDraft, saveGraded } from '../storage';
 import { AiReview } from './AiReview';
@@ -28,6 +28,8 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   const resultRef = useRef<HTMLElement>(null);
   const session = useSession();
   const signedIn = session.status === 'ready' && Boolean(session.user);
+  // ログインを確かめている間に採点しても、ログイン中の人の点をブラウザに残さないため
+  const likelySignedIn = useLikelySignedIn();
   const history = useHistory(problem.id, Boolean(official));
   const quota = useReviewQuota(Boolean(official));
 
@@ -69,7 +71,8 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
     if (!official) return;
-    if (session.status !== 'ready' || !session.user) return saveBest(problem.id, result.score);
+    if (!likelySignedIn) saveBest(problem.id, result.score);
+    if (session.status !== 'ready' || !session.user) return;
     const mine = ++attempt.current;
     setSaveState('saving');
     try {
