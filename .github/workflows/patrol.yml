@@ -22,8 +22,6 @@ jobs:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'claude/patrol-')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      LIVE: ${{ github.event_name != 'pull_request' && '--live https://dujv10vzqiira.cloudfront.net/' || '' }}
     defaults:
       run:
         shell: bash
@@ -37,9 +35,14 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      - name: 公開先のURLを読む
+        if: github.event_name != 'pull_request'
+        run: echo "LIVE=--live $(jq -er .siteUrl infra/deploy.json)" >> "$GITHUB_ENV"
+
       # 公開中のサイトで測る。PR では、直したコードを手元で組み立てて測る。
       # フォントを読む時間が混ざらないよう、フォントを入れる前に測る
       - name: 速さを目標と比べる
+        if: ${{ !cancelled() }}
         run: node .claude/skills/verify/verify.mjs --speed --strict $LIVE | tee -a "$GITHUB_STEP_SUMMARY"
 
       # 入っていないと、日本語が四角で描かれて文字の幅も変わる。Ubuntu 公式のもの

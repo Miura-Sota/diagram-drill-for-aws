@@ -1,7 +1,7 @@
 import type { Diagram } from '@dojo/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REASON_MAX } from '@dojo/shared';
-import { clearBrowserData, mayBeSignedIn, openDraft, openReason, sameContent, saveDraft, saveGraded, saveReason } from './storage';
+import { clearBrowserData, hasStarted, mayBeSignedIn, openDraft, openReason, readBests, sameContent, saveBest, saveDraft, saveGraded, saveReason } from './storage';
 
 const node = (id: string, serviceId: string, options: Record<string, boolean> = {}, x = 0) => ({ id, serviceId, x, y: 0, w: 120, h: 64, options });
 const drawn: Diagram = { nodes: [node('u', 'user'), node('s', 's3', { versioning: true })], edges: [{ id: 'e', from: 'u', to: 's' }] };
@@ -19,6 +19,7 @@ describe('clearBrowserData', () => {
     saveDraft('p', drawn);
     saveGraded('p', drawn);
     saveReason('p', 'q', { text: 'a', compared: '' });
+    saveBest('p', 80);
     store.set('dojo:custom-problems', '[]');
     store.set('CognitoIdentityServiceProvider.x', 'token');
     vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, removeItem: (k: string) => store.delete(k) });
@@ -39,6 +40,48 @@ describe('mayBeSignedIn', () => {
     expect(mayBeSignedIn()).toBe(false);
     store.set('CognitoIdentityServiceProvider.abc.LastAuthUser', 'a@example.com');
     expect(mayBeSignedIn()).toBe(true);
+  });
+});
+
+describe('最高点', () => {
+  it('前より高いときだけ書き換え、採点していないお題は含めない', () => {
+    for (const score of [0, 60, 40]) saveBest('p', score);
+    saveBest('zero', 0);
+    expect([...readBests(['p', 'zero', 'other'])]).toEqual([['p', 60], ['zero', 0]]);
+  });
+  it('壊れた点数は無視し、次の採点で直る', () => {
+    for (const bad of ['{', '"100"', '101', '-1', 'null']) {
+      store.set('dojo:best:p', bad);
+      expect(readBests(['p']).size).toBe(0);
+    }
+    saveBest('p', 20);
+    expect(readBests(['p']).get('p')).toBe(20);
+  });
+});
+
+describe('hasStarted', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+  });
+  it('お題を開いただけなら false、図を描くか採点したら true', () => {
+    expect(hasStarted()).toBe(false);
+    saveDraft('p', blank);
+    store.set('dojo:custom-problems', '[]');
+    expect(hasStarted()).toBe(false);
+    saveDraft('p', drawn);
+    expect(hasStarted()).toBe(true);
+    // 採点したあとに開き直して、白紙になった人
+    store.clear();
+    saveDraft('p', blank);
+    saveGraded('p', drawn);
+    expect(hasStarted()).toBe(true);
+    store.clear();
+    saveBest('p', 0);
+    expect(hasStarted()).toBe(true);
+  });
+  it('保存が止められているブラウザでも落ちない', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(hasStarted()).toBe(false);
   });
 });
 

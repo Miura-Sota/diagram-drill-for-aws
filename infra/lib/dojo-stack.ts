@@ -281,17 +281,33 @@ export class DojoStack extends Stack {
 }`,
       ),
     });
+    // お題などのURL（/p/…）を、S3 に置いた HTML の名前に直す
+    const pageUrlFunction = new cloudfront.Function(this, 'PageUrlFunction', {
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      // 日本語の説明は送らない
+      code: cloudfront.FunctionCode.fromInline(fs.readFileSync(path.join(__dirname, 'page-url.js'), 'utf8').replace(/^\s*\/\/.*\n/gm, '')),
+    });
     if (cloudFrontPlan === 'free' && !webAclArn) throw new Error('cloudFrontPlan=free には WAF（webAclArn）が必要です');
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(site),
+        origin: origins.S3BucketOrigin.withOriginAccessControl(site, {
+          // LIST が無いと、S3 は無いファイルにも 403 を返し、WAF が止めたときと区別できない。
+          // CloudFront からバケットの一覧は読めない（「/」はいつも index.html を返し、「?」の後ろは S3 に渡さない）
+          originAccessLevels: [cloudfront.AccessLevel.READ, cloudfront.AccessLevel.LIST],
+        }),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
-        functionAssociations: [{ function: cspFunction, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE }],
+        functionAssociations: [
+          { function: pageUrlFunction, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
+          { function: cspFunction, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE },
+        ],
       },
       defaultRootObject: 'index.html',
+      errorResponses: [{ httpStatus: 404, responseHttpStatus: 404, responsePagePath: '/404.html' }],
       webAclId: cloudFrontPlan === 'free' ? webAclArn : undefined,
     });
+    // 上のとおり、最初のページ（defaultRootObject）を決めてあるので、CDK の注意は消しておく
+    Annotations.of(distribution).acknowledgeWarning('@aws-cdk/aws-cloudfront-origins:listBucketSecurityRisk');
     if (cloudFrontPlan === 'free' && webAclArn) {
       // 超過料金のない定額プラン（月0ドル）。CloudFront だけは流量の上限を付けられないので、これで請求を止める
       new pricingplanmanager.CfnSubscription(this, 'CloudFrontPlan', {

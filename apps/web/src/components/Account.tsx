@@ -23,7 +23,7 @@ export function Account() {
   if (session.user) {
     return (
       <div className="account">
-        <a href="#/account" className="account-link" title={session.user.email} aria-label={`アカウント（${session.user.email}）`}>
+        <a href="/account" className="account-link" title={session.user.email} aria-label={`アカウント（${session.user.email}）`}>
           <span className="account-email">{session.user.email}</span>
           {PERSON}
         </a>

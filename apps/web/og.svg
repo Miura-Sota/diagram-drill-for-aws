@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans JP" fill="#1b2126">
+  <!-- 共有したときの画像（public/og.png）の元。作り直し方は README の「共有したときの見え方と検索」 -->
+  <rect width="1200" height="630" fill="#fff"/>
+  <rect width="1200" height="12" fill="#0b5d73"/>
+
+  <g transform="translate(72 76) scale(1.75)">
+    <rect width="32" height="32" rx="4" fill="#0b5d73"/>
+    <path d="M10 10v12h12" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <rect x="6" y="6" width="8" height="8" rx="1" fill="#fff"/>
+    <rect x="18" y="18" width="8" height="8" rx="1" fill="#fff"/>
+  </g>
+  <text x="148" y="116" font-size="34" font-weight="600">構成図ドリル for AWS</text>
+
+  <g font-size="60" font-weight="600">
+    <text x="72" y="256">要件を読んで</text>
+    <text x="72" y="340">AWSの構成図を</text>
+    <text x="72" y="424">描く練習</text>
+  </g>
+  <text x="72" y="500" font-size="28" fill="#55606a">描いた図を、その場で採点します</text>
+
+  <g transform="translate(612 164)">
+    <rect width="516" height="376" rx="8" fill="#f4f6f7" stroke="#d9dee2" stroke-width="2"/>
+    <g fill="none" stroke="#0b5d73" stroke-width="4">
+      <path d="M126 102h44"/>
+      <path d="M310 102h44"/>
+    </g>
+    <g fill="#0b5d73">
+      <path d="M182 102l-14 -8v16z"/>
+      <path d="M366 102l-14 -8v16z"/>
+    </g>
+    <g fill="#fff" stroke="#0b5d73" stroke-width="3">
+      <rect x="24" y="64" width="102" height="76" rx="6"/>
+      <rect x="184" y="64" width="126" height="76" rx="6"/>
+      <rect x="368" y="64" width="126" height="76" rx="6"/>
+    </g>
+    <g font-size="24" font-weight="600" text-anchor="middle">
+      <text x="75" y="111">利用者</text>
+      <text x="247" y="111">入口</text>
+      <text x="431" y="111">保管</text>
+    </g>
+    <path d="M24 186h470" stroke="#d9dee2" stroke-width="2"/>
+    <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M30 230l9 9 17 -19" stroke="#0b5d73"/>
+      <path d="M30 282l9 9 17 -19" stroke="#0b5d73"/>
+      <path d="M33 322l20 20m0 -20l-20 20" stroke="#b42318"/>
+    </g>
+    <g font-size="25">
+      <text x="76" y="239">利用者から届く</text>
+      <text x="76" y="291">入口を1つにしぼる</text>
+      <text x="76" y="341">消しても元に戻せる</text>
+    </g>
+  </g>
+</svg>

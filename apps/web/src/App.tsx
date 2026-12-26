@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CUSTOM_MAX, PROBLEMS, findProblem, toPracticeProblem } from '@dojo/shared';
 import { About } from './components/About';
 import { Account } from './components/Account';
@@ -7,7 +7,9 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomProblemForm } from './components/CustomProblemForm';
 import { useBestScores, useLikelySignedIn } from './hooks';
 import { Practice } from './components/Practice';
-import { read, write } from './storage';
+import { hasStarted, read, readBests, write } from './storage';
+import { fullTitle, pagesOf, problemPath } from './pages';
+import { usePath } from './router';
 import { useCustomProblems, type CustomProblems } from './useCustomProblems';
 
 /** 難易度ごとにまとめる。お題のない難易度は出さない */
@@ -15,25 +17,43 @@ const LEVELS = [1, 2, 3]
   .map((difficulty) => ({ difficulty, problems: PROBLEMS.filter((p) => p.difficulty === difficulty) }))
   .filter((l) => l.problems.length > 0);
 
+/** 初めての人にすすめるお題。いちばん易しい難易度の先頭 */
+const FIRST = LEVELS[0].problems[0];
+
+/**
+ * 一覧に出す最高点。アカウントの点数を出し、ログイン前にこのブラウザで取った点のほうが高ければ、アカウントには無い点（unsaved）として出す。
+ * アカウントの記録は書き換えない。account が null（まだ分からない・読めなかった）の間は、違うかもしれない点数を出さない
+ */
+export function bestOf(id: string, signedIn: boolean, account: Map<string, number> | null, local: Map<string, number>): { score: number; unsaved: boolean } | null {
+  if (signedIn && !account) return null;
+  const saved = signedIn ? account?.get(id) : undefined;
+  const here = local.get(id);
+  if (here !== undefined && here > (saved ?? -1)) return { score: here, unsaved: signedIn };
+  return saved === undefined ? null : { score: saved, unsaved: false };
+}
+
 /** 自分のお題のまとまりの高さ（px）。次に開いたとき、読み込むまで同じ場所を空けておく */
 const MINE_HEIGHT = 'dojo:mine-height';
 const parseHeight = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null);
 
-function useHash() {
-  const [hash, setHash] = useState(location.hash);
-  useEffect(() => {
-    const on = () => setHash(location.hash);
-    window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
-  }, []);
-  // # の切り替えではブラウザが位置を戻さないので、下まで読んだ一覧から開くと、お題の途中から表示されてしまう
-  const shown = useRef(hash);
+const PAGES = pagesOf(PROBLEMS);
+
+/** 画面が切り替わったら、上から見せて、題名と正式なURLをその画面のものにする（スマホの「共有」は、正式なURLを渡すことがある） */
+function useScreen(path: string, title: string) {
+  // 読み込み直さない切り替えでは位置が変わらないので、下まで読んだ一覧から開くと、お題の途中から表示されてしまう
+  const shown = useRef(path);
   useLayoutEffect(() => {
-    if (shown.current === hash) return;
-    shown.current = hash;
+    if (shown.current === path) return;
+    shown.current = path;
     window.scrollTo(0, 0);
-  }, [hash]);
-  return hash;
+  }, [path]);
+  useEffect(() => {
+    document.title = fullTitle(title);
+  }, [title]);
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (link) link.href = new URL(path, link.href).href;
+  }, [path]);
 }
 
 /** 不正な %xx を含むURLでも落ちないようにする */
@@ -67,23 +87,27 @@ export function CustomStatus({ custom: { loading, failed, moved, left, retry } }
 }
 
 export function App() {
-  const hash = useHash();
-  const [, myId, edit] = /^#\/my\/([^/]+)(\/edit)?$/.exec(hash) ?? [];
-  const about = hash === '#/about';
-  const account = hash === '#/account';
-  const official = hash.startsWith('#/p/') ? findProblem(safeDecode(hash.slice(4))) : undefined;
-  const custom = useCustomProblems(hash, !myId && !about && !account && !official && hash !== '#/new');
+  const path = usePath();
+  const [, myId, edit] = /^\/my\/([^/]+)(\/edit)?$/.exec(path) ?? [];
+  const about = path === '/about';
+  const account = path === '/account';
+  const official = path.startsWith('/p/') ? findProblem(safeDecode(path.slice(3))) : undefined;
+  const custom = useCustomProblems(path, !myId && !about && !account && !official && path !== '/new');
   const mine = custom.items.find((p) => p.id === myId);
-  const editing = hash === '#/new' || Boolean(mine && edit);
+  const editing = path === '/new' || Boolean(mine && edit);
   const problem = mine ? toPracticeProblem(mine) : official;
   // アカウントのお題は、読み込むまで中身が分からない。一覧に戻さずに待つ
   const waiting = Boolean(myId && !mine) && (custom.loading || custom.failed);
   const onList = !problem && !about && !account && !editing && !waiting;
-  // 一覧に最高点を出す（ログイン中のみ）。問題画面から戻ったときに読み直す
-  const best = useBestScores(onList);
+  useScreen(path, mine?.title ?? (PAGES.find((p) => p.path === path) ?? PAGES[0]).title);
+  // 一覧に出す最高点と、解き始めたことがあるか。問題画面から戻ったときに読み直す
+  const saved = useBestScores(onList);
+  const [local, started] = useMemo(() => [readBests(PROBLEMS.map((p) => p.id)), hasStarted()] as const, [onList]);
 
   // 最高点と自分のお題は、一覧より遅れて届く。先に場所を空けておき、押そうとした行を動かさない
   const signedIn = useLikelySignedIn();
+  // まだ1問も解き始めていない人にだけ、最初の1問を案内する
+  const beginner = !started && !(signedIn && saved && saved.size > 0);
   const hasMine = custom.items.length > 0 || custom.failed;
   const space = custom.loading && signedIn && !hasMine ? read(MINE_HEIGHT, parseHeight) : null;
   const mineRef = useRef<HTMLElement>(null);
@@ -94,11 +118,11 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a href="#/" className="brand">構成図ドリル for AWS</a>
+        <a href="/" className="brand">構成図ドリル for AWS</a>
         <Account />
       </header>
       {editing ? (
-        <CustomProblemForm key={hash} problem={mine} store={custom} />
+        <CustomProblemForm key={path} problem={mine} store={custom} />
       ) : problem ? (
         <ErrorBoundary key={problem.id}>
           <Practice problem={problem} />
@@ -110,14 +134,21 @@ export function App() {
       ) : waiting ? (
         <main className="list">
           <CustomStatus custom={custom} />
-          <p><a href="#/">お題の一覧へ戻る</a></p>
+          <p><a href="/">お題の一覧へ戻る</a></p>
         </main>
       ) : (
         <main className="list">
           <div className="list-head">
             <h1>AWS構成図のお題 {PROBLEMS.length}問</h1>
             <p className="muted">要件を読んで構成図を描くと、お題ごとのチェック項目で採点します。難易度は3段階です。</p>
-            <p><a href="#/new">自分でお題を作る</a></p>
+            {beginner && (
+              // ログイン中は、アカウントに記録が無いと分かるまで場所だけを空けておく
+              <div className="first" style={{ visibility: signedIn && !saved ? 'hidden' : undefined }}>
+                <a href={problemPath(FIRST.id)} className="button primary">最初の1問を解く</a>
+                <span className="muted small">{FIRST.title}（アイコン{FIRST.modelAnswer.nodes.length}つと矢印{FIRST.modelAnswer.edges.length}本ほど）。{!signedIn && '登録はいりません。'}</span>
+              </div>
+            )}
+            <p><a href="/new">自分でお題を作る</a></p>
           </div>
           {space !== null && (
             <section className="level" style={{ minHeight: space }}>
@@ -136,7 +167,7 @@ export function App() {
                 <ul className="problem-list">
                   {custom.items.map((p) => (
                     <li key={p.id}>
-                      <a href={`#/my/${p.id}`} className="problem">
+                      <a href={`/my/${p.id}`} className="problem">
                         <span className="problem-title">{p.title}</span>
                         <span className="muted">{p.scenario || p.requirements.join('、')}</span>
                       </a>
@@ -152,17 +183,20 @@ export function App() {
                 <h2 id={`level-${difficulty}`}>難易度{difficulty}</h2>
                 <span className="muted small">{problems.length}問</span>
               </div>
-              <ul className={signedIn ? 'problem-list with-best' : 'problem-list'}>
-                {problems.map((p) => (
-                  <li key={p.id}>
-                    <a href={`#/p/${p.id}`} className="problem">
-                      <span className="problem-title">{p.title}</span>
-                      <span className="muted">{p.scenario}</span>
-                      <span className="muted small">練習になること: {p.focus}</span>
-                      {best.has(p.id) && <span className="best">最高 <span className="best-score">{best.get(p.id)}点</span></span>}
-                    </a>
-                  </li>
-                ))}
+              <ul className={signedIn || local.size > 0 ? 'problem-list with-best' : 'problem-list'}>
+                {problems.map((p) => {
+                  const best = bestOf(p.id, signedIn, saved, local);
+                  return (
+                    <li key={p.id}>
+                      <a href={problemPath(p.id)} className="problem">
+                        <span className="problem-title">{p.title}</span>
+                        <span className="muted">{p.scenario}</span>
+                        <span className="muted small">練習になること: {p.focus}</span>
+                        {best && <span className="best">{best.unsaved ? '未保存' : '最高'} <span className="best-score">{best.score}点</span></span>}
+                      </a>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))}
@@ -175,7 +209,7 @@ export function App() {
         <a href="https://creativecommons.org/licenses/by-nd/2.0/" target="_blank" rel="noreferrer license">CC BY-ND 2.0</a>
         、改変なし）。このアプリは個人が開発したもので、AWS による提供・承認・後援を受けたものではありません。
         AWS、Amazon Web Services は、Amazon.com, Inc. またはその関連会社の商標です。
-        {' '}<a href="#/about">このアプリについて（保存する情報と使い道）</a>
+        {' '}<a href="/about">このアプリについて（保存する情報と使い道）</a>
       </footer>
     </div>
   );
