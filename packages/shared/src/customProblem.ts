@@ -37,7 +37,7 @@ const PROTECTED = { anyOf: [COMPUTE, { role: 'static-hosting' }] } as const sati
 
 const path = (from: NodeSelector, ...rest: NodeSelector[]): CheckRule => ({ type: 'path', from, via: rest.slice(0, -1), to: rest[rest.length - 1] });
 const option = (target: NodeSelector, id: string): CheckRule => ({ type: 'option', target, option: id, from: ENTRY });
-/** 迂回路の禁止は、白紙や、つながっていない図でも成立してしまうので、経路があることも見る */
+/** 迂回路が無いことに加えて、through を通る経路があることも見る */
 const only = (from: NodeSelector, through: NodeSelector, to: NodeSelector): CheckRule => ({
   type: 'allOf',
   rules: [path(from, through, to), { type: 'mustPass', from, to, through }],
@@ -67,21 +67,21 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
   {
     group: 'アプリの処理',
     checks: [
-      { id: 'lb', label: 'ロードバランサーからアプリへ振り分けている', hint: 'ユーザー→ロードバランサー→アプリ（コンピュート）の経路がありません', rule: path(CLIENT, { role: 'load-balancer' }, COMPUTE) },
+      { id: 'lb', label: 'ロードバランサーからアプリへ振り分けている', hint: 'ユーザー→ロードバランサー→アプリ（EC2など）の経路がありません', rule: path(CLIENT, { role: 'load-balancer' }, COMPUTE) },
       { id: 'lb-only', label: 'アプリへはロードバランサー経由でしか届かない', hint: 'ロードバランサーを通らずにアプリへ届く経路があるか、ロードバランサーからの経路がありません', rule: only(CLIENT, { role: 'load-balancer' }, COMPUTE) },
-      { id: 'api', label: 'APIサービスを通して処理を呼んでいる', hint: 'ユーザー→APIサービス→処理（コンピュート）の経路がありません', rule: path(CLIENT, { role: 'api' }, COMPUTE) },
+      { id: 'api', label: 'APIサービスを通して処理を呼んでいる', hint: 'ユーザー→APIサービス→処理（LambdaやEC2など）の経路がありません', rule: path(CLIENT, { role: 'api' }, COMPUTE) },
       { id: 'throttling', label: 'APIの呼びすぎを制限している', hint: 'APIサービスのスロットリングが有効になっていません', rule: option({ role: 'api' }, 'throttling') },
       { id: 'managed', label: 'サーバーを管理しない方法で処理を動かしている', hint: '入口からサーバーレスかコンテナの処理への経路がありません', rule: path(ENTRY, { anyOf: [{ role: 'serverless' }, { role: 'container' }] }) },
-      { id: 'autoscaling', label: 'アクセスに合わせて台数を自動で増減する', hint: 'コンピュートにAuto Scalingが設定されていません', rule: option(COMPUTE, 'autoScaling') },
-      { id: 'compute-az', label: 'アプリを複数AZに配置している', hint: 'コンピュートがマルチAZ配置になっていません', rule: option(COMPUTE, 'multiAz') },
+      { id: 'autoscaling', label: 'アクセスに合わせて台数を自動で増減する', hint: 'アプリ（EC2など）にAuto Scalingが設定されていません', rule: option(COMPUTE, 'autoScaling') },
+      { id: 'compute-az', label: 'アプリを複数AZに配置している', hint: 'アプリ（EC2など）がマルチAZ配置になっていません', rule: option(COMPUTE, 'multiAz') },
     ],
   },
   {
     group: 'データの保存',
     checks: [
-      { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: '入口からアプリ（コンピュート）を経由してRDBへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'rdb' }) },
-      { id: 'nosql', label: 'アプリからNoSQLへ接続している', hint: '入口からアプリ（コンピュート）を経由してNoSQLデータベースへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'nosql' }) },
-      { id: 'db-private', label: 'DBにはアプリを通してしかアクセスできない', hint: 'アプリ（コンピュート）を通らずにDBへ届く経路があるか、アプリからDBへの経路がありません', rule: only(ENTRY, COMPUTE, { role: 'database' }) },
+      { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: '入口からアプリ（EC2など）を経由してRDBへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'rdb' }) },
+      { id: 'nosql', label: 'アプリからNoSQLへ接続している', hint: '入口からアプリ（EC2など）を経由してNoSQLデータベースへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'nosql' }) },
+      { id: 'db-private', label: 'DBにはアプリを通してしかアクセスできない', hint: 'アプリ（EC2など）を通らずにDBへ届く経路があるか、アプリからDBへの経路がありません', rule: only(ENTRY, COMPUTE, { role: 'database' }) },
       { id: 'db-az', label: 'DB障害時に自動で切り替わる', hint: 'RDBのマルチAZが有効になっていません', rule: option({ role: 'rdb' }, 'multiAz') },
       { id: 'replica', label: '読み込みをDBの複製に逃がしている', hint: 'RDBにリードレプリカが設定されていません', rule: option({ role: 'rdb' }, 'readReplica') },
       {
@@ -90,7 +90,7 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
         hint: 'RDBの自動バックアップか、DynamoDBのポイントインタイムリカバリが有効になっていません',
         rule: { type: 'anyOf', rules: [option({ role: 'rdb' }, 'backup'), option({ role: 'nosql' }, 'pitr')] },
       },
-      { id: 'cache', label: 'よく読むデータをメモリにキャッシュしている', hint: '入口からアプリ（コンピュート）を経由してインメモリキャッシュへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'in-memory-cache' }) },
+      { id: 'cache', label: 'よく読むデータをメモリにキャッシュしている', hint: '入口からアプリ（EC2など）を経由してインメモリキャッシュへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'in-memory-cache' }) },
       {
         id: 'storage',
         label: 'ファイルやデータをオブジェクトストレージに保存している',
@@ -104,7 +104,7 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
   {
     group: '連携・通知・監視',
     checks: [
-      { id: 'queue', label: 'キューを挟んで非同期に処理している', hint: '入口→キュー→処理（コンピュート）の経路がありません', rule: path(ENTRY, { role: 'queue' }, COMPUTE) },
+      { id: 'queue', label: 'キューを挟んで非同期に処理している', hint: '入口→キュー→処理（LambdaやEC2など）の経路がありません', rule: path(ENTRY, { role: 'queue' }, COMPUTE) },
       {
         id: 'dlq',
         label: '失敗したメッセージを退避している',
@@ -117,7 +117,7 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
         hint: '通知サービス（イベントバス）から届くキューが2つ以上ありません。後の処理ごとにキューを分けましょう',
         rule: { type: 'allOf', rules: [path(ENTRY, PUBLISHER, { role: 'queue' }), { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 2 }] },
       },
-      { id: 'schedule', label: '決まった時刻や出来事をきっかけに処理を動かしている', hint: 'イベントバス（スケジューラー）から処理（コンピュート）への経路がありません', rule: path({ role: 'event-bus' }, COMPUTE) },
+      { id: 'schedule', label: '決まった時刻や出来事をきっかけに処理を動かしている', hint: 'イベントバス（スケジューラー）から処理（LambdaやEC2など）への経路がありません', rule: path({ role: 'event-bus' }, COMPUTE) },
       { id: 'stream', label: '大量のデータをストリームで受け付けている', hint: 'ユーザーかデバイスからストリーミングサービスへの経路がありません', rule: path({ anyOf: [CLIENT, { role: 'device' }] }, { role: 'stream' }) },
       {
         id: 'notify',
@@ -125,7 +125,7 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
         hint: '通知サービスから担当者への経路がありません。担当者のユーザーを、利用者とは別に置いてつなぎましょう',
         rule: path(ENTRY, { role: 'pubsub' }, CLIENT),
       },
-      { id: 'monitor', label: '処理のエラーを監視している', hint: '入口から処理（コンピュート）を経由して監視サービスへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'monitoring' }) },
+      { id: 'monitor', label: '処理のエラーを監視している', hint: '入口から処理（LambdaやEC2など）を経由して監視サービスへ届く経路がありません', rule: path(ENTRY, COMPUTE, { role: 'monitoring' }) },
       { id: 'alarm', label: '異常が起きたらアラームが鳴る', hint: '監視サービスにアラームが設定されていません', rule: option({ role: 'monitoring' }, 'alarm') },
     ],
   },

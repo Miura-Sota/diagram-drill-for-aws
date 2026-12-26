@@ -42,6 +42,10 @@ describe('自分のお題の採点項目', () => {
     expect(CHECKS.map((c) => c.id).filter((id) => !GOOD.some(([ids]) => ids.includes(id)))).toEqual([]);
   });
 
+  it('項目と理由に、初心者に伝わりにくい「コンピュート」を使わない', () => {
+    expect(CHECKS.filter((c) => (c.label + c.hint).includes('コンピュート')).map((c) => c.id)).toEqual([]);
+  });
+
   it('白紙や、矢印のない図では、どの項目も合格しない', () => {
     for (const d of [graphOf([], []), ...GOOD.map(([, g]) => ({ ...g, edges: [] }))]) {
       expect(CHECKS.filter((c) => evaluateRule(d, c.rule)).map((c) => c.id)).toEqual([]);
