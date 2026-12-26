@@ -8,6 +8,9 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as sns from 'aws-cdk-lib/aws-sns';
 import * as pricingplanmanager from 'aws-cdk-lib/aws-pricingplanmanager';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
@@ -64,6 +67,12 @@ const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
  */
 const TABLE_MAX = { maxReadRequestUnits: 30, maxWriteRequestUnits: 15 };
 
+/**
+ * 失敗を知らせる条件。1回だけの失敗では送らない（押し直せば済むことが多く、メールが増えると見なくなるため）。
+ * アラームは月10個、自分で作る指標も10個まで無料。増やすときは、管理アカウントの中の合計がこれに収まるか確かめる
+ */
+const ERROR_ALARM = { count: 3, period: Duration.minutes(15) };
+
 export interface DojoStackProps extends StackProps, DeploySettings {
   /** CloudFront に付ける WAF（us-east-1 の EdgeStack）。cloudFrontPlan が free のとき必須 */
   webAclArn?: string;
@@ -99,7 +108,7 @@ export class DojoStack extends Stack {
       });
     } else {
       Annotations.of(this).addWarning(
-        '請求の警告メールの宛先（alertEmail）がないため、予算アラートを作りません。infra/deploy.local.json に設定してください',
+        '請求の警告メールの宛先（alertEmail）がないため、予算アラートと、失敗を知らせるメールを作りません。infra/deploy.local.json に設定してください',
       );
     }
 
@@ -219,6 +228,7 @@ export class DojoStack extends Stack {
     table.grant(leaveFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:DeleteItem');
 
     // --- 新規登録の受付 ---
+    const signUpLogs = logGroup('SignUpLogs');
     // 閉じているときも作っておき、中で断る。開け閉めが設定の変更だけで済み、公開のたびに作ったり消したりしない
     const signUpFn = new NodejsFunction(this, 'SignUpFn', {
       entry: path.join(root, 'apps/api/src/signup.ts'),
@@ -232,7 +242,7 @@ export class DojoStack extends Stack {
         SIGN_UP: signUp,
         SIGNUP_DAILY_LIMIT: String(SIGNUP_DAILY_LIMIT),
       },
-      logGroup: logGroup('SignUpLogs'),
+      logGroup: signUpLogs,
       bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
       depsLockFilePath: path.join(root, 'package-lock.json'),
     });
@@ -402,6 +412,48 @@ export class DojoStack extends Stack {
         integration: new HttpLambdaIntegration('ReviewsIntegration', reviewsFn),
         authorizer,
       });
+    }
+
+    // --- 失敗を知らせるメール ---
+    if (alertEmail) {
+      const topic = new sns.Topic(this, 'AlertTopic', { displayName: 'DiagramDrill' });
+      // EmailSubscription を使うと、部品の名前（公開の記録に出る）に宛先が入るので、名前を決めて作る
+      new sns.Subscription(this, 'AlertEmail', { topic, protocol: sns.SubscriptionProtocol.EMAIL, endpoint: alertEmail });
+
+      /** 名前はメールの件名に入る。件名に日本語は使えないので、説明のほうに書く */
+      const alarm = (name: string, metric: cloudwatch.IMetric, threshold: number, alarmDescription: string) =>
+        new cloudwatch.Alarm(this, `${name}Alarm`, {
+          alarmName: `${this.stackName}-${name}`,
+          alarmDescription,
+          metric,
+          threshold,
+          evaluationPeriods: 1,
+          comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+          // だれも使っていない間は記録がない。失敗とは数えない
+          treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        }).addAlarmAction(new SnsAction(topic));
+
+      // API が返した 5xx。Lambda が落ちたとき、時間切れ、同時実行の不足も、ここに入る
+      alarm(
+        'ApiErrors',
+        httpApi.metricServerError({ statistic: 'Sum', period: ERROR_ALARM.period }),
+        ERROR_ALARM.count,
+        `API の失敗が${ERROR_ALARM.period.toMinutes()}分で${ERROR_ALARM.count}回以上ありました。することは docs/SECURITY.md の「何か起きたとき」にあります。`,
+      );
+      // 1日の回数を使い切ったときと、Cognito のメールの上限に先に達したとき（画面には受け付けたと出るので、ここで気づく）。
+      // Lambda のログは行の頭に時刻などが付き、JSON としては読めないので、言葉で探す
+      const stopped = signUpLogs.addMetricFilter('SignUpStopped', {
+        filterPattern: logs.FilterPattern.anyTerm('signup_daily_limit', 'LimitExceededException'),
+        metricNamespace: this.stackName,
+        metricName: 'SignUpStopped',
+      });
+      alarm(
+        'SignUpStopped',
+        // 連打されても、メールは多くて1時間に1通ほど
+        stopped.metric({ statistic: 'Sum', period: Duration.hours(1) }),
+        1,
+        '新規登録が1日の上限に達しました。日本時間の18時に戻ります。することは docs/SECURITY.md の「何か起きたとき」にあります。',
+      );
     }
 
     // --- 画面の配信 ---

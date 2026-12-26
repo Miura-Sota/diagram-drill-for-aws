@@ -19,7 +19,7 @@ export const SIGN_UP = ['closed', 'open'] as const;
 export type SignUp = (typeof SIGN_UP)[number];
 
 export interface DeploySettings {
-  /** 請求の警告メールの宛先。無ければ予算アラートを作らない */
+  /** 請求の警告と、失敗を知らせるメールの宛先。無ければどちらも作らない */
   alertEmail?: string;
   /** 予算アラートの基準（AWSアカウント全体の月額、米ドル） */
   monthlyBudgetUsd: number;

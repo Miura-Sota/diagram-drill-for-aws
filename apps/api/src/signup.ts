@@ -132,6 +132,8 @@ export function createHandler({ count, createUser, table, userPoolId, open, tota
       if (!(await take(key('EMAIL', email), day, PER_EMAIL, at))) return refuse(429, 'signup_email_limit');
       if (!(await take('SIGNUP_TOTAL', day, total, at))) {
         fullDay = day;
+        // 持ち主に知らせるメールの目印（infra/lib/dojo-stack.ts の SignUpStopped）。上の fullDay があるので、連打されても何度も残らない
+        console.error(JSON.stringify({ event: 'signup_daily_limit' }));
         return refuse(429, 'signup_daily_limit');
       }
     } catch (e) {

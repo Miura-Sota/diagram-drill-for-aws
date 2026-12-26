@@ -15,7 +15,7 @@ AWS構成図を描いてアーキテクチャを学ぶアプリ。お題（要�
 | `packages/shared` | 型・サービスカタログ・採点エンジン・問題データ（フロント/API共通） |
 | `apps/web` | TypeScript + React + Vite。構成図エディタと採点画面 |
 | `apps/api` | Lambda ハンドラ（新規登録の受付、退会、提出の保存、履歴・最高点の取得、自分で作ったお題の保存、AIレビュー。採点はサーバーでも再計算） |
-| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / WAF / 予算アラート / Bedrock（AIレビューを有効にしたとき） / 自動公開の権限 |
+| `infra` | AWS CDK: Cognito / API Gateway(HTTP API + JWT認可) / Lambda / DynamoDB / S3 + CloudFront / WAF / 予算アラート / 失敗を知らせるメール / Bedrock（AIレビューを有効にしたとき） / 自動公開の権限 |
 
 ## 使い方
 
@@ -254,7 +254,7 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 
    | 項目 | 意味 |
    | --- | --- |
-   | `alertEmail`（`deploy.local.json`） | 請求の警告メールの宛先。空だと予算アラートができない |
+   | `alertEmail`（`deploy.local.json`） | 請求の警告と、失敗を知らせるメールの宛先。空だとどちらもできない |
    | `monthlyBudgetUsd` | 警告の基準になる月額（米ドル）。AWSアカウント全体の利用額で見る。いまは `3`（普段の月を500円までに収めるため） |
    | `aiReview` | `none` / `mock` / `bedrock`（「AIレビュー」を参照）。最初は `none` |
    | `cloudFrontPlan` | `free`（定額、月0ドル）。AWSアカウントが無料利用枠（Free Tier）のときは定額プランに入れないので `payg`（従量課金） |
@@ -320,7 +320,7 @@ main に入った変更は、テストが通ったあと GitHub Actions（`.gith
 
    | タブ | 名前 | 値 |
    | --- | --- | --- |
-   | Secrets | `ALERT_EMAIL` | 請求の警告メールの宛先（`deploy.local.json` の `alertEmail` と同じもの） |
+   | Secrets | `ALERT_EMAIL` | 請求の警告と、失敗を知らせるメールの宛先（`deploy.local.json` の `alertEmail` と同じもの） |
    | Variables | `AWS_DEPLOY_ROLE_ARN` | 手順1で出た `DeployRoleArn` の値（`arn:aws:iam::` で始まる） |
 
 3. **Actions → CI → Run workflow** で main を選んで動かし、`deploy` が成功するか確かめる
@@ -412,6 +412,7 @@ main に入った変更は、テストが通ったあと GitHub Actions（`.gith
 | 新規登録（Cognito） | 登録した人も1人に数え、月1万人まで無料。アプリ全体で1日40人までなので、毎日上限まで登録されても月に約1,240人（上の「新規登録を開ける・閉じる」） | `signUp`、`SIGNUP_DAILY_LIMIT` |
 | 登録コード・確認コードのメール（Cognito） | AWSアカウント全体で1日50通まで（増やすには Amazon SES の設定がいる） | なし |
 | ログ | 90日で消す | `RetentionDays` |
+| 失敗を知らせるメール | アラーム2個と自分で作る指標1個。どちらも月10個まで無料。メールは月1,000通まで無料（下の「失敗に気づくメール」） | `ERROR_ALARM` |
 | 全体 | 予算（いまは3ドル）の50%・100%に達したときと、超えそうなときにメールが届く。「超えそう」のメールは、利用の記録が5週間ほどたまるまで届かない（AWS の決まり） | `monthlyBudgetUsd` |
 
 - 上限は費用を止めるためのもので、使えなくなるのは防げない。1人が連打すると、ほかの人の保存やAIレビューも一時的に失敗しうる（画面と採点は動く）。新規登録を悪用されてその日の分を使い切られると、日本時間の18時まで新しい登録ができない（登録済みの人のログインはできる）
@@ -438,6 +439,33 @@ main に入った変更は、テストが通ったあと GitHub Actions（`.gith
 **急いで止めるとき**: Lambda のコンソールで、名前に `SubmissionsFn` と `ReviewsFn` が付く関数の「設定 → 同時実行 → 編集」を開き、「同時実行の予約」を `0` にする。結果の保存・履歴、自分のお題の保存とAIレビューは止まるが、ログインと採点はそのまま動く。戻すときは予約を外す。退会だけは続けて使える（止めるなら `LeaveFn`）。新規登録だけを今すぐ止めるときは、名前に `SignUpFn` が付く関数（`PreSignUpFn` ではないほう）で同じことをする。登録済みの人はそのまま使える。続けて `signUp` を `closed` にする PR も出し、公開したら予約を外す。
 
 **全部やめるとき**: `npm run destroy`。利用者のデータを誤って消さないよう、DynamoDB のテーブル・Cognito のユーザープール・画面用の S3 バケットは残る。DynamoDB のテーブルとユーザープールには削除保護も付けている。要らなければ、コンソールで削除保護を外してから消す。新しいアカウントで最初の公開が途中で失敗したときも、この2つが空のまま残ることがあるので、同じように消してからやり直す。アカウントごとやめるなら、管理アカウントの AWS Organizations で `diagram-drill` を選んで閉鎖する（90日間は再開でき、その後は中身ごと消える。使っていたメールアドレスは別のAWSアカウントに使い回せない）。
+
+### 失敗に気づくメール
+
+次の2つのとき、請求の警告と同じ宛先（`alertEmail`）にメールが届く。件名と本文の大部分は AWS の決まりで英語になる。
+
+| 件名に入る名前 | 届くとき |
+| --- | --- |
+| `DiagramDrill-ApiErrors` | API の失敗（5xx）が15分で3回以上あった。Lambda が落ちた、時間切れ、同時実行の不足も含む。1回だけの失敗や、流量の上限で断った分（429）では届かない |
+| `DiagramDrill-SignUpStopped` | 新規登録がアプリ全体の1日の上限に達して、申し込みを断った。または、登録コードのメールが Cognito の1日の上限で送れなかった |
+
+- 続いている間は、最初の1通だけ。おさまってからまた起きると、もう1通届く。届いたときにすることは [セキュリティ方針](docs/SECURITY.md) の「何か起きたとき」
+- **費用は0円の見込み**。アラームは10個、自分で作る指標は10個、メールは月1,000通まで無料（2026年12月に AWS の価格表で確認）。無料の枠は組織（管理アカウント）の中の合計で数えるので、ほかのアカウントで使い切っていても月0.5ドル
+- 条件は `infra/lib/dojo-stack.ts` の `ERROR_ALARM`
+
+**公開したあとに1回だけすること**
+
+1. `AWS Notification - Subscription Confirmation` という件名のメールで、「Confirm subscription」を押す。押すまで知らせは届かない。**公開から48時間以内**に押す（過ぎると登録が消え、もう一度公開しても戻らない。消えたら、SNS のコンソールで `AlertTopic` が付くトピックを開き、「サブスクリプションの作成」で E メールを選んで作り直す）
+2. 試しにアラームを鳴らして、メールが2通届くか見る。アプリには影響しない。状態は数分で元に戻る
+
+   ```bash
+   for name in ApiErrors SignUpStopped; do
+     aws cloudwatch set-alarm-state --alarm-name DiagramDrill-$name --state-value ALARM --state-reason test \
+       --region ap-northeast-1 --profile diagram-drill
+   done
+   ```
+
+知らせのメールの最後には、受け取りをやめるリンクが付く。押すと届かなくなるので、人に転送しない。宛先を変えると「置き換え」になり、自動公開は確認のために止まる（「自動で公開する」の `allow_destructive`）。変えたあとは、1からやり直す。
 
 ## AIレビュー
 
