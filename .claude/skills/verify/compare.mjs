@@ -64,6 +64,6 @@ ${list('変わっていない画面', same)}
 await writeFile(out, html);
 
 console.log(`比べた ${names.length}枚、変わった ${changed.length}枚、撮れなかった ${unknown.length}枚（${Math.round(html.length / 1024)}KB）`);
-for (const n of changed) console.log(`  変わった ${n}${after.get(n)?.diff ? `（違う点 ${after.get(n).diff.count}）` : ''}`);
+for (const n of changed) console.log(`  変わった ${n}${after.get(n)?.diff ? `（違う点 ${after.get(n).diff.count}、場所は左から${after.get(n).diff.box.map((v) => `${Math.round(v * 100)}%`).join('・')}）` : ''}`);
 for (const n of same.filter((n) => after.get(n).diff.most > 0)) console.log(`  見て分からない差 ${n}（色の差は最大 ${after.get(n).diff.most}/255）`);
 if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${changed.length}\ntotal=${names.length}\nunknown=${unknown.length}\n`);
