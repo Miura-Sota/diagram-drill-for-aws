@@ -92,7 +92,7 @@ gh api "repos/Miura-Sota/diagram-drill-for-aws/pulls?state=closed&per_page=60" -
 ## 7. 報告
 
 - 増えたお題の名前と練習になること、PR番号、直した回数、公開まで進んだか（main の CI の結果）
-- 外したお題と理由、気になった既存のお題の間違い
+- 外したお題と理由、気になった既存のお題の間違い（間違いは CLAUDE.md の「やることの管理」のとおりに Issue にし、番号を書く）
 - 学びのPRを出したときは、その番号と足した行（マージは持ち主）
 
 ## 学び
