@@ -37,8 +37,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: fc-list :lang=ja | head
-
       - name: 前と後のコードを用意する
         run: |
           git worktree add --detach "$RUNNER_TEMP/before" HEAD^1
