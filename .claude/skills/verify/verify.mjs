@@ -398,6 +398,43 @@ async function flow(page, view, url, shared, problem) {
     await page.until('URLか題名が、お題のものにならない', (id, t) => location.pathname === `/p/${id}` && !location.hash && document.title.startsWith(t) && document.querySelector('link[rel=canonical]')?.href.endsWith(`/p/${id}`), problem.id, problem.title);
     await page.until('アイコンか矢印の数が変わった', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
   });
+  await step('「画像で保存」で、図の画像ができる', async () => {
+    // PCはダウンロード、スマホは iPhone と名乗って共有の画面に、渡されたファイルを受け取る
+    await page.run((iphone) => {
+      window.verifySaved = null;
+      let start = 0;
+      addEventListener('click', () => (start = performance.now()), { once: true, capture: true });
+      const got = (how, name, blob) => (window.verifySaved = { how, name, blob, ms: Math.round(performance.now() - start) });
+      if (iphone) {
+        const fake = { userAgent: 'iPhone', canShare: () => true, share: async ({ files }) => got('共有', files[0].name, files[0]) };
+        for (const [k, value] of Object.entries(fake)) Object.defineProperty(navigator, k, { value, configurable: true });
+        return;
+      }
+      // 公開中のサイトでは CSP で blob: を読みに行けないので、URL を作るときに中身を受け取る
+      let blob;
+      const { createObjectURL } = URL;
+      URL.createObjectURL = (b) => ((blob = b), (URL.createObjectURL = createObjectURL), URL.createObjectURL(b));
+      HTMLAnchorElement.prototype.click = function () { got('ダウンロード', this.download, blob); };
+    }, view.touch);
+    await page.tap('「画像で保存」', '.actions button', '画像で保存');
+    const got = await page.until('画像が渡されない', async () => {
+      if (!window.verifySaved) return null;
+      const { how, name, blob, ms } = window.verifySaved;
+      const image = await createImageBitmap(blob);
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      let colored = 0; // アイコンの色の画素。文字と線はほぼ無彩色なので、アイコンが抜けると0に近くなる
+      for (let i = 0; i < data.length; i += 4) if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 100) colored++;
+      return { how, name, ms, type: blob.type, kb: Math.round(blob.size / 1024), width: image.width, height: image.height, colored };
+    });
+    // 後の項目に影響しないよう、差し替えたものを戻す
+    await page.run((iphone) => (iphone ? ['userAgent', 'canShare', 'share'].forEach((k) => delete navigator[k]) : void delete HTMLAnchorElement.prototype.click), view.touch);
+    if (got.how !== (view.touch ? '共有' : 'ダウンロード')) throw new Fail(`${got.how}で渡された`);
+    if (got.name !== `${problem.title}.png` || got.type !== 'image/png') throw new Fail(`ファイルが「${got.name}」（${got.type}）`);
+    if (got.width < 1280 || got.colored < 1000) throw new Fail(`幅${got.width}px、アイコンの色の画素が${got.colored}個しかない`);
+    return `${got.how}、${got.width}×${got.height}、${got.kb}KB、${got.ms}ms`;
+  });
   await step('完成した図を採点すると、満点になる', async () => {
     const got = await grade({ score: 100, passed: problem.checks.length, total: problem.checks.length });
     if (args.shots) await page.shot(`${problem.id}-${view.id}-2-result.jpg`);
