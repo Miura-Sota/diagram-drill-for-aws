@@ -159,7 +159,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       <div className="actions">
         <button className="primary" onClick={grade} disabled={saveState === 'saving'}>採点する</button>
         {official && <button onClick={() => setShowAnswer((v) => !v)}>{showAnswer ? '模範解答を閉じる' : '模範解答を見る'}</button>}
-        <SavePicture diagram={diagram} title={problem.title} />
+        <SavePicture diagram={diagram} title={problem.title} given={network?.nodes} />
         <button
           className="danger"
           onClick={() => {

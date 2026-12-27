@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Diagram } from '@dojo/shared';
+import { findProblem, type Diagram } from '@dojo/shared';
 import { canSave, drawPicture, fileName, layoutPicture, pictureScale, wrap } from './picture';
 
 /** 半角を6px、全角を12pxとみなす */
 const measure = (t: string) => [...t].reduce((w, c) => w + (c.charCodeAt(0) < 0x80 ? 6 : 12), 0);
 const node = (id: string, serviceId: string, x: number, y: number, options = {}) => ({ id, serviceId, x, y, w: 120, h: 64, options });
-const LOOK = { ink: '#000', muted: '#555', line: '#777', bg: '#fff', font: 'sans-serif' };
+const LOOK = { ink: '#000', muted: '#555', line: '#777', bg: '#fff', quiet: '#eee', font: 'sans-serif', frame: () => '#808' };
 
 /** 描いた文字とアイコンだけを記録する、canvas の代わり */
 function fakeCtx() {
@@ -45,6 +45,21 @@ describe('図の画像', () => {
     const { ctx } = fakeCtx();
     const wide = layoutPicture(ctx, { nodes: [node('a', 's3', 0, 0), node('b', 's3', 2000, 0)], edges: [] }, 'x', 'sans-serif');
     expect(wide.width).toBe(2120 + 48);
+  });
+
+  it('前提の枠と、描いた枠も入り、はみ出さない', () => {
+    const ec = findProblem('ec-three-tier')!;
+    const own = findProblem('vpc-web-tier')!;
+    for (const p of [ec, own]) {
+      const given = p.network?.nodes ?? [];
+      const { ctx, texts, images } = fakeCtx();
+      const layout = layoutPicture(ctx, p.modelAnswer, p.title, 'sans-serif', given);
+      for (const n of [...given, ...layout.nodes]) expect(n.x + n.w + layout.shift.x).toBeLessThanOrEqual(layout.width - 24);
+      const ids = [...given, ...p.modelAnswer.nodes].map((n) => n.serviceId);
+      drawPicture(ctx, p.modelAnswer, layout, new Map(ids.map((id) => [id, {}])) as Map<string, CanvasImageSource>, LOOK);
+      expect(texts).toEqual(expect.arrayContaining(['VPC', 'パブリックサブネット', 'プライベートサブネット', 'NAT']));
+      expect(images).toHaveLength(ids.length);
+    }
   });
 
   it('描けるアイコンが無ければ、保存できない', () => {

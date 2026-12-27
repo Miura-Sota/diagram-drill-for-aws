@@ -1,7 +1,6 @@
-import type { Diagram } from '@dojo/shared';
-import { findService } from '@dojo/shared';
+import { findService, framesOf, isFrame, type Diagram, type DiagramNode, type GivenNode } from '@dojo/shared';
 import { ICON_CREDIT, serviceIcon } from '../serviceIcons';
-import { boundaryPoint, center, nodeLayout } from './geometry';
+import { boundaryPoint, center, frameLayout, nodeLayout } from './geometry';
 
 // 描いた図を PNG にして保存する。画面の SVG を写すのではなく、同じ計算（geometry.ts）で canvas に描く。
 // SVG を画像にする方法は、中のアイコンが Safari で抜けることがあり、CSP（img-src）も広げることになるため
@@ -30,7 +29,11 @@ export interface Look {
   muted: string;
   line: string;
   bg: string;
+  /** 前提のアイコンの地の色 */
+  quiet: string;
   font: string;
+  /** 枠の種類（サービスID）ごとの色 */
+  frame: (serviceId: string) => string;
 }
 
 /** 幅に収まるように文を分ける。英単語の途中と、句読点・閉じかっこの前では分けない */
@@ -57,12 +60,13 @@ export const canSave = (diagram: Diagram) => drawable(diagram).length > 0;
 type Ctx = CanvasRenderingContext2D;
 
 /** 画像の中の配置。大きさは図の座標と同じ単位で、図のまわりの空白は切り詰める */
-export function layoutPicture(ctx: Ctx, diagram: Diagram, title: string, font: string) {
+export function layoutPicture(ctx: Ctx, diagram: Diagram, title: string, font: string, given: GivenNode[] = []) {
   const nodes = drawable(diagram);
-  const left = Math.min(...nodes.map((n) => n.x));
-  const top = Math.min(...nodes.map((n) => n.y));
-  const inner = Math.max(...nodes.map((n) => n.x + n.w)) - left;
-  const tall = Math.max(...nodes.map((n) => n.y + n.h)) - top;
+  const all = [...given, ...nodes];
+  const left = Math.min(...all.map((n) => n.x));
+  const top = Math.min(...all.map((n) => n.y));
+  const inner = Math.max(...all.map((n) => n.x + n.w)) - left;
+  const tall = Math.max(...all.map((n) => n.y + n.h)) - top;
   const width = Math.max(MIN_WIDTH, inner + PAD * 2);
   const lines = (text: string, style: string) => {
     ctx.font = `${style} ${font}`;
@@ -74,6 +78,7 @@ export function layoutPicture(ctx: Ctx, diagram: Diagram, title: string, font: s
   const ruleY = diagramY + tall + PAD;
   return {
     nodes,
+    given,
     width,
     height: ruleY + GAP + creditLines.length * CREDIT.line + GAP,
     titleLines,
@@ -88,7 +93,7 @@ export function layoutPicture(ctx: Ctx, diagram: Diagram, title: string, font: s
 export const pictureScale = (w: number, h: number) => Math.min(2, Math.sqrt(16_000_000 / (w * h)), 8192 / Math.max(w, h));
 
 export function drawPicture(ctx: Ctx, diagram: Diagram, layout: ReturnType<typeof layoutPicture>, icons: Map<string, CanvasImageSource>, look: Look) {
-  const { nodes, width, height, titleLines, creditLines, ruleY, shift } = layout;
+  const { nodes, given, width, height, titleLines, creditLines, ruleY, shift } = layout;
   const text = (t: string, x: number, y: number, style: string, color: string, maxWidth?: number) => {
     ctx.font = `${style} ${look.font}`;
     ctx.fillStyle = color;
@@ -103,8 +108,46 @@ export function drawPicture(ctx: Ctx, diagram: Diagram, layout: ReturnType<typeo
 
   ctx.save();
   ctx.translate(shift.x, shift.y);
+  const drawFrame = (n: DiagramNode, name: string) => {
+    const color = look.frame(n.serviceId);
+    if (n.serviceId.endsWith('subnet')) {
+      ctx.globalAlpha = 0.07;
+      ctx.fillStyle = color;
+      ctx.fillRect(n.x, n.y, n.w, n.h);
+      ctx.globalAlpha = 1;
+    }
+    ctx.setLineDash(n.serviceId === 'region' ? [5, 4] : []);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(n.x, n.y, n.w, n.h);
+    ctx.setLineDash([]);
+    const { icon, label } = frameLayout(n);
+    const image = icons.get(n.serviceId);
+    if (image) ctx.drawImage(image, icon.x, icon.y, icon.size, icon.size);
+    text(name, label.x, label.y, '600 12px', look.ink, n.x + n.w - label.x - 6);
+  };
+  // 画面と同じ順に重ねる: 前提の枠、前提のアイコン、描いた枠、描いたアイコン
+  for (const n of framesOf(given)) drawFrame(n, n.label ?? findService(n.serviceId)!.short);
   ctx.textAlign = 'center';
-  for (const n of nodes) {
+  for (const n of given.filter((g) => !isFrame(g))) {
+    const { icon, labelY } = nodeLayout(n, false);
+    ctx.beginPath();
+    ctx.roundRect(n.x, n.y, n.w, n.h, 4);
+    ctx.fillStyle = look.quiet;
+    ctx.fill();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = look.line;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const image = icons.get(n.serviceId);
+    if (image) ctx.drawImage(image, icon.x, icon.y, icon.size, icon.size);
+    text(n.label ?? findService(n.serviceId)!.short, n.x + n.w / 2, labelY, '600 12px', look.ink);
+  }
+  ctx.textAlign = 'left';
+  for (const n of framesOf(nodes)) drawFrame(n, findService(n.serviceId)!.short);
+  ctx.textAlign = 'center';
+  for (const n of nodes.filter((n) => !isFrame(n))) {
     const s = findService(n.serviceId)!;
     const options = s.options.filter((o) => n.options[o.id]).map((o) => o.label).join('・');
     const { icon, labelY, optionsY } = nodeLayout(n, options !== '');
@@ -156,12 +199,12 @@ export function drawPicture(ctx: Ctx, diagram: Diagram, layout: ReturnType<typeo
 function lookOf(): Look {
   const root = getComputedStyle(document.documentElement);
   const color = (name: string) => root.getPropertyValue(name).trim();
-  return { ink: color('--ink'), muted: color('--muted'), line: color('--line-strong'), bg: color('--bg'), font: getComputedStyle(document.body).fontFamily };
+  return { ink: color('--ink'), muted: color('--muted'), line: color('--line-strong'), bg: color('--bg'), quiet: color('--quiet'), frame: (id) => color(`--frame-${id}`), font: getComputedStyle(document.body).fontFamily };
 }
 
 /** アイコンが1つでも読めなければ失敗にする（アイコンの抜けた画像を渡さない） */
-async function loadIcons(diagram: Diagram) {
-  const ids = [...new Set(drawable(diagram).map((n) => n.serviceId))];
+async function loadIcons(diagram: Diagram, given: GivenNode[]) {
+  const ids = [...new Set([...given, ...drawable(diagram)].map((n) => n.serviceId))];
   return new Map(
     await Promise.all(
       ids.map(async (id) => {
@@ -181,13 +224,13 @@ async function loadIcons(diagram: Diagram) {
   );
 }
 
-async function toFile(diagram: Diagram, title: string): Promise<File> {
+async function toFile(diagram: Diagram, title: string, given?: GivenNode[]): Promise<File> {
   const look = lookOf();
-  const icons = await loadIcons(diagram);
+  const icons = await loadIcons(diagram, given ?? []);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas が使えません');
-  const layout = layoutPicture(ctx, diagram, title, look.font);
+  const layout = layoutPicture(ctx, diagram, title, look.font, given);
   const scale = pictureScale(layout.width, layout.height);
   canvas.width = Math.round(layout.width * scale);
   canvas.height = Math.round(layout.height * scale);
@@ -205,8 +248,8 @@ export const fileName = (title: string) =>
 /** iPhone・iPad か。iPad は Mac と名乗るので、指で操作できるかも見る */
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
 
-export async function savePicture(diagram: Diagram, title: string): Promise<void> {
-  const file = await toFile(diagram, title);
+export async function savePicture(diagram: Diagram, title: string, given?: GivenNode[]): Promise<void> {
+  const file = await toFile(diagram, title, given);
   // iPhone のダウンロードは「写真」に入らないので、「画像を保存」を選べる共有の画面を開く。
   // 題名や文も渡すと「画像を保存」が出なくなることがあるので、画像だけを渡す
   if (isIos() && navigator.canShare?.({ files: [file] })) {

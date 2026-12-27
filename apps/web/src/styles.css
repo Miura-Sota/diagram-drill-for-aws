@@ -17,6 +17,11 @@
   --accent: #0b5d73;
   --accent-dark: #084657;
   --danger: #b42318;
+  /* 図の枠。AWS の構成図でなじみのある色（アイコンと同じ色） */
+  --frame-region: #00a4a6;
+  --frame-vpc: #8c4fff;
+  --frame-public-subnet: #7aa116;
+  --frame-private-subnet: #00a4a6;
 
   --s1: 4px;
   --s2: 8px;
@@ -153,11 +158,10 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .node-box { fill: #fff; stroke: var(--line-strong); stroke-width: 1.2; }
 .node-box.active { stroke: var(--accent); stroke-width: 3; }
 .node-icon { pointer-events: none; }
-/* 図の枠だけは、AWS の構成図でなじみのある色（アイコンと同じ色）を使う */
-.frame { --frame: #7d8893; }
-.frame.region, .frame.private-subnet { --frame: #00a4a6; }
-.frame.vpc { --frame: #8c4fff; }
-.frame.public-subnet { --frame: #7aa116; }
+.frame.region { --frame: var(--frame-region); }
+.frame.vpc { --frame: var(--frame-vpc); }
+.frame.public-subnet { --frame: var(--frame-public-subnet); }
+.frame.private-subnet { --frame: var(--frame-private-subnet); }
 .frame-box { fill: none; stroke: var(--frame); stroke-width: 1.4; }
 .frame.public-subnet .frame-box, .frame.private-subnet .frame-box { fill: var(--frame); fill-opacity: .07; }
 .frame.region .frame-box { stroke-dasharray: 5 4; }
