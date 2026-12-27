@@ -165,11 +165,15 @@ async function loadIcons(diagram: Diagram) {
   return new Map(
     await Promise.all(
       ids.map(async (id) => {
+        const url = serviceIcon(id);
         const image = new Image();
-        await new Promise((resolve, reject) => {
+        await new Promise<unknown>((resolve, reject) => {
+          const fail = () => reject(new Error(`アイコンを読めませんでした: ${id}`));
+          // 空の src は、成功も失敗も知らせてこないことがある
+          if (!url) return fail();
           image.onload = resolve;
-          image.onerror = () => reject(new Error(`アイコンを読めませんでした: ${id}`));
-          image.src = serviceIcon(id) ?? '';
+          image.onerror = fail;
+          image.src = url;
         });
         return [id, image] as const;
       }),
