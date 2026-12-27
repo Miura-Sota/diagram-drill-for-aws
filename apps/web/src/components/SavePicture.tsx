@@ -13,7 +13,8 @@ export function SavePicture({ diagram, title }: { diagram: Diagram; title: strin
     setFailed(false);
     try {
       await savePicture(diagram, title);
-    } catch {
+    } catch (e) {
+      console.error(e);
       setFailed(true);
     } finally {
       busy.current = false;

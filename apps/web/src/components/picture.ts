@@ -166,8 +166,11 @@ async function loadIcons(diagram: Diagram) {
     await Promise.all(
       ids.map(async (id) => {
         const image = new Image();
-        image.src = serviceIcon(id) ?? '';
-        await image.decode();
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = () => reject(new Error(`アイコンを読めませんでした: ${id}`));
+          image.src = serviceIcon(id) ?? '';
+        });
         return [id, image] as const;
       }),
     ),
