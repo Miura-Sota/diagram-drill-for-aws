@@ -99,6 +99,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['outbound', 'nat-place'],
     },
     {
+      name: 'DBをインターネットゲートウェイへ直接つなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw'], ['db', 'igw']],
+      ),
+      fails: ['outbound'],
+    },
+    {
       name: 'ロードバランサーをプライベートサブネットに置く',
       diagram: graphOf(
         [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pri'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],

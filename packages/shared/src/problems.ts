@@ -308,7 +308,7 @@ export const PROBLEMS: Problem[] = [
           type: 'allOf',
           rules: [
             { type: 'path', from: { role: 'client' }, to: { role: 'internet-gateway' }, via: [{ role: 'compute' }, { role: 'nat' }] },
-            { type: 'noDirectEdge', from: { role: 'compute' }, to: { role: 'internet-gateway' } },
+            { type: 'noDirectEdge', from: { anyOf: [{ role: 'compute' }, { role: 'database' }] }, to: { role: 'internet-gateway' } },
           ],
         },
       },
