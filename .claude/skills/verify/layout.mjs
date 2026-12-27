@@ -222,10 +222,20 @@ async function takeWidth(open, view, url, shared) {
   });
   const [first] = shared.PROBLEMS;
   const graded = shared.findProblem('ec-three-tier') ?? shared.PROBLEMS.at(-1);
-  const [list, ...rest] = screens({ ...shared, PROBLEMS: [graded] });
-  const blank = { name: `お題「${first.title}」（描く前）`, open: (page) => page.run((id) => void (location.hash = `#/p/${id}`), first.id), ready: '.practice' };
+  // 枠を描いて解くお題。変更前のコードに無ければ撮らない
+  const framed = shared.findProblem('vpc-web-tier');
+  const [list, ...rest] = screens({ ...shared, PROBLEMS: [graded, ...(framed ? [framed] : [])] });
+  // 描く前の画面。はじめから枠があるお題も撮る
+  const blanks = [first, graded].map((p) => ({
+    name: `お題「${p.title}」（描く前）`,
+    open: async (page) => {
+      await page.run((id) => void (location.hash = `#/p/${id}`), p.id);
+      await page.until('お題の画面が開かない', (t) => document.querySelector('.practice h1')?.textContent === t, p.title);
+    },
+    ready: '.practice',
+  }));
   const out = [];
-  for (const s of [list, blank, ...rest]) {
+  for (const s of [list, ...blanks, ...rest]) {
     const name = `${s.name}・${view.name}`;
     try {
       await s.open(page);

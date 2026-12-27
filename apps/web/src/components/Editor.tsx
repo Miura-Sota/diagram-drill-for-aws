@@ -404,7 +404,7 @@ export function Editor({ diagram, given = NO_NODES, onChange, history, palette =
         </svg>
         {/* 図の上に重ねるので、最初のアイコンを置いて消えても、図の位置は動かない */}
         {!readOnly && nodes.length === 0 && (
-          <p className={given.length > 0 ? 'tip below' : 'tip'}>サービスを押してアイコンを置き、右端の●から別のアイコンへドラッグすると矢印を引けます</p>
+          <p className={given.length > 0 ? 'tip below' : 'tip'}>サービスを押してアイコンを置き、右端の●から別のアイコンへドラッグすると矢印を引けます{palette.some((id) => isFrame({ serviceId: id })) && '。VPCとサブネットは、中にアイコンを入れる枠です'}</p>
         )}
         {history && (
           <div className="undo-controls" role="group" aria-label="操作の取り消し">
