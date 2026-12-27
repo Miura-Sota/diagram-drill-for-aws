@@ -1129,7 +1129,13 @@ describe('問題データ', () => {
     if (!p.network) return;
     // 文と図の両方で示す。枠は模範解答とずれていない
     const frames = framesOf(p.network.nodes);
-    expect(p.network.text).not.toBe('');
+    const premise = p.requirements.filter((r) => r.startsWith('前提：'));
+    expect(premise.length).toBeGreaterThan(0);
+    expect(premise.every((r) => r.slice('前提：'.length).trim().length > 0)).toBe(true);
+    expect(p.requirements.slice(-premise.length)).toEqual(premise);
+    for (const [id, name] of [['nat', 'NATゲートウェイ'], ['igw', 'インターネットゲートウェイ']] as const) {
+      expect(p.network.nodes.some((n) => n.serviceId === id)).toBe(premise.some((r) => r.includes(name)));
+    }
     expect(frames.length).toBeGreaterThan(0);
     for (const n of p.network.nodes) expect(findService(n.serviceId)).toBeDefined();
     const placeOf = (id: string) => {

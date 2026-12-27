@@ -11,6 +11,7 @@ import { About } from './components/About';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { ReasonReviewBody, Reasons } from './components/Reasons';
+import { Practice } from './components/Practice';
 import { Result } from './components/Result';
 import { remainingText, reviewErrorMessage, type ReviewQuota } from './hooks';
 import { clampView, fitView, frameSpot, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
@@ -562,8 +563,19 @@ describe('前提のネットワーク', () => {
   const p = findProblem('ec-three-tier')!;
   const empty = renderToStaticMarkup(createElement(Editor, { diagram: { nodes: [], edges: [] }, given: p.network!.nodes, palette: p.palette }));
 
+  it.each(PROBLEMS.filter((problem) => problem.network))('$id: 前提を要件に表示し、固定の案内を図の前に出す', (problem) => {
+    const html = renderToStaticMarkup(createElement(Practice, { problem }));
+    const requirements = html.match(/<h2>要件<\/h2><ul>(.*?)<\/ul>/)?.[1];
+    const premise = problem.requirements.find((r) => r.startsWith('前提：'));
+    expect(premise).toBeDefined();
+    expect(requirements).toContain(`<li>${premise}</li>`);
+    expect(html).not.toContain('<h2>前提のネットワーク</h2>');
+    expect(html).toContain('最初からある枠やアイコンは固定されています。どの枠の中に置いたかは採点しません。');
+  });
+
   it('何も描いていなくても枠が出て、つかむ所は付かない', () => {
-    for (const name of ['VPC', 'パブリックサブネット', 'プライベートサブネット', 'IGW', 'NAT']) expect(empty).toContain(name);
+    for (const name of ['VPC', 'パブリックサブネット', 'プライベートサブネット']) expect(empty).toContain(name);
+    expect(empty).not.toMatch(/IGW|NAT/);
     expect(empty).not.toMatch(/handle-connect|handle-resize|frame-bar/);
     expect(css).toContain('.given { pointer-events: none; }');
   });

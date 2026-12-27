@@ -123,13 +123,6 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
             ))}
           </ul>
         </div>
-        {network && (
-          <div className="network">
-            <h2>前提のネットワーク</h2>
-            <p>{network.text}</p>
-            <p className="muted small">図の枠と、枠に付いたアイコンは、はじめから決まっているものです。動かすことや消すことはできません。どの枠の中に置いたかは、採点しません。</p>
-          </div>
-        )}
       </section>
 
       {previous && diagram.nodes.length === 0 && (
@@ -146,6 +139,9 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
         </p>
       )}
 
+      {network && (
+        <p className="muted small">最初からある枠やアイコンは固定されています。どの枠の中に置いたかは採点しません。</p>
+      )}
       <Editor
         key={editorKey}
         diagram={diagram}

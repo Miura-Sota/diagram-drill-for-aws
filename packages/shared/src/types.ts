@@ -118,8 +118,6 @@ export interface ReasonQuestion {
 
 /** 前提として決めてあるネットワーク。解く人は変えられず、採点もしない */
 export interface GivenNetwork {
-  /** 何がどこにあり、どうつながるか。図の枠と同じことを文でも書く */
-  text: string;
   /** 図の下に敷く枠とアイコン。解く人の図（保存・採点するもの）には混ぜない */
   nodes: GivenNode[];
 }
@@ -136,6 +134,7 @@ export interface Problem {
   /** 練習になること。一覧で選ぶ手がかりにするので、短い一言で書く（README の表と同じ文） */
   focus: string;
   scenario: string;
+  /** 決まっているネットワーク構成は「前提：」で始まる要件に書く */
   requirements: string[];
   /** ネットワークを考えさせないお題で、VPCやリージョンが関わるときに書く。考えるお題では、代わりにパレットに枠を入れる */
   network?: GivenNetwork;

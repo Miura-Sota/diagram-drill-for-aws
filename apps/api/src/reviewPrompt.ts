@@ -15,7 +15,7 @@ const SYSTEM = `あなたはAWSの設計を教える先輩エンジニアです�
 - 採点に出ない点も見る。矢印を1本ずつたどり、各サービスが何のために使われているかを確かめる。役割の近いサービスを併用していて、分ける理由が図や要件から読み取れなければ、まとめる案を示す
 - 正解はひとつではない。要件を満たす別の組み方は認め、好みの違いを欠点として書かない
 - アプリで選べるのは「使えるサービス」とそのオプションだけ。描けないもの（IAMなど。「使えるサービス」に無ければ、VPCやサブネットも）が無いことを欠点にしない
-- 「前提のネットワーク」は、お題で決まっているもの。学習者は変えられないので、直す案を出さず、図に描かれていないことも欠点にしない
+- 要件の「前提：」に書かれたネットワークは、お題で決まっているもの。学習者は変えられないので、直す案を出さず、図に描かれていないことも欠点にしない
 - 「枠」は、VPCやサブネットなど、中にサービスを置く範囲。「場所」は、そのサービスが入っている、いちばん内側の枠を表す
 - 矢印はリクエストの向きを表す
 - 同じサービスが複数あるときの「#1」「#2」は区別のための番号で、学習者の画面には出ない。講評には番号や記号を書かず、「キューから呼ばれるLambda」のようにつながりで呼ぶ
@@ -68,8 +68,6 @@ export function removeNodeNumbers(review: Review): Review {
   };
 }
 
-const networkOf = (problem: Problem) => (problem.network ? `\n前提のネットワーク: ${problem.network.text}\n` : '');
-
 export function buildReviewPrompt(problem: Problem, diagram: Diagram): ReviewPrompt {
   const { results } = scoreProblem(diagram, problem);
   const palette = problem.palette.map((id) => findService(id)?.name ?? id).join('、');
@@ -81,7 +79,7 @@ ${problem.scenario}
 
 要件:
 ${problem.requirements.map((r) => `- ${r}`).join('\n')}
-${networkOf(problem)}
+
 使えるサービス: ${palette}
 
 # 学習者の構成図
@@ -128,7 +126,7 @@ ${problem.scenario}
 
 要件:
 ${problem.requirements.map((r) => `- ${r}`).join('\n')}
-${networkOf(problem)}
+
 # 質問
 ${q.question}
 
