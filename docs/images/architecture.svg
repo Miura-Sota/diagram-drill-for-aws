@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="920" viewBox="0 0 1280 920" font-family="Noto Sans CJK JP, Noto Sans JP, sans-serif" font-size="18" fill="#1b2126">
+  <!-- README の「構成」の図（architecture.png）の元。infra/lib/ を変えて図と合わなくなったら、ここと PNG を直す（やり方は docs/GUIDE.md の「README の画像」）。
+       アイコンは apps/web/src/assets/aws-icons/ の AWS 公式のもの。改変せず、大きさだけを変える -->
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0b5d73"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#55606a"/></marker>
+  </defs>
+  <rect width="1280" height="920" fill="#fff"/>
+
+  <!-- 枠 -->
+  <rect x="180" y="16" width="920" height="888" rx="8" fill="#f4f6f7" stroke="#8a949d" stroke-width="2"/>
+  <text x="200" y="46" font-weight="600">AWS（このアプリ専用のアカウント）</text>
+  <rect x="400" y="68" width="680" height="734" rx="6" fill="#fff" stroke="#8a949d" stroke-dasharray="6 5"/>
+  <text x="418" y="96" fill="#55606a">東京リージョン</text>
+
+  <!-- 使う人の通り道 -->
+  <g fill="none" stroke="#0b5d73" stroke-width="2.5" marker-end="url(#a)">
+    <path d="M122 176H252"/>
+    <path d="M328 176H532"/>
+    <path d="M92 246V318H906"/>
+    <path d="M62 246V506H450"/>
+    <path d="M526 506H578"/>
+    <path d="M846 480H906"/>
+    <path d="M790 406V350H906"/>
+  </g>
+  <!-- 知らせと公開 -->
+  <g fill="none" stroke="#55606a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#g)">
+    <path d="M846 627H898"/>
+    <path d="M488 636V732H636"/>
+    <path d="M674 662V696"/>
+    <path d="M712 732H826"/>
+    <path d="M902 732H1148"/>
+    <path d="M840 852H1186V806"/>
+    <path d="M122 732H176"/>
+  </g>
+
+  <!-- 使う人 -->
+  <image x="52" y="142" width="64" height="64" xlink:href="../../apps/web/src/assets/aws-icons/user.png"/>
+  <text x="84" y="232" text-anchor="middle" font-weight="600">ブラウザ</text>
+  <text x="84" y="126" text-anchor="middle" font-size="17" fill="#0b5d73">採点を実行</text>
+
+  <!-- 画面の配信 -->
+  <image x="258" y="144" width="64" height="64" xlink:href="../../apps/web/src/assets/aws-icons/cloudfront.png"/>
+  <text x="290" y="232" text-anchor="middle" font-weight="600">CloudFront</text>
+  <image x="270" y="72" width="40" height="40" xlink:href="../../apps/web/src/assets/aws-icons/waf.png"/>
+  <text x="318" y="98" font-size="17">WAF</text>
+  <path d="M290 114V142" stroke="#55606a" stroke-width="2"/>
+  <image x="540" y="144" width="64" height="64" xlink:href="../../apps/web/src/assets/aws-icons/s3.png"/>
+  <text x="572" y="232" text-anchor="middle" font-weight="600">S3</text>
+  <text x="620" y="172" font-size="17">静的ファイル</text>
+  <text x="620" y="196" font-size="17" fill="#55606a">非公開（OAC 経由のみ）</text>
+
+  <!-- ログイン -->
+  <text x="418" y="306" font-size="17">認証（SRP）</text>
+  <image x="914" y="302" width="64" height="64" xlink:href="../../apps/web/src/assets/aws-icons/cognito.png"/>
+  <text x="946" y="390" text-anchor="middle" font-weight="600">Cognito</text>
+  <text x="694" y="378" font-size="17">登録・退会</text>
+
+  <!-- API -->
+  <image x="456" y="474" width="64" height="64" xlink:href="../../apps/web/src/assets/aws-icons/apigw.png"/>
+  <text x="488" y="566" text-anchor="middle" font-weight="600">API Gateway</text>
+  <text x="488" y="593" text-anchor="middle" font-size="17" fill="#55606a">JWT の検証</text>
+  <text x="488" y="617" text-anchor="middle" font-size="17" fill="#55606a">スロットリング</text>
+
+  <!-- 処理 -->
+  <rect x="584" y="406" width="262" height="256" rx="6" fill="#fff" stroke="#0b5d73" stroke-width="2"/>
+  <image x="596" y="417" width="46" height="46" xlink:href="../../apps/web/src/assets/aws-icons/lambda.png"/>
+  <text x="654" y="447" font-weight="600">Lambda</text>
+  <path d="M585 474H845M585 518H845M585 562H845" stroke="#d9dee2" stroke-width="2"/>
+  <text x="602" y="503" font-size="17">新規登録</text>
+  <text x="602" y="547" font-size="17">提出・履歴・自作のお題</text>
+  <text x="602" y="591" font-size="17">退会</text>
+  <rect x="594" y="606" width="242" height="44" rx="4" fill="#fff" stroke="#8a949d" stroke-dasharray="5 4"/>
+  <text x="602" y="634" font-size="17" fill="#55606a">AIレビュー（無効）</text>
+
+  <image x="914" y="448" width="64" height="64" xlink:href="../../apps/web/src/assets/aws-icons/dynamodb.png"/>
+  <text x="946" y="536" text-anchor="middle" font-weight="600">DynamoDB</text>
+
+  <rect x="904" y="599" width="156" height="56" rx="6" fill="#fff" stroke="#8a949d" stroke-dasharray="5 4"/>
+  <text x="982" y="633" text-anchor="middle" fill="#55606a">Bedrock</text>
+
+  <!-- 知らせ -->
+  <image x="644" y="702" width="60" height="60" xlink:href="../../apps/web/src/assets/aws-icons/cloudwatch.png"/>
+  <text x="674" y="786" text-anchor="middle" font-weight="600">CloudWatch</text>
+  <text x="502" y="720" font-size="17">API の 5xx</text>
+  <text x="688" y="688" font-size="17">登録数の上限到達</text>
+  <image x="834" y="702" width="60" height="60" xlink:href="../../apps/web/src/assets/aws-icons/sns.png"/>
+  <text x="864" y="786" text-anchor="middle" font-weight="600">SNS</text>
+  <text x="1010" y="720" font-size="17">メール</text>
+  <rect x="680" y="824" width="160" height="56" rx="6" fill="#fff" stroke="#55606a"/>
+  <text x="760" y="858" text-anchor="middle">Budgets</text>
+  <text x="1010" y="840" font-size="17">メール</text>
+  <image x="1156" y="702" width="60" height="60" xlink:href="../../apps/web/src/assets/aws-icons/user.png"/>
+  <text x="1186" y="792" text-anchor="middle" font-weight="600">開発者</text>
+
+  <!-- 公開 -->
+  <rect x="16" y="700" width="106" height="64" rx="6" fill="#fff" stroke="#55606a"/>
+  <text x="69" y="727" text-anchor="middle" font-size="17" font-weight="600">GitHub</text>
+  <text x="69" y="750" text-anchor="middle" font-size="17" font-weight="600">Actions</text>
+  <text x="194" y="722" font-size="17">CDK でデプロイ</text>
+  <text x="194" y="746" font-size="17" fill="#55606a">OIDC による</text>
+  <text x="194" y="770" font-size="17" fill="#55606a">一時的な権限</text>
+</svg>

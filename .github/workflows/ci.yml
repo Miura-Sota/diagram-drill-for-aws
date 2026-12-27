@@ -50,7 +50,7 @@ jobs:
         if: hashFiles('package-lock.json') != ''
         run: npm run build
 
-  # main に入った変更を AWS に公開する（準備と止め方は README の「自動で公開する」）。
+  # main に入った変更を AWS に公開する（準備と止め方は docs/GUIDE.md の「自動で公開する」）。
   # AWS 側でも main のこのファイルからの実行だけを許している（infra/lib/github-deploy-stack.ts）
   deploy:
     needs: test

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans JP" fill="#1b2126">
-  <!-- 共有したときの画像（public/og.png）の元。作り直し方は README の「共有したときの見え方と検索」 -->
+  <!-- 共有したときの画像（public/og.png）の元。作り直し方は docs/GUIDE.md の「共有したときの見え方と検索」 -->
   <rect width="1200" height="630" fill="#fff"/>
   <rect width="1200" height="12" fill="#0b5d73"/>
 
