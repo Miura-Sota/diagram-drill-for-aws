@@ -3,7 +3,9 @@ export type Role =
   | 'client' | 'dns' | 'cdn' | 'cache' | 'waf' | 'load-balancer' | 'api'
   | 'compute' | 'container' | 'serverless' | 'database' | 'rdb' | 'nosql'
   | 'in-memory-cache' | 'object-storage' | 'static-hosting' | 'auth' | 'queue' | 'pubsub'
-  | 'monitoring' | 'stream' | 'stream-delivery' | 'event-bus' | 'device';
+  | 'monitoring' | 'stream' | 'stream-delivery' | 'event-bus' | 'device'
+  | 'internet-gateway' | 'nat' | 'vpc-endpoint' | 'site-link'
+  | 'region' | 'vpc' | 'public-subnet' | 'private-subnet';
 
 export interface ServiceOption {
   id: string;
@@ -17,6 +19,8 @@ export interface ServiceDef {
   category: 'client' | 'network' | 'compute' | 'database' | 'storage' | 'security' | 'integration' | 'management';
   roles: Role[];
   options: ServiceOption[];
+  /** 中にアイコンを入れる枠（VPC、サブネットなど）。矢印はつなげない */
+  frame?: true;
 }
 
 export interface DiagramNode {
@@ -72,6 +76,11 @@ export type CheckRule =
     }
   /** from から to への直接の矢印が無い（途中に何か挟むべき）。白紙でも成立するので、allOf で path などと組み合わせる */
   | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
+  /**
+   * target が1つ以上あり、そのすべてが in の枠に入っている（いちばん内側の枠で見る）。'outside' は、VPCやサブネットの外。
+   * from を書くと、from から到達できるものだけを見る。枠には矢印がつながらないので、枠そのものの置き場所を見るときは書かない
+   */
+  | { type: 'placed'; target: NodeSelector; in: NodeSelector | 'outside'; from?: NodeSelector }
   /** いずれかのルールを満たす（別解の許容） */
   | { type: 'anyOf'; rules: CheckRule[] }
   /** すべてのルールを満たす（1つの項目で、合わせて見たいとき） */
@@ -107,6 +116,19 @@ export interface ReasonQuestion {
   terms: Term[];
 }
 
+/** 前提として決めてあるネットワーク。解く人は変えられず、採点もしない */
+export interface GivenNetwork {
+  /** 何がどこにあり、どうつながるか。図の枠と同じことを文でも書く */
+  text: string;
+  /** 図の下に敷く枠とアイコン。解く人の図（保存・採点するもの）には混ぜない */
+  nodes: GivenNode[];
+}
+
+export interface GivenNode extends DiagramNode {
+  /** サービス名の代わりに出す名前（「東京リージョン」など） */
+  label?: string;
+}
+
 export interface Problem {
   id: string;
   title: string;
@@ -115,6 +137,8 @@ export interface Problem {
   focus: string;
   scenario: string;
   requirements: string[];
+  /** ネットワークを考えさせないお題で、VPCやリージョンが関わるときに書く。考えるお題では、代わりにパレットに枠を入れる */
+  network?: GivenNetwork;
   /** パレットに出すサービス（問題ごとに厳選） */
   palette: string[];
   checks: Check[];

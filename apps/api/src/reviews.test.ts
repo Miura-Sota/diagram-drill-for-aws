@@ -327,6 +327,16 @@ describe('講評の依頼文', () => {
     expect(text).not.toContain('Amazon SQS #');
   });
 
+  it('前提のネットワークと、どの枠の中にあるかが入る', () => {
+    const given = findProblem('ec-three-tier')!;
+    expect(buildReviewPrompt(given, given.modelAnswer).user).toContain(`前提のネットワーク: ${given.network!.text}`);
+    expect(describeDiagram(given.modelAnswer)).not.toContain('場所=');
+    const text = describeDiagram(findProblem('vpc-web-tier')!.modelAnswer);
+    expect(text).toContain('枠:\n- VPC（場所=枠の外）\n- パブリックサブネット（場所=VPC）\n- プライベートサブネット #1（場所=VPC）');
+    expect(text).toContain('- NATゲートウェイ（場所=パブリックサブネット）');
+    expect(text).toContain('- ユーザー（場所=枠の外）');
+  });
+
   it('全問題で作れて、長すぎない（費用の見積もりの前提）', () => {
     for (const p of PROBLEMS) {
       const { system, user } = buildReviewPrompt(p, p.modelAnswer);

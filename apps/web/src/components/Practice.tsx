@@ -17,6 +17,7 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'leaving';
 export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない
   const official = 'modelAnswer' in problem ? problem : null;
+  const network = official?.network;
   const [opened] = useState(() => openDraft(problem.id));
   // 元に戻すための前の図は、保存しない（開き直すと、そこから先だけを戻せる）
   const [steps, setSteps] = useState(() => startSteps(opened.diagram));
@@ -121,6 +122,13 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
             ))}
           </ul>
         </div>
+        {network && (
+          <div className="network">
+            <h2>前提のネットワーク</h2>
+            <p>{network.text}</p>
+            <p className="muted small">図の枠と、枠に付いたアイコンは、はじめから決まっているものです。動かすことや消すことはできません。どの枠の中に置いたかは、採点しません。</p>
+          </div>
+        )}
       </section>
 
       {previous && diagram.nodes.length === 0 && (
@@ -140,6 +148,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       <Editor
         key={editorKey}
         diagram={diagram}
+        given={network?.nodes}
         onChange={change}
         history={{ undo: steps.past.at(-1), redo: steps.next[0], go: (to) => setSteps(to === 'undo' ? undo : redo) }}
         palette={problem.palette}
@@ -167,7 +176,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
         <section className="answer">
           <h2>模範解答（1パターンの例）</h2>
           <p className="muted">正解はひとつではありません。チェック項目を満たしていれば別の組み方でもOKです。</p>
-          <Editor diagram={official.modelAnswer} readOnly />
+          <Editor diagram={official.modelAnswer} given={network?.nodes} readOnly />
           {official.modelAnswerNote && <p><strong>補足</strong>　{official.modelAnswerNote}</p>}
         </section>
       )}

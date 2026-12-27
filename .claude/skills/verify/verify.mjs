@@ -243,6 +243,7 @@ async function openPage(browser, view, slow = 1) {
 // ---- 作図から採点まで ----
 
 const NODES = 'svg.canvas.editable rect.node-box';
+const FRAMES = 'svg.canvas.editable g:not(.given) > .frame > .frame-box';
 const EDGES = 'svg.canvas.editable line.edge:not(.drawing)';
 const count = (selector) => document.querySelectorAll(selector).length;
 
@@ -252,8 +253,11 @@ async function openProblem(page, problem) {
 }
 
 async function flow(page, view, url, shared, problem) {
-  const { nodes, edges } = problem.modelAnswer;
-  const score = (edges) => shared.scoreDiagram({ nodes, edges }, problem.checks);
+  const { nodes: all, edges } = problem.modelAnswer;
+  // 枠（VPCなど）はアイコンと分けて数える
+  const nodes = all.filter((n) => !shared.isFrame(n));
+  const frames = all.filter(shared.isFrame);
+  const score = (edges) => shared.scoreDiagram({ nodes: all, edges }, problem.checks);
   // 1本足りない図も採点するため、外すと点が下がる矢印を最後に引く
   const last = edges.findLast((e) => score(edges.filter((x) => x !== e)).passed < problem.checks.length);
   const partial = edges.filter((e) => e !== last);
@@ -331,6 +335,11 @@ async function flow(page, view, url, shared, problem) {
   }, { keepGoing: true });
   await step('お題を開く', () => openProblem(page, problem));
   await step('アイコンを置き、オプションを選ぶ', async () => {
+    for (const [i, n] of frames.entries()) {
+      const s = shared.findService(n.serviceId);
+      await page.tap(`枠「${s.short}」`, '.palette-item', s.name);
+      await page.until(`「${s.short}」を押しても枠が増えない`, (sel, n) => document.querySelectorAll(sel).length === n, FRAMES, i + 1);
+    }
     for (const [i, n] of nodes.entries()) {
       const s = shared.findService(n.serviceId);
       await page.tap(`サービス「${s.short}」`, '.palette-item', s.name);
@@ -340,7 +349,7 @@ async function flow(page, view, url, shared, problem) {
         await page.until(`オプション「${o.label}」にチェックが付かない`, (t) => [...document.querySelectorAll('.inspector label.option')].some((e) => e.textContent.trim() === t && e.querySelector('input').checked), o.label);
       }
     }
-    return `${nodes.length}個`;
+    return `${nodes.length}個${frames.length > 0 ? `と、枠${frames.length}個` : ''}`;
   });
   await step('動かしたアイコンが、1回の「元に戻す」で元の場所に戻る', async () => {
     const at = await page.run(async (NODES) => {
@@ -358,6 +367,33 @@ async function flow(page, view, url, shared, problem) {
     await page.until('ドラッグしてもアイコンが動かない', place, NODES, at.place, false);
     await undoOnce();
     await page.until('元の場所に戻らない', place, NODES, at.place, true);
+  });
+  if (frames.length > 0) await step('アイコンを、枠の中へドラッグする', async () => {
+    const around = new Map(nodes.map((n) => [n.id, shared.frameAround({ nodes: all }, n)]));
+    const inside = nodes.filter((n) => around.get(n.id));
+    for (const n of inside) {
+      const f = around.get(n.id);
+      const mates = inside.filter((m) => around.get(m.id) === f);
+      // 同じ種類の枠は、左からの順番で見分ける
+      const rank = frames.filter((x) => x.serviceId === f.serviceId).sort((a, b) => a.x - b.x).indexOf(f);
+      const at = await page.run(
+        async (NODES, i, kind, rank, slot, total) => {
+          const svg = document.querySelector('svg.canvas.editable');
+          svg.scrollIntoView({ block: 'center', behavior: 'instant' });
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const boxes = (kind) => [...svg.querySelectorAll(`g:not(.given) > .frame${kind} > .frame-box`)].map((e) => e.getBoundingClientRect()).sort((a, b) => a.x - b.x);
+          const r = svg.querySelectorAll('rect.node-box')[i].getBoundingClientRect();
+          const f = boxes(`.${kind}`)[rank];
+          // VPC に直接置くものは、サブネットの左の空いている所へ
+          const right = Math.min(f.right, ...(kind === 'vpc' ? [...boxes('.public-subnet'), ...boxes('.private-subnet')].map((b) => b.x) : []));
+          const bar = f.height * 0.1;
+          return [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }, { x: (f.x + right) / 2, y: f.y + bar + ((f.height - bar) * (slot + 0.5)) / total }];
+        },
+        NODES, nodes.indexOf(n), f.serviceId, rank, mates.indexOf(n), mates.length,
+      );
+      await page.drag(...at);
+    }
+    return `${inside.length}個`;
   });
   await step('矢印を引く', async () => {
     for (const e of partial) await connect(e);
@@ -387,6 +423,7 @@ async function flow(page, view, url, shared, problem) {
     await page.until('図が消えない', (s) => document.querySelectorAll(s).length === 0, NODES);
     await undoOnce();
     await page.until('アイコンか矢印の数が、消す前と違う', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
+    await page.until('枠の数が、消す前と違う', (s, n) => document.querySelectorAll(s).length === n, FRAMES, frames.length);
   });
   await step('読み込み直しても、描いた図が残る', async () => {
     await sleep(400); // 図の保存は、手が止まって0.3秒後

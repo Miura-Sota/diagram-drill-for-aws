@@ -41,3 +41,12 @@
 | `kinesis.png` | `Analytics/KinesisDataStreams.png` |
 | `firehose.png` | `Analytics/DataFirehose.png` |
 | `cloudwatch.png` | `ManagementGovernance/CloudWatch.png` |
+| `region.png` | `Groups/Region.png` |
+| `vpc.png` | `Groups/VPC.png` |
+| `public-subnet.png` | `Groups/PublicSubnet.png` |
+| `private-subnet.png` | `Groups/PrivateSubnet.png` |
+| `igw.png` | `NetworkingContentDelivery/VPCInternetGateway.png` |
+| `nat.png` | `NetworkingContentDelivery/VPCNATGateway.png` |
+| `vpce.png` | `NetworkingContentDelivery/VPCEndpoints.png` |
+| `vpn.png` | `NetworkingContentDelivery/SitetoSiteVPN.png` |
+| `dx.png` | `NetworkingContentDelivery/DirectConnect.png` |

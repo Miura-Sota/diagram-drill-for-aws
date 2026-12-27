@@ -1,5 +1,6 @@
 export * from './types';
 export * from './services';
+export * from './frames';
 export * from './scoring';
 export * from './normalize';
 export * from './build';

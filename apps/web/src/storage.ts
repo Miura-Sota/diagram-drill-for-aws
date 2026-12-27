@@ -1,4 +1,4 @@
-import { normalizeDiagram, REASON_MAX, type Diagram } from '@dojo/shared';
+import { frameAround, normalizeDiagram, REASON_MAX, type Diagram } from '@dojo/shared';
 
 /** 描いている途中の図 */
 const draftKey = (problemId: string) => `dojo:draft:${problemId}`;
@@ -29,9 +29,9 @@ export function write(key: string, value: unknown): boolean {
   }
 }
 
-/** 位置と大きさを除いた中身。外したオプションは、付けていないのと同じに扱う */
+/** 位置と大きさを除いた中身。どの枠（VPCなど）の中にあるかは、採点に関わるので含める。外したオプションは、付けていないのと同じに扱う */
 const content = (d: Diagram) =>
-  JSON.stringify([d.nodes.map((n) => [n.id, n.serviceId, Object.keys(n.options ?? {}).filter((o) => n.options[o]).sort()]), d.edges.map((e) => [e.from, e.to])]);
+  JSON.stringify([d.nodes.map((n) => [n.id, n.serviceId, frameAround(d, n)?.id, Object.keys(n.options ?? {}).filter((o) => n.options[o]).sort()]), d.edges.map((e) => [e.from, e.to])]);
 
 /** 採点に関わる中身が同じか。採点後にアイコンを動かしただけなら「同じ図」とみなす */
 export const sameContent = (a: Diagram, b: Diagram) => content(a) === content(b);

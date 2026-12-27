@@ -93,6 +93,13 @@ describe('sameContent', () => {
     expect(sameContent(drawn, { ...drawn, nodes: [user, { ...s3, options: {} }] })).toBe(false);
     expect(sameContent(drawn, { ...drawn, edges: [] })).toBe(false);
   });
+
+  it('枠（VPCなど）を出入りさせたら違う図。枠の中で動かしただけなら同じ図', () => {
+    const vpc = { ...node('v', 'vpc'), w: 400, h: 300 };
+    const at = (x: number) => ({ nodes: [vpc, node('e', 'ec2', {}, x)], edges: [] });
+    expect(sameContent(at(20), at(200))).toBe(true);
+    expect(sameContent(at(20), at(600))).toBe(false);
+  });
 });
 
 describe('openDraft', () => {

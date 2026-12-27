@@ -100,8 +100,9 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .practice { max-width: 1280px; margin: 0 auto; padding: var(--s5) var(--s5) var(--s6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 .brief { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2) var(--s6); margin-bottom: var(--s2); }
 .brief h1 { grid-column: 1 / -1; }
-.requirements h2 { font-size: 16px; }
+.requirements h2, .network h2 { font-size: 16px; }
 .requirements ul { padding-left: 1.3em; }
+.network { grid-column: 1 / -1; max-width: 880px; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 /* 図を消すボタンは、採点と押し間違えないよう離す */
 .actions .danger { margin-left: auto; }
@@ -111,6 +112,8 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .answer .editor { grid-template-columns: minmax(0, 1fr); max-width: 880px; border-color: var(--line); }
 /* 何も描いていない間だけ、図の真ん中に出す。押す・置く操作は下の図に通す */
 .tip { position: absolute; inset: 0; display: grid; place-content: center; max-width: 352px; margin: 0 auto; padding: var(--s4); font-size: 14px; line-height: 1.8; text-align: center; color: var(--muted); pointer-events: none; }
+/* 前提の枠があるときは、枠に重ならないよう下に出す */
+.tip.below { align-content: end; padding-bottom: 60px; }
 .palette, .inspector { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); }
 .palette { border-right: 1px solid var(--line); }
 .inspector { padding: var(--s3) var(--s4); font-size: 14px; }
@@ -149,6 +152,19 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .node-box { fill: #fff; stroke: var(--line-strong); stroke-width: 1.2; }
 .node-box.active { stroke: var(--accent); stroke-width: 3; }
 .node-icon { pointer-events: none; }
+/* 図の枠だけは、AWS の構成図でなじみのある色（アイコンと同じ色）を使う */
+.frame { --frame: #7d8893; }
+.frame.region, .frame.private-subnet { --frame: #00a4a6; }
+.frame.vpc { --frame: #8c4fff; }
+.frame.public-subnet { --frame: #7aa116; }
+.frame-box { fill: none; stroke: var(--frame); stroke-width: 1.4; }
+.frame.public-subnet .frame-box, .frame.private-subnet .frame-box { fill: var(--frame); fill-opacity: .07; }
+.frame.region .frame-box { stroke-dasharray: 5 4; }
+.frame.active .frame-box { stroke: var(--accent); stroke-width: 3; }
+.frame-bar { fill: transparent; cursor: move; }
+.frame-label { font-size: 12px; font-weight: 600; fill: var(--ink); pointer-events: none; }
+.given { pointer-events: none; }
+.given-box { fill: var(--quiet); stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 .node-label { font-size: 12px; font-weight: 600; fill: var(--ink); pointer-events: none; }
 .node-opts { font-size: 10px; fill: var(--muted); pointer-events: none; }
 .edge { stroke: var(--ink); stroke-width: 1.6; }
