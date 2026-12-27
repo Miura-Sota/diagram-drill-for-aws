@@ -24,21 +24,29 @@ function show() {
     problem.scenario,
     '## 要件',
     ...problem.requirements.map((r) => `- ${r}`),
+    ...(problem.network ? ['## 前提のネットワーク（決まっているもの。図には描かなくてよい）', problem.network.text] : []),
     '## 使えるサービス',
     ...palette,
+    ...(problem.palette.some((id) => findService(id).frame)
+      ? ['## 枠の書き方', 'VPCやサブネットは枠で、矢印はつなげない。枠を先に書き、中に入れるものは4つ目に枠のidを書く（例: ["pub","public-subnet",[],"vpc"], ["alb","alb",[],"pub"]）']
+      : []),
   ].join('\n');
 }
 
 /** 書き間違いのまま採点して「採点がおかしい」と誤解しないよう、先に形を確かめる */
 function mistakes(answer) {
   const { nodes, edges } = answer ?? {};
-  const isNode = (n) => Array.isArray(n) && typeof n[0] === 'string' && typeof n[1] === 'string' && (n[2] === undefined || Array.isArray(n[2]));
+  const isNode = (n) => Array.isArray(n) && typeof n[0] === 'string' && typeof n[1] === 'string' && (n[2] === undefined || Array.isArray(n[2])) && (n[3] === undefined || typeof n[3] === 'string');
   const isEdge = (e) => Array.isArray(e) && e.length === 2;
-  if (!Array.isArray(nodes) || !nodes.every(isNode)) return ['nodes は [["id", "サービス", ["設定"]], …] の形で書いてください'];
+  if (!Array.isArray(nodes) || !nodes.every(isNode)) return ['nodes は [["id", "サービス", ["設定"]], …] の形で書いてください（枠の中に入れるものは、4つ目に枠のid）'];
   if (!Array.isArray(edges) || !edges.every(isEdge)) return ['edges は [["始点のid", "終点のid"], …] の形で書いてください'];
   const ids = new Set(nodes.map(([nodeId]) => nodeId));
+  const isFrame = (nodeId) => findService(nodes.find(([other]) => other === nodeId)?.[1])?.frame === true;
+  const misplaced = nodes.filter(([, , , at], i) => at !== undefined && !(isFrame(at) && nodes.findIndex(([other]) => other === at) < i));
   return [
     ...(ids.size === nodes.length ? [] : ['アイコンのidが重なっています']),
+    ...misplaced.map(([nodeId, , , at]) => `${nodeId}: 入れる枠 ${at} が、先に書かれていません`),
+    ...edges.flat().filter(isFrame).map((nodeId) => `${nodeId} は枠なので、矢印はつなげません`),
     ...nodes.flatMap(([nodeId, serviceId, options = []]) => {
       if (!problem.palette.includes(serviceId)) return [`${nodeId}: ${serviceId} はこのお題では使えません`];
       const known = findService(serviceId).options.map((o) => o.id);

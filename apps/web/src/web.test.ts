@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { findProblem, PROBLEMS, scoreProblem, SERVICES, type ReasonReview } from '@dojo/shared';
+import { findProblem, frameAround, PROBLEMS, scoreProblem, SERVICES, type Diagram, type ReasonReview } from '@dojo/shared';
 import { ApiError, createApi, requestLeave, requestSignUp, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage, leaveErrorMessage } from './authErrors';
 import { bestOf, CustomStatus } from './App';
+import { Editor } from './components/Editor';
 import { About } from './components/About';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { ReasonReviewBody, Reasons } from './components/Reasons';
 import { Result } from './components/Result';
 import { remainingText, reviewErrorMessage, type ReviewQuota } from './hooks';
-import { clampView, fitView, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
+import { clampView, fitView, frameSpot, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
 import { Terms } from './components/Terms';
@@ -493,6 +494,23 @@ describe('図の表示範囲', () => {
     expect(freeSpot([], IDENTITY, pc)).toEqual(box(40, 40));
     expect(freeSpot([box(40, 40)], IDENTITY, pc)).toEqual(box(190, 40));
   });
+
+  it('枠があるときは、見えている範囲の枠の外に置く。空きがなければ、枠の名前を隠さない所に置く', () => {
+    const vpc = box(176, 16, 600, 360);
+    expect(freeSpot([box(40, 40)], IDENTITY, pc, [vpc])).toEqual(box(40, 150));
+    const all = box(0, 0, 828, 560);
+    expect(freeSpot([], IDENTITY, pc, [all]).y).toBeGreaterThanOrEqual(28);
+  });
+
+  it('サブネットは、VPCの中に重ならずに並ぶ。入らなければ、ほかの枠の下に置く', () => {
+    const frame = (serviceId: string, frames: Diagram['nodes']) => ({ id: `${frames.length}`, serviceId, options: {}, ...frameSpot(serviceId, frames, IDENTITY) });
+    const vpc = frame('vpc', []);
+    const placed = [vpc];
+    for (const id of ['public-subnet', 'private-subnet', 'private-subnet']) placed.push(frame(id, placed));
+    expect(placed.slice(1).map((f) => frameAround({ nodes: placed }, f)?.id)).toEqual([vpc.id, vpc.id, vpc.id]);
+    for (const [i, a] of placed.slice(1).entries()) for (const b of placed.slice(i + 2)) expect(b.x).toBeGreaterThan(a.x + a.w);
+    expect(frame('private-subnet', placed).y).toBeGreaterThan(vpc.y + vpc.h);
+  });
 });
 
 describe('pickTarget', () => {
@@ -520,5 +538,38 @@ describe('pickTarget', () => {
   it('縮小して選んでいても、アイコンの中央を押せば動かせる', () => {
     expect(pick(60, 32, true, 'a', 0.3)).toBe('node:a');
     expect(pick(300, 32, true)).toBe('node:b');
+  });
+
+  it('枠は、名前の帯と線だけでつかめる。中の空いている所は図の移動に使う。アイコンが先', () => {
+    const vpc = { ...node('v', -50, -50), serviceId: 'vpc', w: 600, h: 400 };
+    const at = (x: number, y: number, touch = false, selected?: string) => {
+      const t = pickTarget({ nodes: [vpc, ...diagram.nodes], edges: diagram.edges }, selected, { x, y }, 1, touch);
+      return t.kind === 'node' || t.kind === 'connect' || t.kind === 'resize' ? `${t.kind}:${t.node.id}` : t.kind;
+    };
+    expect(at(200, -40)).toBe('node:v');
+    expect(at(-48, 200)).toBe('node:v');
+    expect(at(-42, 200)).toBe('empty');
+    expect(at(-42, 200, true)).toBe('node:v');
+    expect(at(200, 200)).toBe('empty');
+    expect(at(60, 32)).toBe('node:a');
+    // 枠からは矢印を引けない。大きさは変えられる
+    expect(at(550, 150)).toBe('node:v');
+    expect(at(550, 350, false, 'v')).toBe('resize:v');
+  });
+});
+
+describe('前提のネットワーク', () => {
+  const p = findProblem('ec-three-tier')!;
+  const empty = renderToStaticMarkup(createElement(Editor, { diagram: { nodes: [], edges: [] }, given: p.network!.nodes, palette: p.palette }));
+
+  it('何も描いていなくても枠が出て、つかむ所は付かない', () => {
+    for (const name of ['VPC', 'パブリックサブネット', 'プライベートサブネット', 'IGW', 'NAT']) expect(empty).toContain(name);
+    expect(empty).not.toMatch(/handle-connect|handle-resize|frame-bar/);
+    expect(css).toContain('.given { pointer-events: none; }');
+  });
+
+  it('解く人が描いた枠には、つかむ所が付く', () => {
+    const own = { nodes: p.network!.nodes.filter((n) => n.serviceId === 'vpc'), edges: [] };
+    expect(renderToStaticMarkup(createElement(Editor, { diagram: own, palette: [] }))).toContain('frame-bar');
   });
 });

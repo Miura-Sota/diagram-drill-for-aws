@@ -17,6 +17,12 @@ export function boundaryPoint(n: DiagramNode, target: { x: number; y: number }) 
 export const hit = (n: DiagramNode, p: { x: number; y: number }) =>
   p.x >= n.x && p.x <= n.x + n.w && p.y >= n.y && p.y <= n.y + n.h;
 
+/** 枠（VPCなど）の名前を書く帯の高さ */
+export const FRAME_BAR = 28;
+
+/** 枠の名前とアイコンの位置 */
+export const frameLayout = (n: { x: number; y: number }) => ({ icon: { x: n.x + 5, y: n.y + 5, size: 18 }, label: { x: n.x + 29, y: n.y + 14 } });
+
 /** ノード内の配置。上にアイコン、下に名前（とオプション）。アイコンは正方形のまま枠に収め、原寸64pxを超えない */
 export function nodeLayout(n: { x: number; y: number; w: number; h: number }, hasOptions: boolean) {
   const textH = hasOptions ? 30 : 18;

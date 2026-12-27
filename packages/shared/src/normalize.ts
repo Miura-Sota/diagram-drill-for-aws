@@ -1,4 +1,4 @@
-import { findService } from './services';
+import { findService, isFrame } from './services';
 import type { Diagram, DiagramNode, DiagramEdge } from './types';
 
 export const LIMITS = { nodes: 100, edges: 300, idLength: 64, coord: 10000, size: 2000 } as const;
@@ -12,7 +12,7 @@ const num = (v: unknown, min: number, max: number): number | null =>
  * 外から来た図（API入力・localStorage）を検証して正規化する。
  * - 形が壊れている、件数超過、未知のサービス、存在しないノードへの矢印 → null
  * - オプションはそのサービスで定義済みのものだけ true/false で残す
- * - 重複した矢印・自己ループは落とす
+ * - 重複した矢印・自己ループ・枠（VPCなど）につないだ矢印は落とす
  */
 export function normalizeDiagram(input: unknown): Diagram | null {
   if (!isObj(input) || !Array.isArray(input.nodes) || !Array.isArray(input.edges)) return null;
@@ -41,11 +41,12 @@ export function normalizeDiagram(input: unknown): Diagram | null {
   const edges: DiagramEdge[] = [];
   const edgeIds = new Set<string>();
   const pairs = new Set<string>();
+  const frames = new Set(nodes.filter(isFrame).map((n) => n.id));
   for (const raw of input.edges) {
     if (!isObj(raw) || !isId(raw.id) || !isId(raw.from) || !isId(raw.to)) return null;
     if (!ids.has(raw.from) || !ids.has(raw.to)) return null;
     const pair = `${raw.from}\u0000${raw.to}`;
-    if (raw.from === raw.to || pairs.has(pair) || edgeIds.has(raw.id)) continue;
+    if (raw.from === raw.to || frames.has(raw.from) || frames.has(raw.to) || pairs.has(pair) || edgeIds.has(raw.id)) continue;
     pairs.add(pair);
     edgeIds.add(raw.id);
     edges.push({ id: raw.id, from: raw.from, to: raw.to });

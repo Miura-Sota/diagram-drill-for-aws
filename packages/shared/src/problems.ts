@@ -1,5 +1,5 @@
 import { buildDiagram as diagram } from './build';
-import type { CheckRule, NodeSelector, Problem, Term } from './types';
+import type { CheckRule, GivenNode, NodeSelector, Problem, Term } from './types';
 
 /** Pub/Sub（SNS）でもイベントバス（EventBridge）でもよい */
 const PUBLISHER = { anyOf: [{ role: 'pubsub' }, { role: 'event-bus' }] } as const satisfies NodeSelector;
@@ -58,10 +58,38 @@ const TERMS = {
   リージョン: 'AWSの設備がある地域のまとまり。東京と大阪は別のリージョン',
   ヘルスチェック: '相手が動いているかを、決まった間隔で確かめること',
   RTO: '止まってから元に戻すまでに、かけてよい時間の目標（目標復旧時間）',
+  ルートテーブル: 'サブネットから出る通信を、行き先ごとにどこへ送るかを決めた表',
+  インターネットゲートウェイ: 'VPCとインターネットをつなぐ出入口',
+  NATゲートウェイ: '外から直接つながらないサーバーが、自分からインターネットへ通信するための中継役',
+  VPCエンドポイント: 'VPCの中から、インターネットを通らずにS3などのサービスへつなぐ入口',
+  アベイラビリティーゾーン: 'リージョンの中で、電源や建物を分けた設備のまとまり',
+  トンネル: '暗号化した通信を通す、1本の仮想の通り道',
   RPO: 'どのくらい前までのデータなら失ってもよいかの目標（目標復旧時点）',
 } as const satisfies Record<string, string>;
 
 const terms = (...names: (keyof typeof TERMS)[]): Term[] => names.map((name) => ({ name, note: TERMS[name] }));
+
+/**
+ * 前提として示すVPC（図の下に敷く）。左の2列は、VPCの外に置くもの（ユーザー、CloudFrontなど）のために空けてある。
+ * パブリックサブネットにアイコン1列、プライベートサブネットに2列が入る
+ */
+const WEB_VPC: GivenNode[] = diagram(
+  [
+    ['vpc', 'vpc', 320, 20, [], [572, 370]],
+    ['public', 'public-subnet', 372, 56, [], [156, 322]],
+    ['private', 'private-subnet', 540, 56, [], [340, 322]],
+    ['igw', 'igw', 284, 310, [], [72, 56]],
+    ['nat', 'nat', 414, 310, [], [72, 56]],
+  ],
+  [],
+).nodes;
+
+/** 枠に付ける名前を、サービス名から変える */
+const named = (nodes: GivenNode[], labels: Record<string, string>): GivenNode[] =>
+  nodes.map((n) => (labels[n.id] ? { ...n, label: labels[n.id]! } : n));
+
+const SITE_LINK = { role: 'site-link' } as const satisfies NodeSelector;
+const TO_INTERNET = { anyOf: [{ role: 'internet-gateway' }, { role: 'nat' }] } as const satisfies NodeSelector;
 
 export const PROBLEMS: Problem[] = [
   {
@@ -134,6 +162,10 @@ export const PROBLEMS: Problem[] = [
       '商品一覧ページの応答を速くしたい',
       'DBはインターネットから直接触れないようにしたい',
     ],
+    network: {
+      text: 'VPCは1つです。ロードバランサーはパブリックサブネット（インターネットと直接つながる範囲）に、WebサーバーとDBはプライベートサブネット（インターネットから直接つながらない範囲）に置きます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。Webサーバーから外への通信は、NATゲートウェイを通ります。',
+      nodes: WEB_VPC,
+    },
     palette: ['user', 'route53', 'cloudfront', 'alb', 'ec2', 'ecs', 'lambda', 'rds', 'aurora', 'dynamodb', 'elasticache', 's3'],
     checks: [
       { id: 'lb', label: 'ロードバランサー経由でWebサーバーへ振り分けている', hint: 'ユーザー→ロードバランサー→Webサーバー（EC2など）の経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] } },
@@ -165,21 +197,21 @@ export const PROBLEMS: Problem[] = [
     modelAnswer: diagram(
       [
         ['u', 'user', 20, 180],
-        ['dns', 'route53', 200, 40],
-        ['alb', 'alb', 200, 180, ['multiAz']],
-        ['ec2', 'ec2', 380, 180, ['autoScaling', 'multiAz']],
-        ['cache', 'elasticache', 560, 80, ['multiAz']],
-        ['db', 'aurora', 560, 260, ['multiAz', 'readReplica']],
+        ['dns', 'route53', 170, 40],
+        ['alb', 'alb', 390, 180, ['multiAz']],
+        ['ec2', 'ec2', 554, 180, ['autoScaling', 'multiAz']],
+        ['cache', 'elasticache', 746, 90, ['multiAz']],
+        ['db', 'aurora', 746, 250, ['multiAz', 'readReplica']],
       ],
       [['u', 'dns'], ['u', 'alb'], ['alb', 'ec2'], ['ec2', 'cache'], ['ec2', 'db']],
     ),
-    modelAnswerNote: 'ElastiCacheの代わりにCloudFrontで商品一覧をキャッシュしてもOK。DBはプライベートサブネットに置きます。',
+    modelAnswerNote: 'ElastiCacheの代わりにCloudFrontで商品一覧をキャッシュしてもOK。CloudFrontは、VPCの外（ユーザーとロードバランサーの間）に置きます。',
     reasons: [
       {
         id: 'network',
-        question: 'ネットワークをどう分けますか。どこをインターネットに出し、どこを隠しますか',
+        question: 'ロードバランサーだけをパブリックサブネットに置き、WebサーバーとDBをプライベートサブネットに置くのはなぜですか',
         answer:
-          '外に出すのは、入口のロードバランサーだけにします。WebサーバーとDBは、外から直接届かないサブネットに分けて置きます。さらにセキュリティグループで、WebサーバーはALBから、DBはWebサーバーからの通信だけを通します。1か所を破られても、すぐDBには届きません。',
+          'インターネットから直接つながる所を、できるだけ減らすためです。外に出すのは、入口のロードバランサーだけにします。さらにセキュリティグループで、WebサーバーはALBから、DBはWebサーバーからの通信だけを通します。1か所を破られても、すぐDBには届きません。',
         points: ['外に出すものを、できるだけ少なくする理由', '層ごとに、通信を許す相手を決めること'],
         terms: terms('サブネット', 'セキュリティグループ'),
       },
@@ -198,6 +230,137 @@ export const PROBLEMS: Problem[] = [
           '切り替わるまでの短い間、注文がエラーになります。フェイルオーバーにかかる時間は、Auroraで複製を用意しておけばふつう30秒ほど、RDSのマルチAZなら60〜120秒が目安です。確定した注文は失われません。アプリには、DBへの接続をやり直す処理を入れておきます。',
         points: ['止まっている時間の目安', 'アプリの側でしておくこと'],
         terms: terms('フェイルオーバー'),
+      },
+    ],
+  },
+  {
+    id: 'vpc-web-tier',
+    title: '求人サイトのネットワーク設計',
+    difficulty: 2,
+    focus: 'サブネットの分け方、外へ出る通信',
+    scenario:
+      '求人サイトをAWSで動かしている。WebサーバーもDBも、インターネットから直接つながる場所に置いていたところ、DBへの不審な接続が増えた。VPCを新しく作り、ネットワークから設計し直す。',
+    requirements: [
+      'VPCの中を、インターネットと直接つながるサブネットと、直接つながらないサブネットに分けたい',
+      '利用者からのアクセスは、ロードバランサーだけで受けたい',
+      'WebサーバーとDBは、インターネットから直接つながらない場所に置きたい',
+      'Webサーバーから、OSの更新とメール配信サービスの呼び出しのために、インターネットへ通信したい',
+      'DBには、Webサーバーからだけつなぎたい',
+      '図では、同じ役割のサブネットを1つの枠にまとめてよい（実際には、複数のアベイラビリティーゾーンに1つずつ作る）',
+    ],
+    palette: ['vpc', 'public-subnet', 'private-subnet', 'user', 'igw', 'nat', 'vpce', 'alb', 'ec2', 'rds'],
+    checks: [
+      {
+        id: 'subnets',
+        label: 'VPCの中を、パブリックとプライベートのサブネットに分けている',
+        hint: 'VPCの枠の中に、パブリックサブネットとプライベートサブネットの両方の枠が必要です。ユーザーからWebサーバーまで、矢印もつなぎましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' } },
+            { type: 'placed', target: { role: 'public-subnet' }, in: { role: 'vpc' } },
+            { type: 'placed', target: { role: 'private-subnet' }, in: { role: 'vpc' } },
+          ],
+        },
+      },
+      {
+        id: 'entry',
+        label: 'インターネットゲートウェイとロードバランサーを通して、Webサーバーに届けている',
+        hint: 'ユーザー→インターネットゲートウェイ→ロードバランサー→Webサーバーの順につなぎ、ほかの道を無くしましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'internet-gateway' }, { role: 'load-balancer' }] },
+            { type: 'mustPass', from: { role: 'client' }, to: { role: 'load-balancer' }, through: { role: 'internet-gateway' } },
+            { type: 'mustPass', from: { role: 'client' }, to: { role: 'compute' }, through: { role: 'load-balancer' } },
+          ],
+        },
+      },
+      {
+        id: 'lb-public',
+        label: 'ロードバランサーをパブリックサブネットに置いている',
+        hint: 'ロードバランサーが、パブリックサブネットの枠の中にありません',
+        rule: { type: 'placed', target: { role: 'load-balancer' }, in: { role: 'public-subnet' }, from: { role: 'client' } },
+      },
+      {
+        id: 'web-private',
+        label: 'Webサーバーをプライベートサブネットに置いている',
+        hint: 'プライベートサブネットの枠の外に、Webサーバー（EC2）があります',
+        rule: { type: 'placed', target: { role: 'compute' }, in: { role: 'private-subnet' }, from: { role: 'client' } },
+      },
+      {
+        id: 'db-private',
+        label: 'DBをプライベートサブネットに置いている',
+        hint: 'プライベートサブネットの枠の外に、DBがあります',
+        rule: { type: 'placed', target: { role: 'database' }, in: { role: 'private-subnet' }, from: { role: 'client' } },
+      },
+      {
+        id: 'db-only',
+        label: 'DBにはWebサーバーを通してしかつながらない',
+        hint: 'Webサーバー（EC2）を通らずにDBへ届く経路があります',
+        rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'database' }, through: { role: 'compute' } },
+      },
+      {
+        id: 'outbound',
+        label: 'Webサーバーから外への通信を、NATゲートウェイに通している',
+        hint: 'Webサーバー→NATゲートウェイ→インターネットゲートウェイの順につなぎましょう。プライベートサブネットから、インターネットゲートウェイへ直接は出られません',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'internet-gateway' }, via: [{ role: 'compute' }, { role: 'nat' }] },
+            { type: 'noDirectEdge', from: { anyOf: [{ role: 'compute' }, { role: 'database' }] }, to: { role: 'internet-gateway' } },
+          ],
+        },
+      },
+      {
+        id: 'nat-place',
+        label: 'NATゲートウェイを、インターネットに出られる場所に置いている',
+        hint: 'NATゲートウェイは、パブリックサブネットの中に置きましょう。プライベートサブネットやVPCの外からは、インターネットへ中継できません',
+        // サブネットに置かないリージョナルNATゲートウェイは、VPCの枠のすぐ中に描く
+        rule: { type: 'placed', target: { role: 'nat' }, in: { anyOf: [{ role: 'public-subnet' }, { role: 'vpc' }] }, from: { role: 'client' } },
+      },
+    ],
+    modelAnswer: diagram(
+      [
+        ['vpc', 'vpc', 170, 20, [], [688, 370]],
+        ['public', 'public-subnet', 322, 56, [], [160, 322]],
+        ['privateWeb', 'private-subnet', 494, 56, [], [170, 322]],
+        ['privateDb', 'private-subnet', 676, 56, [], [170, 322]],
+        ['u', 'user', 20, 170],
+        ['igw', 'igw', 186, 170],
+        ['alb', 'alb', 342, 110, ['multiAz']],
+        ['nat', 'nat', 342, 270],
+        ['ec2', 'ec2', 519, 110, ['autoScaling', 'multiAz']],
+        ['db', 'rds', 701, 110, ['multiAz', 'backup']],
+      ],
+      [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+    ),
+    modelAnswerNote:
+      'Webサーバー用とDB用で、プライベートサブネットを分けています。1つの枠にまとめても満点ですが、分けておくと、通信の決まりを別々にかけられます。NATゲートウェイには、サブネットに置かずにVPCに1つ作る方式（リージョナル）もあります。その場合は、VPCの中で、サブネットの外に描きます。',
+    reasons: [
+      {
+        id: 'subnet-kind',
+        question: 'パブリックサブネットとプライベートサブネットは、何が違いますか',
+        answer:
+          'インターネットゲートウェイへ直接向かう道が、ルートテーブルにあるかどうかです。あるものがパブリックサブネットです。プライベートサブネットには無いので、インターネットから直接つながりません。サブネットに種類を選ぶ設定があるのではなく、通信の送り先の決め方で役割が決まります。',
+        points: ['名前や設定ではなく、道の有無で決まること', 'それぞれに、何を置くか'],
+        terms: terms('サブネット', 'ルートテーブル', 'インターネットゲートウェイ'),
+      },
+      {
+        id: 'nat-zone',
+        question: 'NATゲートウェイを置いたアベイラビリティーゾーンが止まると、何が起こりますか。どう備えますか',
+        answer:
+          'そのNATゲートウェイを使うWebサーバーは、別のゾーンにあっても外へ通信できなくなります。利用者からのアクセスは、ここを通らないので続きます。備えるには、ゾーンごとに1つずつ置き、同じゾーンのものを使わせます。複数のゾーンに自動で広がるリージョナルの方式もあります。',
+        points: ['止まる通信と、止まらない通信の区別', '費用と、止まりにくさのどちらを取るか'],
+        terms: terms('NATゲートウェイ', 'アベイラビリティーゾーン'),
+      },
+      {
+        id: 'db-guard',
+        question: 'プライベートサブネットに置けば、DBの守りは十分ですか',
+        answer:
+          '十分ではありません。同じVPCの中からは、つながるからです。DBのセキュリティグループで、Webサーバーからの通信だけを許可します。相手をIPアドレスではなく、Webサーバーのセキュリティグループで指定すると、台数が増えても設定を直さずに済みます。',
+        points: ['置き場所のほかに、通信を許す相手も絞ること', 'サーバーの数が変わっても崩れない決め方'],
+        terms: terms('セキュリティグループ'),
       },
     ],
   },
@@ -473,6 +636,10 @@ export const PROBLEMS: Problem[] = [
       '会員情報はリレーショナルDBに保存し、DB障害時も自動で切り替えたい',
       'DBにはアプリからしかアクセスさせない',
     ],
+    network: {
+      text: 'VPCは1つです。ロードバランサーはパブリックサブネット（インターネットと直接つながる範囲）に、WebサーバーとDBはプライベートサブネット（インターネットから直接つながらない範囲）に置きます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。Webサーバーから外への通信は、NATゲートウェイを通ります。',
+      nodes: WEB_VPC,
+    },
     palette: ['user', 'route53', 'cloudfront', 'waf', 'alb', 'ec2', 'rds', 'aurora', 's3', 'cognito'],
     checks: [
       { id: 'waf', label: 'WAFを通してからアプリへ届けている', hint: 'ユーザー→WAF→Webサーバー（EC2など）の経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'waf' }] } },
@@ -488,11 +655,11 @@ export const PROBLEMS: Problem[] = [
     modelAnswer: diagram(
       [
         ['u', 'user', 20, 180],
-        ['dns', 'route53', 200, 40],
-        ['waf', 'waf', 200, 180],
-        ['alb', 'alb', 380, 180, ['multiAz']],
-        ['ec2', 'ec2', 560, 180, ['autoScaling', 'multiAz']],
-        ['db', 'rds', 740, 180, ['multiAz', 'backup']],
+        ['dns', 'route53', 170, 40],
+        ['waf', 'waf', 170, 180],
+        ['alb', 'alb', 390, 180, ['multiAz']],
+        ['ec2', 'ec2', 554, 180, ['autoScaling', 'multiAz']],
+        ['db', 'rds', 746, 180, ['multiAz', 'backup']],
       ],
       [['u', 'dns'], ['u', 'waf'], ['waf', 'alb'], ['alb', 'ec2'], ['ec2', 'db']],
     ),
@@ -536,6 +703,10 @@ export const PROBLEMS: Problem[] = [
       '記事DB（リレーショナルDB）への読み込み負荷を減らしたい',
       '読み込みはDBの複製でも処理できるようにしたい',
     ],
+    network: {
+      text: 'VPCは1つです。ロードバランサーはパブリックサブネット（インターネットと直接つながる範囲）に、WebサーバーとDBはプライベートサブネット（インターネットから直接つながらない範囲）に置きます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。Webサーバーから外への通信は、NATゲートウェイを通ります。',
+      nodes: WEB_VPC,
+    },
     palette: ['user', 'route53', 'cloudfront', 'alb', 'ec2', 'lambda', 'rds', 'dynamodb', 'elasticache', 's3'],
     checks: [
       { id: 'images', label: '画像をCDN経由で配信している', hint: 'ユーザー→CDN→オブジェクトストレージの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'cdn' }] } },
@@ -559,13 +730,13 @@ export const PROBLEMS: Problem[] = [
     modelAnswer: diagram(
       [
         ['u', 'user', 20, 180],
-        ['dns', 'route53', 200, 40],
-        ['cf', 'cloudfront', 200, 180],
-        ['s3', 's3', 400, 40],
-        ['alb', 'alb', 400, 180],
-        ['ec2', 'ec2', 580, 180, ['autoScaling', 'multiAz']],
-        ['cache', 'elasticache', 760, 80],
-        ['db', 'rds', 760, 260, ['multiAz', 'readReplica']],
+        ['dns', 'route53', 20, 40],
+        ['cf', 'cloudfront', 170, 180],
+        ['s3', 's3', 170, 40],
+        ['alb', 'alb', 390, 180],
+        ['ec2', 'ec2', 554, 180, ['autoScaling', 'multiAz']],
+        ['cache', 'elasticache', 746, 90],
+        ['db', 'rds', 746, 250, ['multiAz', 'readReplica']],
       ],
       [['u', 'dns'], ['u', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['alb', 'ec2'], ['ec2', 'cache'], ['ec2', 'db']],
     ),
@@ -610,6 +781,10 @@ export const PROBLEMS: Problem[] = [
       'ログイン状態（セッション）は複数のコンテナで共有したい',
       '会員データはリレーショナルDBに保存し、DB障害時も自動で切り替えたい',
     ],
+    network: {
+      text: 'VPCは1つです。ロードバランサーはパブリックサブネット（インターネットと直接つながる範囲）に、コンテナとDBはプライベートサブネット（インターネットから直接つながらない範囲）に置きます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。コンテナから外への通信は、NATゲートウェイを通ります。',
+      nodes: WEB_VPC,
+    },
     palette: ['user', 'route53', 'alb', 'ec2', 'ecs', 'lambda', 'aurora', 'rds', 'dynamodb', 'elasticache', 'cognito'],
     checks: [
       { id: 'lb', label: 'ロードバランサーからコンテナへ振り分けている', hint: 'ユーザー→ロードバランサー→コンテナの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ role: 'load-balancer' }] } },
@@ -628,12 +803,12 @@ export const PROBLEMS: Problem[] = [
     modelAnswer: diagram(
       [
         ['u', 'user', 20, 180],
-        ['dns', 'route53', 200, 40],
-        ['auth', 'cognito', 200, 320, ['mfa']],
-        ['alb', 'alb', 200, 180, ['multiAz']],
-        ['ecs', 'ecs', 400, 180, ['autoScaling', 'multiAz']],
-        ['cache', 'elasticache', 600, 80, ['multiAz']],
-        ['db', 'aurora', 600, 260, ['multiAz', 'backup']],
+        ['dns', 'route53', 170, 40],
+        ['auth', 'cognito', 150, 320, ['mfa']],
+        ['alb', 'alb', 390, 180, ['multiAz']],
+        ['ecs', 'ecs', 554, 180, ['autoScaling', 'multiAz']],
+        ['cache', 'elasticache', 746, 90, ['multiAz']],
+        ['db', 'aurora', 746, 250, ['multiAz', 'backup']],
       ],
       [['u', 'dns'], ['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'cache'], ['ecs', 'db']],
     ),
@@ -662,6 +837,138 @@ export const PROBLEMS: Problem[] = [
           'パスワードの保管や多要素認証を、自分で安全に保ち続けるのは大変だからです。Cognitoに任せれば、会員向けの機能に集中できます。困るのは移行です。今のパスワードは一括では取り込めないので、最初のログインのときに移すか、再設定してもらいます。',
         points: ['自分で作ったときに、背負い続けるもの', '今の会員のパスワードを、どう移すか'],
         terms: [],
+      },
+    ],
+  },
+  {
+    id: 'internal-only-system',
+    title: '社内だけで使う見積もりシステム',
+    difficulty: 3,
+    focus: '社内とAWSの接続、インターネットに出ない通信',
+    scenario:
+      '社員だけが使う見積もりシステムを、社内のサーバーからAWSへ移す。会社の決まりで、システムをインターネットに公開することも、システムからインターネットへ通信することもできない。',
+    requirements: [
+      '社内のネットワークとAWSを、VPNか専用線でつなぎ、社員はその接続を通してだけ使えるようにしたい',
+      '社員からのアクセスは、ロードバランサーで複数のサーバーに振り分けたい',
+      'ロードバランサー・サーバー・DBは、インターネットから直接つながらない場所に置きたい',
+      '見積もりのデータはリレーショナルDBに保存し、DBにはサーバーからだけつなぎたい',
+      '見積書のファイルはS3に保存する。S3への通信も、インターネットに出さずに行いたい',
+      '図では、同じ役割のサブネットを1つの枠にまとめてよい（実際には、複数のアベイラビリティーゾーンに1つずつ作る）',
+    ],
+    palette: ['vpc', 'public-subnet', 'private-subnet', 'user', 'vpn', 'dx', 'igw', 'nat', 'vpce', 'alb', 'ec2', 'rds', 's3'],
+    checks: [
+      {
+        id: 'link',
+        label: '社員は、VPNか専用線を通してだけサーバーに届く',
+        hint: 'VPNか専用線を通らずにサーバー（EC2）へ届く経路があります',
+        rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'compute' }, through: SITE_LINK },
+      },
+      {
+        id: 'lb',
+        label: 'ロードバランサーでサーバーに振り分けている',
+        hint: '社員（ユーザー）→ロードバランサー→サーバー（EC2）の経路がありません',
+        rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] },
+      },
+      {
+        id: 'subnet',
+        label: 'VPCの中に、プライベートサブネットを作っている',
+        hint: 'VPCの枠の中に、プライベートサブネットの枠が必要です。社員（ユーザー）からサーバーまで、矢印もつなぎましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' } },
+            { type: 'placed', target: { role: 'private-subnet' }, in: { role: 'vpc' } },
+          ],
+        },
+      },
+      {
+        id: 'private',
+        label: 'ロードバランサー・サーバー・DBを、プライベートサブネットに置いている',
+        hint: 'プライベートサブネットの枠の外に、ロードバランサー・サーバー（EC2）・DBのどれかがあります',
+        rule: {
+          type: 'placed',
+          target: { anyOf: [{ role: 'load-balancer' }, { role: 'compute' }, { role: 'database' }] },
+          in: { role: 'private-subnet' },
+          from: { role: 'client' },
+        },
+      },
+      {
+        id: 'db',
+        label: 'DBにはサーバーを通してしかつながらない',
+        hint: 'サーバー（EC2）を通らずにDBへ届く経路があります',
+        rule: { type: 'mustPass', from: { role: 'client' }, to: { role: 'rdb' }, through: { role: 'compute' } },
+      },
+      {
+        id: 'endpoint',
+        label: 'サーバーからS3への通信を、VPCエンドポイントだけに通している',
+        hint: 'サーバー（EC2）→VPCエンドポイント→S3の順につなぎ、ほかの道を無くしましょう',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }, { role: 'vpc-endpoint' }] },
+            { type: 'mustPass', from: { role: 'client' }, to: { role: 'object-storage' }, through: { role: 'vpc-endpoint' } },
+          ],
+        },
+      },
+      {
+        id: 's3-place',
+        label: 'S3を、VPCの外に置いている',
+        hint: 'S3は、VPCの中には作れないサービスです。VPCの枠の外に置きましょう',
+        rule: { type: 'placed', target: { role: 'object-storage' }, in: 'outside', from: { role: 'client' } },
+      },
+      {
+        id: 'no-internet',
+        label: 'インターネットへの出入口につないでいない',
+        hint: 'インターネットゲートウェイかNATゲートウェイにつながっているか、サーバーまでまだ矢印がつながっていません',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' } },
+            { type: 'noDirectEdge', from: { anyOf: [{ role: 'client' }, SITE_LINK, { role: 'load-balancer' }, { role: 'compute' }, { role: 'database' }, { role: 'vpc-endpoint' }] }, to: TO_INTERNET },
+          ],
+        },
+      },
+    ],
+    modelAnswer: diagram(
+      [
+        ['vpc', 'vpc', 320, 20, [], [510, 370]],
+        ['private', 'private-subnet', 332, 56, [], [486, 200]],
+        ['u', 'user', 20, 120],
+        ['vpn', 'vpn', 170, 120],
+        ['alb', 'alb', 350, 120, ['multiAz']],
+        ['ec2', 'ec2', 514, 120, ['autoScaling', 'multiAz']],
+        ['db', 'rds', 680, 120, ['multiAz', 'backup']],
+        ['vpce', 'vpce', 514, 296],
+        ['s3', 's3', 860, 296, ['versioning']],
+      ],
+      [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3']],
+    ),
+    modelAnswerNote:
+      'S3へは、ゲートウェイ型のVPCエンドポイントを使う例です。サブネットの中には置かず、ルートテーブルにS3への道を足して使うので、サブネットの外に描いています。インターフェイス型を使うときは、サブネットの中に描きます。VPNの代わりに、専用線（Direct Connect）でつないでも満点です。',
+    reasons: [
+      {
+        id: 'vpn-or-dx',
+        question: '社内とAWSをつなぐ方法には、VPNと専用線（Direct Connect）があります。どう選びますか',
+        answer:
+          'まずVPNを選びます。今あるインターネットの回線の上に、暗号化した通信の道を短い期間で作れるからです。通信の量が多いときや、速さを安定させたいときは、専用線にします。ただし、回線の準備に時間がかかります。専用線をおもに使い、VPNを予備にする形もあります。',
+        points: ['始めるまでの時間と、費用', '通信の量と、速さの安定'],
+        terms: [],
+      },
+      {
+        id: 'endpoint-or-nat',
+        question: 'S3への通信を、NATゲートウェイではなくVPCエンドポイントに通すと、何がよくなりますか',
+        answer:
+          'インターネットに出る道を作らずに、S3へつなげます。S3用のゲートウェイ型なら、追加の料金もかかりません。NATゲートウェイは、通したデータの量にも料金がかかります。さらに、エンドポイントに付けるポリシーで、使えるバケットを会社のものだけに絞れます。',
+        points: ['外へ出る道を作らずに済むこと', '料金の違い'],
+        terms: terms('NATゲートウェイ', 'VPCエンドポイント', 'バケット'),
+      },
+      {
+        id: 'link-down',
+        question: '社内とAWSの接続が切れると、社員はシステムを使えません。どう備えますか',
+        answer:
+          'つなぐ道を2つ以上にします。AWSのVPN接続は、1つに2本のトンネルがあるので、両方を使えるように設定します。社内のルーターが1台だけだと、その故障で止まります。ルーターとVPN接続を2組用意し、片方が切れたら、もう片方へ切り替わるようにします。',
+        points: ['AWSの側と、社内の側の両方で考えること', '切り替わることを、前もって試しておくこと'],
+        terms: terms('トンネル'),
       },
     ],
   },
@@ -827,6 +1134,10 @@ export const PROBLEMS: Problem[] = [
       '予約はリレーショナルDBに保存し、DBにはAPIからだけつなぎたい',
       '入口を通らずに、画面のファイルやAPIへ直接アクセスされないようにしたい',
     ],
+    network: {
+      text: 'VPCは1つです。ロードバランサーはパブリックサブネット（インターネットと直接つながる範囲）に、コンテナとDBはプライベートサブネット（インターネットから直接つながらない範囲）に置きます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。コンテナから外への通信は、NATゲートウェイを通ります。',
+      nodes: WEB_VPC,
+    },
     palette: ['user', 'route53', 'cloudfront', 'waf', 's3', 'alb', 'apigw', 'ecs', 'ec2', 'lambda', 'aurora', 'rds'],
     checks: [
       { id: 'spa', label: '画面をCDN経由で配信している', hint: 'ユーザー→CDN→静的ホスティングの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'static-hosting' }, via: [{ role: 'cdn' }] } },
@@ -868,12 +1179,12 @@ export const PROBLEMS: Problem[] = [
     modelAnswer: diagram(
       [
         ['u', 'user', 20, 180],
-        ['dns', 'route53', 200, 40],
-        ['cf', 'cloudfront', 200, 180],
-        ['s3', 's3', 400, 60],
-        ['alb', 'alb', 400, 220, ['multiAz']],
-        ['ecs', 'ecs', 580, 220, ['autoScaling', 'multiAz']],
-        ['db', 'aurora', 760, 220, ['multiAz', 'backup']],
+        ['dns', 'route53', 20, 40],
+        ['cf', 'cloudfront', 170, 180],
+        ['s3', 's3', 170, 40],
+        ['alb', 'alb', 390, 180, ['multiAz']],
+        ['ecs', 'ecs', 554, 180, ['autoScaling', 'multiAz']],
+        ['db', 'aurora', 746, 180, ['multiAz', 'backup']],
       ],
       [['u', 'dns'], ['u', 'cf'], ['cf', 's3'], ['cf', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
     ),
@@ -890,9 +1201,9 @@ export const PROBLEMS: Problem[] = [
       },
       {
         id: 'network',
-        question: 'APIのコンテナとDBを、ネットワークのどこに置きますか。入口を通らない通信は、どう防ぎますか',
+        question: 'APIのコンテナとDBを、プライベートサブネットに置くのはなぜですか。入口を通らない通信は、どう防ぎますか',
         answer:
-          'どちらも、外から直接届かないサブネットに、分けて置きます。ALBも、VPCオリジンを使えば外に出さずに済みます。そのうえで、セキュリティグループを使って、コンテナはALBから、DBはコンテナからの通信だけを通します。外に開く入口は、CloudFrontだけになります。',
+          'インターネットから直接つながらないようにするためです。ALBも、VPCオリジンを使えば外に出さずに済みます。そのうえで、セキュリティグループを使って、コンテナはALBから、DBはコンテナからの通信だけを通します。外に開く入口は、CloudFrontだけになります。',
         points: ['外に開く所を、1か所に絞ること', '層ごとに、通信を許す相手を決めること'],
         terms: terms('サブネット', 'VPCオリジン', 'セキュリティグループ'),
       },
@@ -1086,6 +1397,19 @@ export const PROBLEMS: Problem[] = [
       '処理は、使った分だけ払う形にしたい。ふだんはほとんど使われない',
       'DBはインターネットから直接触れないようにしたい',
     ],
+    network: {
+      text: '東京と大阪の2つのリージョンを使います。入口・処理・DBは、どちらかのリージョンの中に置きます。DNSは、リージョンに属さないサービスなので、枠の外に置きます。リージョンの中のVPCは、図では省いています。',
+      nodes: named(
+        diagram(
+          [
+            ['tokyo', 'region', 384, 20, [], [512, 120]],
+            ['osaka', 'region', 384, 260, [], [512, 120]],
+          ],
+          [],
+        ).nodes,
+        { tokyo: '東京リージョン', osaka: '大阪リージョン' },
+      ),
+    },
     palette: ['user', 'route53', 'cloudfront', 'apigw', 'alb', 'lambda', 'ec2', 'dynamodb', 'rds', 's3', 'sqs'],
     checks: [
       { id: 'dns', label: '利用者がDNSで行き先を調べている', hint: 'ユーザーからDNSサービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'dns' } } },
@@ -1138,7 +1462,7 @@ export const PROBLEMS: Problem[] = [
       [['u', 'dns'], ['dns', 'apiT'], ['apiT', 'fnT'], ['fnT', 'ddbT'], ['dns', 'apiO'], ['apiO', 'fnO'], ['fnO', 'ddbO']],
     ),
     modelAnswerNote:
-      '上が東京、下が大阪です。Route 53が東京の入口を見張り、応答がなくなると大阪へ案内します。どちらのリージョンに置くかは図に書けないので、採点では入口と処理が2組あるかを見ます。グローバルテーブルは、1つのアイコンにまとめて描いても構いません。CloudFrontを前に置く形もありますが、CloudFrontだけの自動切り替えは回答の登録（POST）に効かないので、Route 53での切り替えと組み合わせます。',
+      'Route 53が東京の入口を見張り、応答がなくなると大阪へ案内します。どちらの枠に置いたかは採点せず、入口と処理が2組あるかを見ます。グローバルテーブルは、1つのアイコンにまとめて描いても構いません。CloudFrontを前に置く形もありますが、CloudFrontだけの自動切り替えは回答の登録（POST）に効かないので、Route 53での切り替えと組み合わせます。',
     reasons: [
       {
         id: 'switch-time',
@@ -1178,6 +1502,19 @@ export const PROBLEMS: Problem[] = [
       'ログは社内の決まりで5年残す。古いものはめったに見ないので、自動で安い保管先へ移したい',
       '集めたログは、監視サービスから保管先へ自動で流し続けたい。運ぶプログラムは作りたくない',
     ],
+    network: {
+      text: 'VPCは1つです。EC2はプライベートサブネット（インターネットから直接つながらない範囲）にあります。監視サービスや保管先などはVPCの外にあり、EC2からそこへの通信は、パブリックサブネットのNATゲートウェイを通ります。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。',
+      nodes: diagram(
+        [
+          ['vpc', 'vpc', 20, 20, [], [360, 370]],
+          ['private', 'private-subnet', 32, 56, [], [168, 322]],
+          ['public', 'public-subnet', 212, 56, [], [156, 322]],
+          ['nat', 'nat', 254, 310, [], [72, 56]],
+          ['igw', 'igw', 344, 310, [], [72, 56]],
+        ],
+        [],
+      ).nodes,
+    },
     palette: ['user', 'ec2', 'cloudwatch', 'sns', 'firehose', 'kinesis', 'lambda', 's3', 'dynamodb', 'rds'],
     checks: [
       // 始点は、ログを出すサーバーそのもの。役割（compute）にすると、飾りのLambdaから始まる図でも合格してしまう
@@ -1212,12 +1549,12 @@ export const PROBLEMS: Problem[] = [
     ],
     modelAnswer: diagram(
       [
-        ['ec2', 'ec2', 20, 180],
-        ['cw', 'cloudwatch', 220, 180, ['alarm']],
-        ['sns', 'sns', 420, 60],
-        ['ops', 'user', 620, 60],
-        ['fh', 'firehose', 420, 300],
-        ['s3', 's3', 620, 300, ['lifecycle']],
+        ['ec2', 'ec2', 56, 180],
+        ['cw', 'cloudwatch', 440, 180, ['alarm']],
+        ['sns', 'sns', 580, 60],
+        ['ops', 'user', 730, 60],
+        ['fh', 'firehose', 580, 300],
+        ['s3', 's3', 730, 300, ['lifecycle']],
       ],
       [['ec2', 'cw'], ['cw', 'sns'], ['sns', 'ops'], ['cw', 'fh'], ['fh', 's3']],
     ),
@@ -1264,6 +1601,19 @@ export const PROBLEMS: Problem[] = [
       '機械で大量に送ってくる申し込みは、入口で止めたい',
       'DBはインターネットから直接触れないようにしたい',
     ],
+    network: {
+      text: '抽選システムのVPCが1つあります。DBは、その中のプライベートサブネット（インターネットから直接つながらない範囲）にあり、DBに記録する処理も、同じプライベートサブネットにつなぎます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。ロードバランサーを使うときは、パブリックサブネットに置きます。',
+      nodes: diagram(
+        [
+          ['vpc', 'vpc', 160, 150, [], [582, 240]],
+          ['public', 'public-subnet', 212, 186, [], [156, 192]],
+          ['private', 'private-subnet', 380, 186, [], [350, 192]],
+          ['igw', 'igw', 124, 310, [], [72, 56]],
+          ['nat', 'nat', 254, 310, [], [72, 56]],
+        ],
+        [],
+      ).nodes,
+    },
     palette: ['user', 'cloudfront', 'waf', 'apigw', 'alb', 'lambda', 'ecs', 'ec2', 'sqs', 'sns', 'elasticache', 'rds', 'aurora'],
     checks: [
       {
@@ -1326,12 +1676,12 @@ export const PROBLEMS: Problem[] = [
     ],
     modelAnswer: diagram(
       [
-        ['u', 'user', 20, 180],
-        ['waf', 'waf', 200, 180],
-        ['api', 'apigw', 380, 180],
-        ['q', 'sqs', 560, 180, ['dlq']],
-        ['fn', 'lambda', 740, 180],
-        ['db', 'rds', 740, 320, ['multiAz', 'backup']],
+        ['u', 'user', 20, 30],
+        ['waf', 'waf', 170, 30],
+        ['api', 'apigw', 320, 30],
+        ['q', 'sqs', 470, 30, ['dlq']],
+        ['fn', 'lambda', 400, 250],
+        ['db', 'rds', 594, 250, ['multiAz', 'backup']],
       ],
       [['u', 'waf'], ['waf', 'api'], ['api', 'q'], ['q', 'fn'], ['fn', 'db']],
     ),

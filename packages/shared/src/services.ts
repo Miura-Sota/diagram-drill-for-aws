@@ -5,6 +5,11 @@ export const SERVICES: ServiceDef[] = [
   { id: 'device', name: 'IoTデバイス', short: 'Device', category: 'client', roles: ['device'], options: [] },
   { id: 'route53', name: 'Amazon Route 53', short: 'Route 53', category: 'network', roles: ['dns'], options: [] },
   { id: 'cloudfront', name: 'Amazon CloudFront', short: 'CloudFront', category: 'network', roles: ['cdn', 'cache'], options: [] },
+  { id: 'igw', name: 'インターネットゲートウェイ', short: 'IGW', category: 'network', roles: ['internet-gateway'], options: [] },
+  { id: 'nat', name: 'NATゲートウェイ', short: 'NAT', category: 'network', roles: ['nat'], options: [] },
+  { id: 'vpce', name: 'VPCエンドポイント', short: 'エンドポイント', category: 'network', roles: ['vpc-endpoint'], options: [] },
+  { id: 'vpn', name: 'AWS Site-to-Site VPN', short: 'VPN', category: 'network', roles: ['site-link'], options: [] },
+  { id: 'dx', name: 'AWS Direct Connect', short: 'Direct Connect', category: 'network', roles: ['site-link'], options: [] },
   { id: 'waf', name: 'AWS WAF', short: 'WAF', category: 'security', roles: ['waf'], options: [] },
   { id: 'alb', name: 'Application Load Balancer', short: 'ALB', category: 'network', roles: ['load-balancer'], options: [{ id: 'multiAz', label: 'マルチAZ配置' }] },
   { id: 'apigw', name: 'Amazon API Gateway', short: 'API GW', category: 'network', roles: ['api'], options: [{ id: 'throttling', label: 'スロットリング' }] },
@@ -23,6 +28,10 @@ export const SERVICES: ServiceDef[] = [
   { id: 'kinesis', name: 'Amazon Kinesis Data Streams', short: 'Kinesis', category: 'integration', roles: ['stream'], options: [] },
   { id: 'firehose', name: 'Amazon Data Firehose', short: 'Firehose', category: 'integration', roles: ['stream-delivery'], options: [] },
   { id: 'cloudwatch', name: 'Amazon CloudWatch', short: 'CloudWatch', category: 'management', roles: ['monitoring'], options: [{ id: 'alarm', label: 'アラーム' }] },
+  { id: 'region', name: 'リージョン', short: 'リージョン', category: 'network', roles: ['region'], options: [], frame: true },
+  { id: 'vpc', name: 'VPC', short: 'VPC', category: 'network', roles: ['vpc'], options: [], frame: true },
+  { id: 'public-subnet', name: 'パブリックサブネット', short: 'パブリックサブネット', category: 'network', roles: ['public-subnet'], options: [], frame: true },
+  { id: 'private-subnet', name: 'プライベートサブネット', short: 'プライベートサブネット', category: 'network', roles: ['private-subnet'], options: [], frame: true },
 ];
 
 /** Map なので "constructor" などプロトタイプ上のキーには反応しない */
@@ -37,3 +46,6 @@ export function getService(id: string): ServiceDef {
   if (!s) throw new Error(`Unknown service: ${id}`);
   return s;
 }
+
+/** 枠（VPC、サブネットなど）か */
+export const isFrame = (n: { serviceId: string }): boolean => findService(n.serviceId)?.frame === true;

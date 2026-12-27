@@ -151,6 +151,8 @@ export function canCheck(rule: CheckRule, palette: string[]): boolean {
       return has(rule.from, rule.target);
     case 'noDirectEdge':
       return has(rule.from, rule.to);
+    case 'placed':
+      return has(rule.target, ...(rule.in === 'outside' ? [] : [rule.in]), ...(rule.from ? [rule.from] : []));
     case 'anyOf':
       return rule.rules.some((r) => canCheck(r, palette));
     case 'allOf':

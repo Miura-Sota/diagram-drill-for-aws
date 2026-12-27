@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import type { Diagram } from '@dojo/shared';
+import type { Diagram, GivenNode } from '@dojo/shared';
 import { canSave, savePicture } from './picture';
 
 /** 描いた図を画像にして保存するボタン。失敗したときだけ、ボタンの並びの下に知らせる */
-export function SavePicture({ diagram, title }: { diagram: Diagram; title: string }) {
+export function SavePicture({ diagram, title, given }: { diagram: Diagram; title: string; given?: GivenNode[] }) {
   const [failed, setFailed] = useState(false);
   // iPhone の共有の画面が開いている間に、もう一度始めない
   const busy = useRef(false);
@@ -12,7 +12,7 @@ export function SavePicture({ diagram, title }: { diagram: Diagram; title: strin
     busy.current = true;
     setFailed(false);
     try {
-      await savePicture(diagram, title);
+      await savePicture(diagram, title, given);
     } catch (e) {
       console.error(e);
       setFailed(true);

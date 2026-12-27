@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { graphOf } from './build';
 import { PROBLEMS, findProblem } from './problems';
+import { frameAround, framesOf, isInside } from './frames';
 import { evaluateRule, matches, scoreProblem } from './scoring';
-import { findService } from './services';
+import { findService, isFrame } from './services';
 import type { Diagram, NodeSelector } from './types';
 
 /**
@@ -54,6 +55,104 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'cf']],
       ),
       fails: ['cache'],
+    },
+  ],
+  'vpc-web-tier': [
+    {
+      name: 'DBをパブリックサブネットに置く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pub']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['db-private'],
+    },
+    {
+      name: 'DBをVPCの外に置く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['db-private'],
+    },
+    {
+      name: 'Webサーバーの1台だけがパブリックサブネットにある',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['ec2b', 'ec2', [], 'pub']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw'], ['alb', 'ec2b']],
+      ),
+      fails: ['web-private'],
+    },
+    {
+      name: 'NATゲートウェイをプライベートサブネットに置く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['nat-place'],
+    },
+    {
+      name: 'NATゲートウェイを通さず、Webサーバーをインターネットゲートウェイへ直接つなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'igw']],
+      ),
+      fails: ['outbound', 'nat-place'],
+    },
+    {
+      name: 'DBをインターネットゲートウェイへ直接つなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw'], ['db', 'igw']],
+      ),
+      fails: ['outbound'],
+    },
+    {
+      name: 'ロードバランサーをプライベートサブネットに置く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pri'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['lb-public'],
+    },
+    {
+      name: 'ロードバランサーを通らずにWebサーバーへ届く道がある',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw'], ['igw', 'ec2']],
+      ),
+      fails: ['entry'],
+    },
+    {
+      name: 'ロードバランサーからDBへ直接つなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw'], ['alb', 'db']],
+      ),
+      fails: ['db-only'],
+    },
+    {
+      name: 'パブリックサブネットしかない',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pub'], ['db', 'rds', [], 'pub']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['subnets', 'web-private', 'db-private'],
+    },
+    {
+      name: 'サブネットの枠を、VPCの外に描く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet'], ['pri', 'private-subnet'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['subnets'],
+    },
+    {
+      name: '枠を1つも描かない',
+      diagram: graphOf(
+        [['u', 'user'], ['igw', 'igw'], ['alb', 'alb'], ['nat', 'nat'], ['ec2', 'ec2'], ['db', 'rds']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+      fails: ['subnets', 'lb-public', 'web-private', 'db-private', 'nat-place'],
     },
   ],
   'serverless-image-api': [
@@ -219,6 +318,64 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'db']],
       ),
       fails: ['session'],
+    },
+  ],
+  'internal-only-system': [
+    {
+      name: 'インターネットからも、ロードバランサーに届く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3'], ['igw', 'igw', [], 'vpc']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3'], ['u', 'igw'], ['igw', 'alb']],
+      ),
+      fails: ['link', 'no-internet'],
+    },
+    {
+      name: 'S3への通信を、NATゲートウェイから外に出す',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['s3', 's3'], ['nat', 'nat', [], 'pub'], ['igw', 'igw', [], 'vpc']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw'], ['igw', 's3']],
+      ),
+      fails: ['endpoint', 'no-internet'],
+    },
+    {
+      name: 'エンドポイントのほかに、サーバーからS3へ直接の矢印もある',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3'], ['ec2', 's3']],
+      ),
+      fails: ['endpoint'],
+    },
+    {
+      name: 'S3をプライベートサブネットの中に置く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3', [], 'pri']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3']],
+      ),
+      fails: ['s3-place'],
+    },
+    {
+      name: 'ロードバランサーをパブリックサブネットに置く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3']],
+      ),
+      fails: ['private'],
+    },
+    {
+      name: 'ロードバランサーを置かない',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3']],
+        [['u', 'vpn'], ['vpn', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3']],
+      ),
+      fails: ['lb'],
+    },
+    {
+      name: 'VPNからDBへ直接つなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3'], ['vpn', 'db']],
+      ),
+      fails: ['db'],
     },
   ],
   'iot-sensor-pipeline': [
@@ -653,6 +810,29 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
   ],
+  'vpc-web-tier': [
+    {
+      name: 'プライベートサブネットを1つにまとめる',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+    },
+    {
+      name: 'NATゲートウェイをサブネットに置かない（リージョナル）',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'vpc'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'nat'], ['nat', 'igw']],
+      ),
+    },
+    {
+      name: '2つのアベイラビリティーゾーンの分を、別々の枠で描く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pubA', 'public-subnet', [], 'vpc'], ['priA', 'private-subnet', [], 'vpc'], ['pubC', 'public-subnet', [], 'vpc'], ['priC', 'private-subnet', [], 'vpc'], ['u', 'user'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pubA'], ['natA', 'nat', [], 'pubA'], ['natC', 'nat', [], 'pubC'], ['ec2A', 'ec2', [], 'priA'], ['ec2C', 'ec2', [], 'priC'], ['db', 'rds', [], 'priA']],
+        [['u', 'igw'], ['igw', 'alb'], ['alb', 'ec2A'], ['alb', 'ec2C'], ['ec2A', 'db'], ['ec2C', 'db'], ['ec2A', 'natA'], ['ec2C', 'natC'], ['natA', 'igw'], ['natC', 'igw']],
+      ),
+    },
+  ],
   'serverless-image-api': [
     {
       name: 'S3イベント通知→SQS→Lambda',
@@ -717,6 +897,29 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['alb', 'alb'], ['ecs', 'ecs', ['autoScaling', 'multiAz']], ['ddb', 'dynamodb'], ['db', 'aurora', ['multiAz']]],
         [['u', 'auth'], ['u', 'alb'], ['alb', 'ecs'], ['ecs', 'ddb'], ['ecs', 'db']],
+      ),
+    },
+  ],
+  'internal-only-system': [
+    {
+      name: '専用線（Direct Connect）でつなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'dx'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3']],
+      ),
+    },
+    {
+      name: 'インターフェイス型のエンドポイントを、サブネットの中に描く',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'pri'], ['s3', 's3']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3']],
+      ),
+    },
+    {
+      name: '専用線とVPNの両方でつなぐ',
+      diagram: graphOf(
+        [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['vpn', 'vpn'], ['alb', 'alb', [], 'pri'], ['ec2', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'], ['vpce', 'vpce', [], 'vpc'], ['s3', 's3'], ['dx', 'dx']],
+        [['u', 'vpn'], ['vpn', 'alb'], ['alb', 'ec2'], ['ec2', 'db'], ['ec2', 'vpce'], ['vpce', 's3'], ['u', 'dx'], ['dx', 'alb']],
       ),
     },
   ],
@@ -895,8 +1098,8 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
 const cases = PROBLEMS.map((p) => [p.id, p] as const);
 
 describe('問題データ', () => {
-  it('問題は17問以上', () => {
-    expect(PROBLEMS.length).toBeGreaterThanOrEqual(17);
+  it('問題は19問以上', () => {
+    expect(PROBLEMS.length).toBeGreaterThanOrEqual(19);
   });
 
   it('IDが重複しない', () => {
@@ -917,6 +1120,38 @@ describe('問題データ', () => {
     for (const n of p.modelAnswer.nodes) expect(p.palette).toContain(n.serviceId);
   });
 
+  // ネットワークを考えさせるか、決めてあるものとして示すか。どちらでもないと、VPCの中か外かが分からないまま描くことになる
+  it.each(cases)('%s: VPCの中に置くサービスを使うなら、前提のネットワークを示すか、枠を描いてもらう', (_, p) => {
+    const inVpc: NodeSelector = { anyOf: ['alb', 'ec2', 'ecs', 'rds', 'aurora', 'elasticache'].map((service) => ({ service })) };
+    const needed = p.modelAnswer.nodes.some((n) => matches(n, inVpc));
+    const drawn = p.palette.includes('vpc');
+    if (needed) expect(Boolean(p.network) !== drawn).toBe(true);
+    if (!p.network) return;
+    // 文と図の両方で示す。枠は模範解答とずれていない
+    const frames = framesOf(p.network.nodes);
+    expect(p.network.text).not.toBe('');
+    expect(frames.length).toBeGreaterThan(0);
+    for (const n of p.network.nodes) expect(findService(n.serviceId)).toBeDefined();
+    const placeOf = (id: string) => {
+      const at = frameAround({ nodes: p.network!.nodes }, p.modelAnswer.nodes.find((n) => n.id === id)!);
+      return at?.serviceId ?? '外';
+    };
+    if (!frames.some((f) => f.serviceId === 'vpc')) return;
+    for (const n of p.modelAnswer.nodes) {
+      const want = n.serviceId === 'alb' ? ['public-subnet'] : matches(n, inVpc) ? ['private-subnet'] : n.serviceId === 'lambda' ? ['private-subnet', '外'] : ['外'];
+      expect([n.id, want.includes(placeOf(n.id))]).toEqual([n.id, true]);
+      // 前提のアイコンに重ならない
+      for (const g of p.network.nodes.filter((g) => !isFrame(g))) expect([n.id, g.id, isInside(g, n) || isInside(n, g)]).toEqual([n.id, g.id, false]);
+    }
+  });
+
+  it.each(cases.filter(([, p]) => p.network))('%s: 前提の枠だけでは点にならず、置いた場所で点が変わらない', (_, p) => {
+    const given: Diagram = { nodes: p.network!.nodes, edges: [] };
+    expect(scoreProblem(given, p).passed).toBe(0);
+    const far = { ...p.modelAnswer, nodes: p.modelAnswer.nodes.map((n) => ({ ...n, x: n.x + 5000 })) };
+    expect(scoreProblem(far, p).score).toBe(100);
+  });
+
   it.each(cases)('%s: 白紙と、矢印を引いていない図は0点', (_, p) => {
     const options = (id: string) => findService(id)!.options.map((o) => o.id);
     const placed: Diagram[] = [
@@ -932,6 +1167,8 @@ describe('問題データ', () => {
       const parts = c.rule.type === 'allOf' ? c.rule.rules : [c.rule];
       for (const r of parts) {
         if (r.type !== 'mustPass' && r.type !== 'noDirectEdge') continue;
+        // 使わないのが正解のもの（インターネットへの出入口など）は、模範解答に無い。白紙で点にならないことは、上のテストで見ている
+        if (!p.modelAnswer.nodes.some((n) => matches(n, r.to))) continue;
         const nodes = p.modelAnswer.nodes.filter((n) => !matches(n, r.to));
         expect([c.id, evaluateRule({ ...p.modelAnswer, nodes }, c.rule)]).toEqual([c.id, false]);
       }

@@ -1,5 +1,5 @@
-import type { Diagram, DiagramNode } from '@dojo/shared';
-import { boundaryPoint, center, hit } from './geometry';
+import { framesOf, isFrame, type Diagram, type DiagramNode } from '@dojo/shared';
+import { boundaryPoint, center, FRAME_BAR, hit } from './geometry';
 
 // 図の表示範囲（移動・拡大縮小）と、押した場所にあるものを探す計算。画面に触らない関数だけを置く（テストしやすいように）
 
@@ -48,8 +48,19 @@ export function fitView(nodes: Rect[], size: Size): View {
 export const isVisible = (n: Rect, v: View, size: Size) =>
   n.x >= v.x && n.y >= v.y && n.x + n.w <= v.x + size.w / v.s && n.y + n.h <= v.y + size.h / v.s;
 
-/** 新しいアイコンの置き場所。見えている範囲の左上から順に、重ならない場所を探す（なければ下へ続ける） */
-export function freeSpot(nodes: Rect[], v: View, size: Size): Rect {
+const overlaps = (a: Rect, b: Rect, gap: number) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/**
+ * 新しいアイコンの置き場所。見えている範囲の左上から順に、重ならない場所を探す（なければ下へ続ける）。
+ * どの枠に置くかは解く人が決めるので、見えている範囲に枠の外の空きがあれば、そこに置く
+ */
+export function freeSpot(nodes: Rect[], v: View, size: Size, frames: Rect[] = []): Rect {
+  if (frames.length > 0) {
+    const outside = freeSpot([...nodes, ...frames], v, size);
+    if (isVisible(outside, v, size)) return outside;
+    // 枠の中に置くときも、枠の名前は隠さない
+    return freeSpot([...nodes, ...frames.map((f) => ({ ...f, h: FRAME_BAR }))], v, size);
+  }
   const width = size.w / v.s;
   const margin = width < 480 ? 16 : 40;
   const cols = Math.max(1, 1 + Math.floor((width - margin - NEW.w) / NEW.stepX));
@@ -60,8 +71,7 @@ export function freeSpot(nodes: Rect[], v: View, size: Size): Rect {
     h: NEW.h,
   });
   const gap = 8;
-  const free = (r: Rect) =>
-    nodes.every((n) => r.x >= n.x + n.w + gap || n.x >= r.x + r.w + gap || r.y >= n.y + n.h + gap || n.y >= r.y + r.h + gap);
+  const free = (r: Rect) => !nodes.some((n) => overlaps(r, n, gap));
   for (let row = 0; row < 200; row++) {
     for (let col = 0; col < cols; col++) {
       if (free(at(col, row))) return at(col, row);
@@ -69,6 +79,36 @@ export function freeSpot(nodes: Rect[], v: View, size: Size): Rect {
   }
   return at(0, 0);
 }
+
+/** 新しい枠の大きさ。サブネットは、アイコンを縦に3つ並べられる */
+const FRAME_SIZE: Record<string, Size> = { region: { w: 720, h: 420 }, vpc: { w: 688, h: 360 } };
+const SUBNET: Size = { w: 170, h: 300 };
+/** VPCの左端に、インターネットゲートウェイなどを置く幅 */
+const VPC_LEFT = 140;
+
+/** 新しい枠の置き場所。サブネットはVPCの中に左から並べ、入らなければ、ほかの枠の下に置く */
+export function frameSpot(serviceId: string, frames: DiagramNode[], v: View): Rect {
+  const size = FRAME_SIZE[serviceId];
+  if (!size) {
+    const subnets = frames.filter((f) => !FRAME_SIZE[f.serviceId]);
+    for (const vpc of frames.filter((f) => f.serviceId === 'vpc')) {
+      const h = Math.min(SUBNET.h, vpc.h - FRAME_BAR - 24);
+      if (h < FRAME_MIN.h) continue;
+      for (const start of [VPC_LEFT, 12]) {
+        for (let x = vpc.x + start; x + SUBNET.w + 8 <= vpc.x + vpc.w; x += 4) {
+          const spot = { x, y: vpc.y + FRAME_BAR + 12, w: SUBNET.w, h };
+          if (!subnets.some((s) => overlaps(spot, s, 8))) return spot;
+        }
+      }
+    }
+  }
+  const bottom = Math.max(0, ...frames.map((f) => f.y + f.h + 24));
+  // 左に、枠の外に置くもの（ユーザーなど）の場所を空ける
+  return { x: v.x + 176, y: Math.max(v.y + 16, bottom), ...(size ?? SUBNET) };
+}
+
+/** これより小さくはできない */
+export const FRAME_MIN: Size = { w: 120, h: 80 };
 
 /** 点と線分の距離 */
 function distanceToSegment(p: Point, a: Point, b: Point) {
@@ -92,6 +132,14 @@ export function nodeAt(nodes: DiagramNode[], p: Point, pad = 0): DiagramNode | u
     .sort((a, b) => a.d - b.d)[0]?.n;
 }
 
+/** 枠をつかめる所（名前の帯と、線）にある枠。中の空いている所は、図の移動に使うので含めない。小さい枠を優先する */
+export function frameAt(nodes: DiagramNode[], p: Point, pad: number): DiagramNode | undefined {
+  const frames = framesOf(nodes).reverse();
+  const onBar = (f: Rect) => hit({ ...f, h: Math.min(f.h, FRAME_BAR) } as DiagramNode, p);
+  const onLine = (f: Rect) => distanceToRect(p, f) <= pad && !(p.x > f.x + pad && p.x < f.x + f.w - pad && p.y > f.y + pad && p.y < f.y + f.h - pad);
+  return frames.find(onBar) ?? frames.find(onLine);
+}
+
 export type Target =
   | { kind: 'connect' | 'resize' | 'node'; node: DiagramNode }
   | { kind: 'edge'; id: string }
@@ -101,16 +149,18 @@ export type Target =
  * 押した場所（図の座標）にあるものを返す。
  * 指はマウスより大ざっぱなので、つまみと矢印の当たり判定を広げる（画面上の大きさが倍率で変わらないよう s で割る）。
  */
-export function pickTarget({ nodes, edges }: Diagram, selectedNodeId: string | undefined, p: Point, s: number, touch: boolean): Target {
+export function pickTarget({ nodes: all, edges }: Diagram, selectedNodeId: string | undefined, p: Point, s: number, touch: boolean): Target {
+  const nodes = all.filter((n) => !isFrame(n));
+
   // つまみ。広げた判定がアイコンを覆って動かせなくならないよう、アイコンの内側は一部だけにする
-  const handles = [...nodes].reverse().flatMap((n) => {
+  const handles = [...all].reverse().flatMap((n) => {
     const selected = n.id === selectedNodeId;
     const near = (x: number, y: number, r: number) => {
       const inside = hit(n, p) && (n.x + n.w - p.x > n.w * 0.25 || y - p.y > n.h * 0.4);
       const d = Math.hypot(p.x - x, p.y - y);
       return !inside && d <= r ? d : Infinity;
     };
-    const found = [{ kind: 'connect' as const, node: n, selected, d: near(n.x + n.w, n.y + n.h / 2, touch ? (selected ? 22 : 16) / s : 8) }];
+    const found = isFrame(n) ? [] : [{ kind: 'connect' as const, node: n, selected, d: near(n.x + n.w, n.y + n.h / 2, touch ? (selected ? 22 : 16) / s : 8) }];
     const resize = { kind: 'resize' as const, node: n, selected, d: near(n.x + n.w, n.y + n.h, touch ? 22 / s : 9) };
     return selected ? [...found, resize] : found;
   });
@@ -134,5 +184,7 @@ export function pickTarget({ nodes, edges }: Diagram, selectedNodeId: string | u
   const node = nodeAt(nodes, p);
   if (node) return { kind: 'node', node };
   const nearEdge = touch ? edgeWithin(18 / s) : undefined;
-  return nearEdge ? { kind: 'edge', id: nearEdge.id } : { kind: 'empty' };
+  if (nearEdge) return { kind: 'edge', id: nearEdge.id };
+  const frame = frameAt(all, p, (touch ? 12 : 6) / s);
+  return frame ? { kind: 'node', node: frame } : { kind: 'empty' };
 }

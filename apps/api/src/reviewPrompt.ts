@@ -1,4 +1,4 @@
-import { findService, scoreProblem, type Diagram, type Problem, type ReasonQuestion, type Review } from '@dojo/shared';
+import { findService, frameAround, isFrame, scoreProblem, type Diagram, type DiagramNode, type Problem, type ReasonQuestion, type Review } from '@dojo/shared';
 
 export interface ReviewPrompt {
   /** 何の講評か。使用量のログと、見本の出し分けに使う */
@@ -14,7 +14,9 @@ const SYSTEM = `あなたはAWSの設計を教える先輩エンジニアです�
 - 「未達成」の項目には漏れなく触れる。同じ直し方で済む項目は1つにまとめてよい
 - 採点に出ない点も見る。矢印を1本ずつたどり、各サービスが何のために使われているかを確かめる。役割の近いサービスを併用していて、分ける理由が図や要件から読み取れなければ、まとめる案を示す
 - 正解はひとつではない。要件を満たす別の組み方は認め、好みの違いを欠点として書かない
-- アプリで選べるのは「使えるサービス」とそのオプションだけ。描けないもの（VPC、サブネット、IAMなど）が無いことを欠点にしない
+- アプリで選べるのは「使えるサービス」とそのオプションだけ。描けないもの（IAMなど。「使えるサービス」に無ければ、VPCやサブネットも）が無いことを欠点にしない
+- 「前提のネットワーク」は、お題で決まっているもの。学習者は変えられないので、直す案を出さず、図に描かれていないことも欠点にしない
+- 「枠」は、VPCやサブネットなど、中にサービスを置く範囲。「場所」は、そのサービスが入っている、いちばん内側の枠を表す
 - 矢印はリクエストの向きを表す
 - 同じサービスが複数あるときの「#1」「#2」は区別のための番号で、学習者の画面には出ない。講評には番号や記号を書かず、「キューから呼ばれるLambda」のようにつながりで呼ぶ
 - 確信が持てない料金や上限値などの数字は書かない
@@ -40,13 +42,17 @@ export function describeDiagram(diagram: Diagram): string {
       return [n.id, `${findService(n.serviceId)?.name ?? '不明'}${count.get(n.serviceId)! > 1 ? ` #${no}` : ''}`];
     }),
   );
-  const nodes = diagram.nodes.map((n) => {
+  const hasFrames = diagram.nodes.some(isFrame);
+  const describe = (n: DiagramNode) => {
     const service = findService(n.serviceId);
-    const options = (service?.options ?? []).map((o) => `${o.label}=${n.options[o.id] === true ? '有効' : '無効'}`);
-    return `- ${label.get(n.id)}${options.length ? `（${options.join('、')}）` : ''}`;
-  });
+    const notes = (service?.options ?? []).map((o) => `${o.label}=${n.options[o.id] === true ? '有効' : '無効'}`);
+    if (hasFrames) notes.push(`場所=${label.get(frameAround(diagram, n)?.id ?? '') ?? '枠の外'}`);
+    return `- ${label.get(n.id)}${notes.length ? `（${notes.join('、')}）` : ''}`;
+  };
+  const frames = diagram.nodes.filter(isFrame).map(describe);
+  const nodes = diagram.nodes.filter((n) => !isFrame(n)).map(describe);
   const edges = diagram.edges.map((e) => `- ${label.get(e.from)} → ${label.get(e.to)}`);
-  return `サービス:\n${nodes.join('\n') || '- なし'}\n矢印:\n${edges.join('\n') || '- なし'}`;
+  return `${frames.length > 0 ? `枠:\n${frames.join('\n')}\n` : ''}サービス:\n${nodes.join('\n') || '- なし'}\n矢印:\n${edges.join('\n') || '- なし'}`;
 }
 
 /**
@@ -62,6 +68,8 @@ export function removeNodeNumbers(review: Review): Review {
   };
 }
 
+const networkOf = (problem: Problem) => (problem.network ? `\n前提のネットワーク: ${problem.network.text}\n` : '');
+
 export function buildReviewPrompt(problem: Problem, diagram: Diagram): ReviewPrompt {
   const { results } = scoreProblem(diagram, problem);
   const palette = problem.palette.map((id) => findService(id)?.name ?? id).join('、');
@@ -73,7 +81,7 @@ ${problem.scenario}
 
 要件:
 ${problem.requirements.map((r) => `- ${r}`).join('\n')}
-
+${networkOf(problem)}
 使えるサービス: ${palette}
 
 # 学習者の構成図
@@ -120,7 +128,7 @@ ${problem.scenario}
 
 要件:
 ${problem.requirements.map((r) => `- ${r}`).join('\n')}
-
+${networkOf(problem)}
 # 質問
 ${q.question}
 

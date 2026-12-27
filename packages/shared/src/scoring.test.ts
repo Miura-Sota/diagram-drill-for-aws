@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { graphOf } from './build';
 import { evaluateRule, hasPath, scoreDiagram } from './scoring';
+import { contentsOf, frameAround } from './frames';
 import { normalizeDiagram } from './normalize';
 import { findService } from './services';
 import type { CheckRule } from './types';
@@ -206,5 +207,49 @@ describe('hasPath の大きな図', () => {
     const d = big('sns');
     // 経由が compute 1段だけなら状態は少なく、到達できる
     expect(hasPath(d, { role: 'client' }, { service: 'sns' }, [{ role: 'compute' }])).toBe(true);
+  });
+});
+
+describe('枠と置き場所（placed）', () => {
+  const inPrivate: CheckRule = { type: 'placed', target: { role: 'compute' }, in: { role: 'private-subnet' }, from: { role: 'client' } };
+  const inVpc: CheckRule = { type: 'placed', target: { role: 'compute' }, in: { role: 'vpc' } };
+  const outside: CheckRule = { type: 'placed', target: { role: 'compute' }, in: 'outside' };
+  const place = (at?: string) =>
+    graphOf([['r', 'region'], ['vpc', 'vpc', [], 'r'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['u', 'user'], ['ec2', 'ec2', [], at]], [['u', 'ec2']]);
+  const passed = (at?: string) => [inPrivate, inVpc, outside].map((r) => evaluateRule(place(at), r));
+
+  it('いちばん内側の枠で見る。リージョンの中でも、VPCの外なら外とみなす', () => {
+    expect(passed('pri')).toEqual([true, false, false]);
+    expect(passed('pub')).toEqual([false, false, false]);
+    expect(passed('vpc')).toEqual([false, true, false]);
+    expect(passed('r')).toEqual([false, false, true]);
+    expect(passed()).toEqual([false, false, true]);
+  });
+
+  it('1つでも外にあれば不合格。つながっていないものは、from があれば見ない', () => {
+    const d = graphOf([['pri', 'private-subnet'], ['u', 'user'], ['a', 'ec2', [], 'pri'], ['b', 'ec2']], [['u', 'a']]);
+    expect(evaluateRule(d, inPrivate)).toBe(true);
+    expect(evaluateRule({ ...d, edges: [...d.edges, { id: 'x', from: 'u', to: 'b' }] }, inPrivate)).toBe(false);
+  });
+
+  it('つながっていないときと、場所が違うときで、理由を言い分ける', () => {
+    const check = { id: 'p', label: 'l', hint: '枠の中にありません', rule: inPrivate };
+    const hint = (edges: [string, string][]) => scoreDiagram(graphOf([['u', 'user'], ['ec2', 'ec2']], edges), [check]).results[0]!.hint;
+    expect(hint([['u', 'ec2']])).toBe('枠の中にありません');
+    expect(hint([])).toContain('まだ矢印がつながっていません');
+  });
+
+  it('重なった2つの枠は、小さいほうだけが中に入る', () => {
+    const d = graphOf([['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['ec2', 'ec2', [], 'pri']], []);
+    const [vpc, pri, ec2] = d.nodes;
+    expect(contentsOf(d.nodes, vpc!).map((n) => n.id)).toEqual(['pri', 'ec2']);
+    expect(contentsOf(d.nodes, pri!).map((n) => n.id)).toEqual(['ec2']);
+    expect(frameAround(d, vpc!)).toBeUndefined();
+    expect(frameAround(d, ec2!)?.id).toBe('pri');
+  });
+
+  it('枠につないだ矢印は落とす', () => {
+    const d = graphOf([['vpc', 'vpc'], ['u', 'user'], ['ec2', 'ec2', [], 'vpc']], [['u', 'vpc'], ['vpc', 'ec2'], ['u', 'ec2']]);
+    expect(normalizeDiagram(d)?.edges.map((e) => [e.from, e.to])).toEqual([['u', 'ec2']]);
   });
 });

@@ -1,3 +1,4 @@
+import { frameAround } from './frames';
 import { findService } from './services';
 import type { Check, CheckRule, Diagram, DiagramNode, NodeSelector, Problem, ScoreResult } from './types';
 
@@ -103,16 +104,27 @@ function reaches(d: Diagram, { from, to }: MustPassRule): boolean {
   return [...reachable(adj, starts)].some((id) => matches(byId.get(id), to));
 }
 
+type PlacedRule = Extract<CheckRule, { type: 'placed' }>;
+
+/** placed で置き場所を見る相手 */
+function placedTargets(d: Diagram, { target, from }: PlacedRule): DiagramNode[] {
+  if (!from) return d.nodes.filter((n) => matches(n, target));
+  const { byId, adj } = graph(d);
+  const starts = d.nodes.filter((n) => matches(n, from)).map((n) => n.id);
+  return [...reachable(adj, starts)].map((id) => byId.get(id)!).filter((n) => matches(n, target));
+}
+
 const NOT_REACHED_HINT = 'この項目で見るサービスまで、まだ矢印がつながっていません。つなぐと採点できます';
 
 /**
  * 直す場所を間違えないよう、図の状態に合わせて言い方を変える。
- * - 迂回を禁止する先までまだ描いていないとき（「迂回する経路があります」では合わない）
+ * - 迂回を禁止する先や、置き場所を見る相手までまだ描いていないとき（「迂回する経路があります」では合わない）
  * - 設定は入れたのに経路がないとき（「設定が有効になっていません」では合わない）
  */
 function hintFor(d: Diagram, { rule, hint }: Check): string {
   const parts = rule.type === 'allOf' ? rule.rules : [rule];
   if (parts.some((r) => r.type === 'mustPass' && !reaches(d, r))) return NOT_REACHED_HINT;
+  if (parts.some((r) => r.type === 'placed' && placedTargets(d, r).length === 0 && r.from)) return NOT_REACHED_HINT;
   if (rule.type !== 'option' || optionTargets(d, rule).length > 0) return hint;
   return d.nodes.some((n) => matches(n, rule.target) && n.options?.[rule.option] === true) ? NOT_CONNECTED_HINT : hint;
 }
@@ -151,6 +163,17 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     }
     case 'noDirectEdge':
       return !d.edges.some((e) => matches(byId.get(e.from), rule.from) && matches(byId.get(e.to), rule.to));
+    case 'placed': {
+      const targets = placedTargets(d, rule);
+      const place = rule.in;
+      return (
+        targets.length > 0 &&
+        targets.every((n) => {
+          const frame = frameAround(d, n);
+          return place === 'outside' ? !frame || matches(frame, { role: 'region' }) : matches(frame, place);
+        })
+      );
+    }
     case 'anyOf':
       return rule.rules.some((r) => evaluateRule(d, r));
     case 'allOf':
