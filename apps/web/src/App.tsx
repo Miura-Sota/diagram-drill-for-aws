@@ -11,6 +11,7 @@ import { Terms } from './components/Terms';
 import { hasStarted, read, readBests, write } from './storage';
 import { fullTitle, pagesOf, problemPath } from './pages';
 import { usePath } from './router';
+import { ICON_CREDIT } from './serviceIcons';
 import { useCustomProblems, type CustomProblems } from './useCustomProblems';
 
 /** 難易度ごとにまとめる。お題のない難易度は出さない */
@@ -208,9 +209,9 @@ export function App() {
       )}
       {/* アイコンの利用条件（CC BY-ND 2.0）で必要な出典表示。消さないこと */}
       <footer className="credits">
-        アイコン: <a href="https://github.com/awslabs/aws-icons-for-plantuml/tree/v23.1" target="_blank" rel="noreferrer">AWS Icons for PlantUML v23.1</a>
-        {' '}© Amazon.com, Inc. or its affiliates（
-        <a href="https://creativecommons.org/licenses/by-nd/2.0/" target="_blank" rel="noreferrer license">CC BY-ND 2.0</a>
+        アイコン: <a href={ICON_CREDIT.url} target="_blank" rel="noreferrer">{ICON_CREDIT.title}</a>
+        {' '}© {ICON_CREDIT.owner}（
+        <a href={ICON_CREDIT.licenseUrl} target="_blank" rel="noreferrer license">{ICON_CREDIT.license}</a>
         、改変なし）。このアプリは個人が開発したもので、AWS による提供・承認・後援を受けたものではありません。
         AWS、Amazon Web Services は、Amazon.com, Inc. またはその関連会社の商標です。
         {' '}<a href="/about">このアプリについて（保存する情報と使い道）</a>

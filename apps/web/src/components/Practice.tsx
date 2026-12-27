@@ -10,6 +10,7 @@ import { Editor } from './Editor';
 import { History } from './History';
 import { Reasons } from './Reasons';
 import { Result } from './Result';
+import { SavePicture } from './SavePicture';
 import { edit, redo, startSteps, undo } from './undo';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'leaving';
@@ -158,6 +159,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
       <div className="actions">
         <button className="primary" onClick={grade} disabled={saveState === 'saving'}>採点する</button>
         {official && <button onClick={() => setShowAnswer((v) => !v)}>{showAnswer ? '模範解答を閉じる' : '模範解答を見る'}</button>}
+        <SavePicture diagram={diagram} title={problem.title} />
         <button
           className="danger"
           onClick={() => {
