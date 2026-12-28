@@ -57,7 +57,13 @@ describe('図の画像', () => {
       for (const n of [...given, ...layout.nodes]) expect(n.x + n.w + layout.shift.x).toBeLessThanOrEqual(layout.width - 24);
       const ids = [...given, ...p.modelAnswer.nodes].map((n) => n.serviceId);
       drawPicture(ctx, p.modelAnswer, layout, new Map(ids.map((id) => [id, {}])) as Map<string, CanvasImageSource>, LOOK);
-      expect(texts).toEqual(expect.arrayContaining(['VPC', 'パブリックサブネット', 'プライベートサブネット', 'NAT']));
+      expect(texts).toEqual(expect.arrayContaining(['VPC', 'パブリックサブネット', 'プライベートサブネット']));
+      if (p === ec) {
+        expect(texts).not.toContain('NAT');
+        expect(texts).not.toContain('IGW');
+      } else {
+        expect(texts).toEqual(expect.arrayContaining(['NAT', 'IGW']));
+      }
       expect(images).toHaveLength(ids.length);
     }
   });

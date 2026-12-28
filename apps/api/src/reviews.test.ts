@@ -329,7 +329,11 @@ describe('講評の依頼文', () => {
 
   it('前提のネットワークと、どの枠の中にあるかが入る', () => {
     const given = findProblem('ec-three-tier')!;
-    expect(buildReviewPrompt(given, given.modelAnswer).user).toContain(`前提のネットワーク: ${given.network!.text}`);
+    const requirements = `要件:\n${given.requirements.map((r) => `- ${r}`).join('\n')}`;
+    const review = buildReviewPrompt(given, given.modelAnswer).user;
+    expect(review).toContain(requirements);
+    expect(review).not.toContain('前提のネットワーク:');
+    expect(buildReasonPrompt(given, given.reasons[0]!, '私の答え').user).toContain(requirements);
     expect(describeDiagram(given.modelAnswer)).not.toContain('場所=');
     const text = describeDiagram(findProblem('vpc-web-tier')!.modelAnswer);
     expect(text).toContain('枠:\n- VPC（場所=枠の外）\n- パブリックサブネット（場所=VPC）\n- プライベートサブネット #1（場所=VPC）');

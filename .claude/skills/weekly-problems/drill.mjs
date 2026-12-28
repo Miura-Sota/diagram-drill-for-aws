@@ -24,7 +24,6 @@ function show() {
     problem.scenario,
     '## 要件',
     ...problem.requirements.map((r) => `- ${r}`),
-    ...(problem.network ? ['## 前提のネットワーク（決まっているもの。図には描かなくてよい）', problem.network.text] : []),
     '## 使えるサービス',
     ...palette,
     ...(problem.palette.some((id) => findService(id).frame)
