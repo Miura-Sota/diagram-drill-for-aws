@@ -20,8 +20,8 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'leaving';
 const BLANK: Diagram = { nodes: [], edges: [] };
 
 /**
- * ログアウトしたり人が変わったりしたら、前の人の図を画面に残さないよう作り直す。
- * 描いている途中でログインしたときは、図と採点の結果をそのまま使う（その人の図がこのブラウザに残っていれば、作り直して選んでもらう）
+ * ログアウトしたり人が変わったりしたら、前の人の図と答えを画面に残さないよう作り直す。
+ * 描いている途中でログインしたときは、図・採点の結果・書いた答えをそのまま使う（その人の図がこのブラウザに残っていれば、作り直して選んでもらう）
  */
 export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   const owner = useOwner(problem.id);
@@ -235,7 +235,7 @@ function PracticeOf({ problem, owner }: { problem: Problem | PracticeProblem; ow
           {official.modelAnswerNote && <p><strong>補足</strong>　{official.modelAnswerNote}</p>}
         </section>
       )}
-      {official && <Reasons problem={official} hidden={!graded} quota={quota} />}
+      {official && <Reasons problem={official} owner={owner} hidden={!graded} quota={quota} />}
       {history.enabled && <History items={history.items} loading={history.loading} error={history.error} />}
     </main>
   );

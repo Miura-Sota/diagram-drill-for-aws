@@ -21,7 +21,7 @@ import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
 import { Terms } from './components/Terms';
 import { serviceIcon } from './serviceIcons';
-import { clearJustLeft, markJustLeft } from './storage';
+import { clearJustLeft, markJustLeft, saveReason } from './storage';
 import css from './styles.css?raw';
 import indexHtml from '../index.html?raw';
 import readme from '../../../README.md?raw';
@@ -316,8 +316,8 @@ describe('利用規約', () => {
 });
 
 describe('Reasons', () => {
-  const html = (hidden: boolean, quota: ReviewQuota | null = null) =>
-    renderToStaticMarkup(createElement(Reasons, { problem: findProblem('serverless-image-api')!, hidden, quota }));
+  const html = (hidden: boolean, quota: ReviewQuota | null = null, owner: string | null = null) =>
+    renderToStaticMarkup(createElement(Reasons, { problem: findProblem('serverless-image-api')!, owner, hidden, quota }));
   const quota = (email: string | null): ReviewQuota => ({ email, api: {} as Api, usage: { used: 2, limit: 5, resetAt: '2026-12-22T15:00:00.000Z' }, setUsage: () => {} });
 
   it('AIレビューが無ければ、図でも理由でも講評のことを出さない', () => {
@@ -343,6 +343,15 @@ describe('Reasons', () => {
   it('質問に出てくる用語だけ、書く前から説明する', () => {
     expect(html(false)).toContain('<dt>テナント</dt>');
     expect(html(false)).not.toContain('<dt>署名付きURL</dt>');
+  });
+  it('ログイン中の人の答えは、本人の画面にだけ出す', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+    const { id, reasons } = findProblem('serverless-image-api')!;
+    saveReason(id, reasons[0].id, { text: '前の人の答え', compared: '' }, 'a');
+    expect(html(false, null, 'a')).toContain('前の人の答え');
+    for (const next of [null, 'b']) expect(html(false, null, next)).not.toContain('前の人の答え');
+    vi.unstubAllGlobals();
   });
   it('display を付けても hidden で隠れる', () => {
     expect(css).toMatch(/\.reasons\[hidden\] \{ display: none; \}/);

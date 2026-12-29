@@ -1,7 +1,7 @@
 import type { Diagram } from '@dojo/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REASON_MAX } from '@dojo/shared';
-import { clearBrowserData, hasStarted, mayBeSignedIn, openDraft, openReason, readBests, sameContent, saveBest, saveDraft, saveGraded, saveReason } from './storage';
+import { claimReasons, clearBrowserData, hasStarted, mayBeSignedIn, openDraft, openReason, readBests, sameContent, saveBest, saveDraft, saveGraded, saveReason } from './storage';
 
 const node = (id: string, serviceId: string, options: Record<string, boolean> = {}, x = 0) => ({ id, serviceId, x, y: 0, w: 120, h: 64, options });
 const drawn: Diagram = { nodes: [node('u', 'user'), node('s', 's3', { versioning: true })], edges: [{ id: 'e', from: 'u', to: 's' }] };
@@ -26,11 +26,12 @@ describe('clearBrowserData', () => {
     clearBrowserData();
     expect([...store.keys()]).toEqual(['CognitoIdentityServiceProvider.x']);
   });
-  it('ほかの人の、まだアカウントに保存できていない図は消さない', () => {
-    for (const k of ['dojo:draft:p', 'dojo:@me:draft:p', 'dojo:@other:draft:p']) store.set(k, '{}');
+  it('ほかの人の、まだアカウントに保存できていない図と、答えは消さない', () => {
+    const others = ['dojo:@other:draft:p', 'dojo:@other:reason:p:q'];
+    for (const k of ['dojo:draft:p', 'dojo:@me:draft:p', 'dojo:@me:reason:p:q', ...others]) store.set(k, '{}');
     vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, removeItem: (k: string) => store.delete(k) });
     clearBrowserData('me');
-    expect([...store.keys()]).toEqual(['dojo:@other:draft:p']);
+    expect([...store.keys()]).toEqual(others);
   });
   it('保存が止められているブラウザでも落ちない', () => {
     vi.stubGlobal('localStorage', undefined);
@@ -162,5 +163,53 @@ describe('openReason', () => {
     }
     store.set('dojo:reason:p:q', JSON.stringify({ text: 'あ'.repeat(5000), compared: '' }));
     expect(openReason('p', 'q').text).toHaveLength(REASON_MAX);
+  });
+});
+
+describe('claimReasons', () => {
+  const answer = (text: string, compared = '') => ({ text, compared });
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+  });
+
+  it('ログインする前の答えを、開いていないお題の分もその人のものにし、ほかの人には出さない', () => {
+    saveReason('p', 'q', answer('途中'));
+    saveReason('p2', 'q', answer('答え', '答え'));
+    claimReasons('me');
+    expect(openReason('p', 'q', 'me')).toEqual(answer('途中'));
+    expect(openReason('p2', 'q', 'me')).toEqual(answer('', '答え'));
+    for (const who of [null, 'other']) for (const p of ['p', 'p2']) expect(openReason(p, 'q', who)).toEqual(answer(''));
+  });
+  it('ログアウトして別の人が使っても、本人の答えは残る', () => {
+    saveReason('p', 'q', answer('私の答え'), 'me');
+    saveReason('p', 'q', answer('次の人の答え'));
+    claimReasons('other');
+    expect(openReason('p', 'q', 'me')).toEqual(answer('私の答え'));
+    expect(openReason('p', 'q', 'other')).toEqual(answer('次の人の答え'));
+  });
+  it('すでに答えがあれば、ログインする前の答えを書きかけにし、前の答えも残す', () => {
+    saveReason('p', 'q', answer('前', '前'), 'me');
+    saveReason('p', 'q', answer('新しい'));
+    claimReasons('me');
+    expect(openReason('p', 'q', 'me')).toEqual(answer('新しい', '前'));
+  });
+  it('同じ答えや空の答えでは、その人の答えを変えない', () => {
+    for (const same of [answer('前'), answer('', '前'), answer(' ')]) {
+      saveReason('p', 'q', answer('前', 'もっと前'), 'me');
+      saveReason('p', 'q', same);
+      claimReasons('me');
+      expect(openReason('p', 'q', 'me')).toEqual(answer('前', 'もっと前'));
+      expect([...store.keys()]).toEqual(['dojo:@me:reason:p:q']);
+    }
+  });
+  it('移せなければ、もとの答えを消さない', () => {
+    saveReason('p', 'q', answer('途中'));
+    vi.stubGlobal('localStorage', { ...localStorage, length: 1, key: () => 'dojo:reason:p:q', setItem: () => { throw new Error('quota'); } });
+    claimReasons('me');
+    expect(openReason('p', 'q')).toEqual(answer('途中'));
+  });
+  it('保存が止められているブラウザでも落ちない', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(() => claimReasons('me')).not.toThrow();
   });
 });

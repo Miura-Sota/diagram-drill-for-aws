@@ -247,8 +247,14 @@ async function openPage(browser, view, slow = 1) {
         const el = [...document.querySelectorAll(selector)].find((e) => !text || (e.title || e.textContent.trim()) === text);
         if (!el) return { error: '見つからない' };
         if (el.disabled) return { error: '押せない状態になっている' };
-        el.scrollIntoView({ block, behavior: 'instant' });
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        // 採点のあとは、結果が見える位置まで画面がゆっくり動く。動いている間は押さず、止まるまで待つ
+        const place = async () => {
+          el.scrollIntoView({ block, behavior: 'instant' });
+          const { top } = el.getBoundingClientRect();
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          return el.getBoundingClientRect().top === top;
+        };
+        for (let i = 0; i < 60 && !(await place()); i++);
         const r = el.getBoundingClientRect();
         const p = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         const top = document.elementFromPoint(p.x, p.y);
