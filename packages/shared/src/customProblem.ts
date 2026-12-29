@@ -162,14 +162,14 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
       {
         id: 'region',
         label: 'リージョンの中にVPCを作っている',
-        hint: 'リージョンの枠の中に、VPCの枠が必要です。入口から処理（EC2など）まで、矢印もつなぎましょう',
-        rule: { type: 'allOf', rules: [path(START, COMPUTE), placed(VPC, { role: 'region' })] },
+        hint: 'リージョンの枠の中に、VPCの枠が必要です。処理（EC2など）をVPCの中に置き、入口から矢印もつなぎましょう',
+        rule: { type: 'allOf', rules: [{ type: 'sameVpc', from: START, target: COMPUTE, with: [] }, placed(VPC, { role: 'region' })] },
       },
       {
         id: 'subnets',
         label: 'VPCの中を、パブリックとプライベートのサブネットに分けている',
-        hint: 'VPCの枠の中に、パブリックサブネットとプライベートサブネットの両方の枠が必要です。入口から処理（EC2など）まで、矢印もつなぎましょう',
-        rule: { type: 'allOf', rules: [path(START, COMPUTE), placed(PUBLIC, VPC), placed(PRIVATE, VPC)] },
+        hint: 'VPCの枠の中に、パブリックサブネットとプライベートサブネットの両方の枠が必要です。処理（EC2など）も同じVPCの中に置き、入口から矢印もつなぎましょう',
+        rule: { type: 'allOf', rules: [{ type: 'sameVpc', from: START, target: COMPUTE, with: [PUBLIC, PRIVATE] }, placed(PUBLIC, VPC), placed(PRIVATE, VPC)] },
       },
       {
         id: 'igw',
@@ -316,6 +316,8 @@ export function canCheck(rule: CheckRule, palette: string[]): boolean {
     case 'noBypass':
       // from は無くてもよい（VPNと専用線だけをつなぐお題でも、項目を選べるように）
       return has(rule.to, rule.through);
+    case 'sameVpc':
+      return has(VPC, rule.from, rule.target, ...rule.with);
     case 'joined':
       return has(rule.target) && rule.links.every(({ from, to }) => (from !== undefined && has(from)) || (to !== undefined && has(to)));
     case 'placed':

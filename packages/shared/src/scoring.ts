@@ -1,4 +1,4 @@
-import { frameAround, vpcAround } from './frames';
+import { contentsOf, frameAround, vpcAround } from './frames';
 import { findService } from './services';
 import type { Check, CheckRule, Diagram, DiagramNode, NodeSelector, Problem, ScoreResult } from './types';
 
@@ -164,14 +164,20 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     case 'noDirectEdge':
       return !d.edges.some((e) => matches(byId.get(e.from), rule.from) && matches(byId.get(e.to), rule.to));
     case 'noBypass': {
-      const linked = (from: string, to: string) => adj.get(from)!.includes(to);
       const middles = idsOf(rule.through);
       return !d.edges.some((e) => {
         const [from, to] = [byId.get(e.from), byId.get(e.to)];
         if (!from || !to || !matches(from, rule.from) || !matches(to, rule.to)) return false;
         const [a, b] = [vpcAround(d, from), vpcAround(d, to)];
-        return (a && b && a.id !== b.id) || middles.some((m) => linked(from.id, m) && linked(m, to.id));
+        if (a && b) return a.id !== b.id;
+        // この矢印の両端を行き来する道は、through を通っても迂回にならない
+        const before = reachable(adj, [from.id], (id) => id === to.id);
+        return middles.some((m) => before.has(m) && reachable(adj, [m], (id) => id === from.id).has(to.id));
       });
+    }
+    case 'sameVpc': {
+      const vpcs = [...reachable(adj, idsOf(rule.from))].map((id) => byId.get(id)!).filter((n) => matches(n, rule.target)).map((n) => vpcAround(d, n));
+      return vpcs.some((vpc) => vpc && rule.with.every((sel) => contentsOf(d.nodes, vpc).some((n) => matches(n, sel))));
     }
     case 'joined': {
       const reached = rule.links.map(({ from }) => (from ? reachable(adj, idsOf(from)) : new Set<string>()));

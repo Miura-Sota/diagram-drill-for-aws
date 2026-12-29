@@ -83,9 +83,12 @@ export type CheckRule =
   /**
    * from から to への直接の矢印のうち、through を迂回するものが無い。次の2つを迂回とみなす。白紙でも成立するので、allOf で path などと組み合わせる
    * - 別のVPCの枠の中へ、直接つないでいる
-   * - from → through → to とつないだ相手に、直接もつないでいる（枠を描いていない図でも見つけるため）
+   * - from から through を通って届く相手に、直接もつないでいる（VPCの枠を描いていない図でも見つけるため）
+   * 同じVPCの枠の中どうしの矢印は、迂回とみなさない
    */
   | { type: 'noBypass'; from: NodeSelector; to: NodeSelector; through: NodeSelector }
+  /** from から到達できる target が入っているVPCのどれか1つに、with の枠やアイコンもすべて入っている */
+  | { type: 'sameVpc'; from: NodeSelector; target: NodeSelector; with: NodeSelector[] }
   /** 1つの target ノードが、links のすべてとつながっている。from からその target へ届くか、target から to へ届けばよい */
   | { type: 'joined'; target: NodeSelector; links: { from?: NodeSelector; to?: NodeSelector }[] }
   /**

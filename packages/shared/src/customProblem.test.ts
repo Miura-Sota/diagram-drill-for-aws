@@ -114,7 +114,7 @@ describe('自分のお題の採点項目', () => {
   const NETWORK = ['region', 'subnets', 'igw', 'lb-public', 'server-private', 'db-subnet', 'outside-vpc', 'nat', 'nat-place', 'endpoint'];
   it.each<[string, Diagram, string[]]>([
     ['VPCがリージョンの外', vpcWeb([], { vpc: null }), ['region']],
-    ['プライベートサブネットがVPCの外', vpcWeb([], { pri: 'region' }), ['subnets']],
+    ['プライベートサブネットがVPCの外（サーバーも外になる）', vpcWeb([], { pri: 'region' }), ['region', 'subnets']],
     ['ロードバランサーがプライベート', vpcWeb([], { alb: 'pri' }), ['lb-public']],
     ['サーバーがパブリック', vpcWeb([], { app: 'pub' }), ['server-private']],
     ['DBがパブリック', vpcWeb([], { db: 'pub' }), ['db-subnet']],
@@ -126,6 +126,16 @@ describe('自分のお題の採点項目', () => {
     ['NATからS3へつなぐ', vpcWeb([['nat', 's3']]), ['endpoint']],
   ])('ネットワーク: %s', (_, d, failed) => {
     expect(NETWORK.filter((id) => !passes(d, id))).toEqual(failed);
+  });
+
+  it('サブネット: 両方が、処理を置いた1つのVPCの中にないと合格しない', () => {
+    const two = (frames: [string, string, string[]?, string?][], app: string | undefined) =>
+      graphOf([['r', 'region'], ['a', 'vpc', [], 'r'], ['b', 'vpc', [], 'r'], ...frames, ['u', 'user'], ['app', 'ec2', [], app]], [['u', 'app']]);
+    const both: [string, string, string[]?, string?][] = [['pub', 'public-subnet', [], 'a'], ['pri', 'private-subnet', [], 'a']];
+    expect(passes(two(both, 'pri'), 'subnets')).toBe(true);
+    expect(passes(two([['pub', 'public-subnet', [], 'a'], ['pri', 'private-subnet', [], 'b']], 'pri'), 'subnets')).toBe(false);
+    expect(passes(two(both, 'b'), 'subnets')).toBe(false);
+    expect(['region', 'subnets'].filter((id) => passes(two(both, undefined), id))).toEqual([]);
   });
 
   it('社内との接続: VPNやTransit Gatewayを通らない道があると合格しない', () => {
@@ -142,8 +152,12 @@ describe('自分のお題の採点項目', () => {
     for (const framed of [true, false]) {
       expect(passes(vpcs([['app', 'own']], framed), 'transit')).toBe(true);
       expect(passes(vpcs([['app', 'api']], framed), 'transit')).toBe(false);
+      // Transit Gateway の先で、別の処理を挟んだ相手
+      expect(passes(vpcs([['app', 'db']], framed), 'transit')).toBe(false);
     }
-    expect(passes(vpcs([['app', 'db']]), 'transit')).toBe(false);
+    // 社内と両方向につなぐ図。サーバーからDBへの矢印は迂回ではない
+    expect(passes(office([['app', 'tgw'], ['tgw', 'vpn'], ['vpn', 'o']]), 'transit')).toBe(true);
+    expect(passes(graphOf([['o', 'onprem'], ['vpn', 'vpn'], ['tgw', 'tgw'], ['app', 'ec2'], ['db', 'rds']], [['o', 'vpn'], ['vpn', 'tgw'], ['tgw', 'app'], ['app', 'db'], ['app', 'tgw'], ['tgw', 'vpn']]), 'transit')).toBe(true);
     // 社内のサーバーではなく、AWSの処理からデータを移している
     expect(passes(graphOf([['e', 'eventbridge'], ['f', 'lambda'], ['ds', 'datasync'], ['s3', 's3'], ['o', 'onprem']], [['e', 'f'], ['f', 'ds'], ['ds', 's3']]), 'data-transfer')).toBe(false);
   });
