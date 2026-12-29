@@ -27,7 +27,6 @@ jobs:
     permissions:
       contents: write # マージ
       pull-requests: write # PRとレビューを読んでマージ
-      issues: read # レビューのコメントと、完了の印（👍）を読む
       actions: write # 実行結果を読み、main のテストと公開を始める
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

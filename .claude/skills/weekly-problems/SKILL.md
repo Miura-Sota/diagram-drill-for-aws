@@ -76,7 +76,7 @@ npx tsx .claude/skills/weekly-problems/drill.mjs show <id> > /tmp/solve/<id>.md
 ## 5. PRを出す
 
 1. `npm test`・`npm run typecheck`・`npm run build` を通し、main 向けのPRを出す（下書きにしない）。本文は、増えたお題の表、直した回数、`## 直した理由`（1つ1行、何が抜けていてどう直したか）、公式ドキュメントのURL、見分けられない図
-2. PRを出したら、Codex のレビューが付くのを見る。10分たっても付かないとき（直してプッシュしたあとも同じ）は、PRに `@codex review` とコメントする
+2. PRを出したら、Codex のレビューが自動で始まる。直してプッシュしたあとは始まらないので、すぐPRに `@codex review` とコメントする（10分たっても始まらないときも同じ）
 3. テストと画面の確認が通り、Codex のレビューに P0・P1 の指摘がなければ、`.github/workflows/merge-problems.yml` が条件を確かめてマージし、公開まで進める。**自分ではマージしない**
 4. P0・P1 の指摘が付いたら「4. 直す」に戻る。残り回数がなければ、PRを閉じずに止めて報告する
 5. マージされないときは、`node .github/scripts/merge-problems.mjs <枝> --dry-run` で理由が出る

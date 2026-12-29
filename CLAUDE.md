@@ -29,8 +29,8 @@ gh api "repos/Miura-Sota/diagram-drill-for-aws/issues?state=all&per_page=100&pag
 
 ## レビュー
 
-- PR には Codex が自動でレビューを付ける（下書きには付かない）。レビューの観点と重要度（P0・P1）は `AGENTS.md` の「Code Review Rules」に書く
-  - 自動で付かないときや、直してプッシュしたあとに新しいレビューが付かないときは、PR に `@codex review` とコメントする
+- PR を出すか下書きを解除すると、Codex が自動でレビューする。レビューの観点と重要度（P0・P1）は `AGENTS.md` の「Code Review Rules」に書く
+  - プッシュしただけでは再レビューされない。直したあとと、自動で付かないときは、PR に `@codex review` とコメントする
 - テストは `.github/workflows/ci.yml` が PR ごとに回す
 - P0・P1 の指摘を受けたら直してプッシュし、最新のコミットでもう一度レビューを受ける。直さない指摘は理由を PR にコメントする
 

@@ -158,8 +158,8 @@ for (const path of WORKFLOWS) {
 }
 
 // 4. いまの中身に対する Codex のレビュー。終わるまで待つ。前のプッシュへのレビューは数えない。
-// 終わり方は3つ: 指摘つきのレビュー、「大きな問題なし」のコメント、PRへの👍だけ
-const pushedAt = Math.min(...runs.map((r) => Date.parse(r.created_at)));
+// 終わったかどうかは、Codex のまとめコメントに埋め込まれた状態（コミットの番号つき）で見る。
+// PRに付く👍は、どのコミットへのものか分からないので使わない
 const byReviewer = (x) => x.user?.login === REVIEWER && x.user.type === 'Bot';
 /** ページをまたいで全部読む。途中までで「指摘なし」としないため */
 const all = (path) => {
@@ -172,25 +172,25 @@ const all = (path) => {
 };
 /** 指摘の重要度（P0〜P3）。読めないものは null */
 const priorityOf = (body) => body.match(/\bP([0-3])\b/)?.[1] ?? null;
-function readReview() {
-  const reviews = all(`pulls/${pr.number}/reviews`).filter((r) => byReviewer(r) && r.commit_id === sha);
-  if (reviews.length > 0) {
-    const ids = new Set(reviews.map((r) => r.id));
-    const findings = all(`pulls/${pr.number}/comments`).filter((c) => byReviewer(c) && ids.has(c.pull_request_review_id));
-    // 本文にだけ指摘があるときや、重要度が読めないときも、安全な側に倒して止める
-    if (findings.length === 0) return 'レビューの指摘を読み取れません';
-    const serious = findings.filter((c) => !['2', '3'].includes(priorityOf(c.body)));
-    return serious.length > 0 ? `P0・P1（または重要度が読めない）指摘が${serious.length}件あります` : 'ok';
+/** まとめコメントの状態。無いか、読めない形なら null */
+function reviewState() {
+  const summary = all(`issues/${pr.number}/comments`).filter((c) => byReviewer(c) && c.body.includes('<!-- codex-pull-request-review-summary -->')).at(-1);
+  const json = summary?.body.match(/<!-- codex-review-state:v1 (\{.*\}) -->/)?.[1];
+  try {
+    return json ? JSON.parse(json).code_review : null;
+  } catch {
+    return null;
   }
-  const clean = all(`issues/${pr.number}/comments`).some((c) => {
-    const commit = c.body.match(/Reviewed commit:\W*([0-9a-f]{7,40})/)?.[1];
-    return byReviewer(c) && commit && sha.startsWith(commit) && /Didn't find any major issues/.test(c.body);
-  });
-  if (clean) return 'ok';
-  // 👍にはコミットの番号がないので、いまの中身がプッシュされたあとに付いたものだけを数える。👀（レビュー中）があれば待つ
-  const reactions = all(`issues/${pr.number}/reactions`).filter(byReviewer);
-  if (reactions.some((r) => r.content === 'eyes')) return null;
-  return reactions.some((r) => r.content === '+1' && Date.parse(r.created_at) > pushedAt) ? 'ok' : null;
+}
+function readReview() {
+  const state = reviewState();
+  if (state?.commit_sha !== sha || state.status !== 'completed') return null;
+  const ids = new Set(all(`pulls/${pr.number}/reviews`).filter((r) => byReviewer(r) && r.commit_id === sha).map((r) => r.id));
+  const findings = all(`pulls/${pr.number}/comments`).filter((c) => byReviewer(c) && ids.has(c.pull_request_review_id));
+  // 指摘があるはずなのに見つからないときや、重要度が読めないときも、安全な側に倒して止める
+  if (state.has_any_findings !== false && findings.length === 0) return '指摘を読み取れません';
+  const serious = findings.filter((c) => !['2', '3'].includes(priorityOf(c.body)));
+  return serious.length > 0 ? `P0・P1（または重要度が読めない）指摘が${serious.length}件あります` : 'ok';
 }
 const giveUpAt = Date.now() + (dryRun ? 0 : REVIEW_WAIT_MINUTES * 60_000);
 let review = readReview();
