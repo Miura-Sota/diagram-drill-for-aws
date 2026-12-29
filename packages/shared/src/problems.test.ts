@@ -293,6 +293,30 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['dlq'],
     },
     {
+      name: '3つの後続処理を、デッドレターキューの先でつなぐ',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs'], ['r', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 'q1'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3'], ['d1', 'r'], ['r', 'q2'], ['r', 'q3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '通知から届くキューは1つで、残りは共有のデッドレターキューの先にある',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['dead', 'sqs'], ['r', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 'q1'], ['q1', 'dead'], ['q2', 'dead'], ['q3', 'dead'], ['dead', 'r'], ['r', 'q2'], ['r', 'q3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '数珠つなぎの後続処理に、デッドレターキューから戻す矢印も描く',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 'q1'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3'], ['w1', 'q2'], ['w2', 'q3'], ['d1', 'q1'], ['d2', 'q2'], ['d3', 'q3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
       name: '失敗した分を、ほかの後続処理のキューへ送る',
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
@@ -1046,6 +1070,27 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['dead', 'sqs']],
         [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'dead'], ['q2', 'dead'], ['q3', 'dead']],
+      ),
+    },
+    {
+      name: '別のSQSとして描いたデッドレターキューから、元のキューへ戻す',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3'], ['d1', 'q1'], ['d2', 'q2'], ['d3', 'q3']],
+      ),
+    },
+    {
+      name: '3つのキューで使うデッドレターキューから、それぞれのキューへ戻す',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['dead', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'dead'], ['q2', 'dead'], ['q3', 'dead'], ['dead', 'q1'], ['dead', 'q2'], ['dead', 'q3']],
+      ),
+    },
+    {
+      name: 'デッドレターキューから、処理を挟んで元のキューへ戻す',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs'], ['r', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3'], ['d1', 'r'], ['r', 'q1']],
       ),
     },
     {

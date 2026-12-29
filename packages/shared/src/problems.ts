@@ -630,8 +630,8 @@ export const PROBLEMS: Problem[] = [
           rules: [
             // ユーザーから、通知サービスを通ってだけ届くキューを数える。注文とつながっていない飾りは数えない
             { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'client' }, avoiding: PUBLISHER } },
-            // 別のキューの先にあるキュー（後続処理を数珠つなぎにしたもの）は数えない。キューの手前でデータの形を変える処理は、挟んでもよい
-            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'queue' }, avoiding: PUBLISHER } },
+            // 別のキューの先にあるキュー（後続処理を数珠つなぎにしたもの）は数えない。キューの手前でデータの形を変える処理は、挟んでもよい。デッドレターキューから元のキューへ戻す矢印もよい
+            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'queue' }, avoiding: PUBLISHER, ownIcons: true } },
             {
               type: 'anyOf',
               rules: [

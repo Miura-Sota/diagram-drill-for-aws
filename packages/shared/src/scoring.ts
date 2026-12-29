@@ -165,9 +165,18 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     case 'reachableCount': {
       const { reaches: ends = [], notReachableFrom: other } = rule;
       const avoided = (id: string) => other?.avoiding !== undefined && matches(byId.get(id), other.avoiding);
-      const excluded = other ? reachable(adj, idsOf(other.from).filter((id) => !avoided(id)), avoided) : new Set<string>();
+      const excludedBy = (skip: (id: string) => boolean) => (other ? reachable(adj, idsOf(other.from).filter((id) => !skip(id)), skip) : new Set<string>());
+      const excluded = excludedBy(avoided);
+      const icons = other?.ownIcons ? optionIcons(d, rule.target) : new Set<string>();
+      // 自分の専用のノードから戻ってくるだけで、ほかからは届かない
+      const onlyReturns = (id: string) => {
+        const own = new Set(adj.get(id)!.filter((next) => icons.has(next)));
+        if (own.size === 0) return false;
+        const isOwn = (n: string) => own.has(n);
+        return reachable(adj, idsOf(rule.from), isOwn).has(id) && !excludedBy((n) => avoided(n) || isOwn(n)).has(id);
+      };
       const counts = (id: string) => {
-        if (!matches(byId.get(id), rule.target) || excluded.has(id)) return false;
+        if (!matches(byId.get(id), rule.target) || (excluded.has(id) && !onlyReturns(id))) return false;
         if (ends.length === 0) return true;
         const next = [...reachable(adj, [id])];
         return ends.every((sel) => next.some((n) => matches(byId.get(n), sel)));
