@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Diagram, PracticeProblem, Problem, ScoreResult } from '@dojo/shared';
 import { ACCOUNT_LEAVING, scoreDiagram } from '@dojo/shared';
 import { ApiError } from '../api';
+import { countOnce } from '../counts';
 import { DraftFile, hasOwn } from '../drafts';
 import { useHistory, useLikelySignedIn, useOwner, useReviewQuota, useWide } from '../hooks';
 import { useSession } from '../session';
@@ -144,6 +145,15 @@ function PracticeOf({ problem, owner }: { problem: Problem | PracticeProblem; ow
       if (mine === attempt.current) setSaveState(e instanceof ApiError && e.code === ACCOUNT_LEAVING ? 'leaving' : 'error');
     }
   };
+
+  // お題ごとの人数（counts.ts）。自分のお題は数えない。画面を出したあとに送るので、開くことも採点も待たせない
+  const countUrl = official && session.status === 'ready' ? session.apiUrl : null;
+  useEffect(() => {
+    if (countUrl) countOnce(countUrl, problem.id, ['opened']);
+  }, [countUrl, problem.id]);
+  useEffect(() => {
+    if (countUrl && graded) countOnce(countUrl, problem.id, graded.result.score === 100 ? ['graded', 'perfect'] : ['graded']);
+  }, [countUrl, problem.id, graded]);
 
   // 広い画面では図の横、狭い画面では図の下に出す
   const beside = useWide();

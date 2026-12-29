@@ -15,16 +15,18 @@ beforeEach(() => {
 });
 
 describe('clearBrowserData', () => {
-  it('このアプリが保存したものだけを、残らず消す', () => {
+  it('このアプリが保存したものだけを、人数を数えた印のほかは残らず消す', () => {
     saveDraft('p', drawn);
     saveGraded('p', drawn);
     saveReason('p', 'q', { text: 'a', compared: '' });
     saveBest('p', 80);
     store.set('dojo:custom-problems', '[]');
     store.set('CognitoIdentityServiceProvider.x', 'token');
+    // 退会したあとに解き直しても、人数を二重に数えないため
+    store.set('dojo:counted:p', '["opened"]');
     vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, removeItem: (k: string) => store.delete(k) });
     clearBrowserData();
-    expect([...store.keys()]).toEqual(['CognitoIdentityServiceProvider.x']);
+    expect([...store.keys()]).toEqual(['CognitoIdentityServiceProvider.x', 'dojo:counted:p']);
   });
   it('ほかの人の、まだアカウントに保存できていない図と、答えは消さない', () => {
     const others = ['dojo:@other:draft:p', 'dojo:@other:reason:p:q'];

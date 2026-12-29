@@ -9,6 +9,9 @@ export const draftKey = (problemId: string, owner: string | null = null) => `${p
 export const gradedKey = (problemId: string, owner: string | null = null) => `${place(owner)}graded:${problemId}`;
 /** ログインせずに採点した最高点 */
 const bestKey = (problemId: string) => `dojo:best:${problemId}`;
+/** お題ごとの人数に、もう数えた印（counts.ts）。だれの印かは残さない */
+const COUNTED = 'dojo:counted:';
+export const countedKey = (problemId: string) => `${COUNTED}${problemId}`;
 /** 「なぜ？」の練習で書いた答え。アカウントには保存しないので、ログアウトしても消さず、本人にだけ出す */
 const reasonsOf = (owner: string | null) => `${place(owner)}reason:`;
 const reasonKey = (problemId: string, questionId: string, owner: string | null) => `${reasonsOf(owner)}${problemId}:${questionId}`;
@@ -120,9 +123,9 @@ export function removeDiagrams(problemId: string, owner: string | null = null) {
   removeKeys([draftKey(problemId, owner), gradedKey(problemId, owner)]);
 }
 
-/** このブラウザに保存したもの（図、点数、答え、自分のお題）をすべて消す。退会したときに使う。ほかの人の、まだ保存できていない図と答えは残す */
+/** このブラウザに保存したもの（図、点数、答え、自分のお題）をすべて消す。退会したときに使う。ほかの人の、まだ保存できていない図と答え、人数を二重に数えないための印は残す */
 export function clearBrowserData(owner: string | null = null) {
-  const keys = storedKeys('').filter((k) => k.startsWith('dojo:'));
+  const keys = storedKeys('').filter((k) => k.startsWith('dojo:') && !k.startsWith(COUNTED));
   removeKeys(keys.filter((k) => !k.startsWith(OWNED) || (owner !== null && k.startsWith(place(owner)))));
 }
 
