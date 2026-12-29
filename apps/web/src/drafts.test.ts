@@ -239,6 +239,34 @@ describe('両方の端末で描いていたとき', () => {
     await a.leave();
   });
 
+  it.each([false, true])('離れた画面の確かめが遅れて終わっても、開き直して描いた図を上書きしない（離れる前に描いた: %s）', async (drew) => {
+    const first = await open();
+    first.draw(pic('a'));
+    await first.leave();
+    slow = 1000;
+    const old = await open('me', false);
+    if (drew) {
+      old.draw(pic('a', 'b'));
+      next = [new ApiError(409, '', DRAFT_CONFLICT)];
+    }
+    old.file.close();
+    await settle(500);
+    const now = await open('me', false);
+    offline = true;
+    now.draw(pic('a', 'b', 'c'));
+    await settle(400);
+    expect(ids(readDraft(P, 'me'))).toBe('abc');
+    offline = false;
+    // 離れた画面の確かめだけが終わったところ
+    await settle(300);
+    expect(ids(readDraft(P, 'me'))).toBe('abc');
+    await settle(2000);
+    expect(ids(readDraft(P, 'me'))).toBe('abc');
+    slow = 0;
+    await now.leave();
+    expect(ids(saved().diagram)).toBe('abc');
+  });
+
   it('描いている間にほかの端末が保存したら、上書きせずに聞く', async () => {
     const a = await open();
     a.draw(pic('a'));

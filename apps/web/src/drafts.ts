@@ -118,6 +118,8 @@ type DraftApi = Pick<Api, 'draft' | 'saveDraft'>;
 const sending = new Set<Promise<unknown>>();
 /** 開いているお題の図 */
 const open = new Set<DraftFile>();
+/** 同じお題を最後に扱ったもの。離れた画面の処理が遅れて終わったとき、新しい画面の図に触らないために見る */
+const latest = new Map<string, DraftFile>();
 
 /** お題1つの、描きかけの図 */
 export class DraftFile {
@@ -205,6 +207,7 @@ export class DraftFile {
     this.closed = false;
     open.add(this);
     this.api = api;
+    latest.set(this.id, this);
     const before = this.owner;
     if (before === null) this.flush();
     this.owner = owner;
@@ -228,6 +231,7 @@ export class DraftFile {
   sendOnce(api: DraftApi) {
     this.api = api;
     this.closed = true;
+    latest.set(this.id, this);
     return this.send();
   }
 
@@ -260,6 +264,8 @@ export class DraftFile {
     }
     // 待っている間に、もう一方を選ぶ画面になっていることがある
     if (this.other) return;
+    // もう離れた画面。送るものが無いか、開き直した画面が続きを引き受けていれば、何も書かない
+    if (this.closed && (!this.dirty || latest.get(this.id) !== this)) return;
     this.checkedAt = Date.now();
     const { todo, base } = compare(this.local, this.base, remote);
     if (todo === 'ask') {
