@@ -51,3 +51,12 @@
 | `vpce.png` | `NetworkingContentDelivery/VPCEndpoints.png` |
 | `vpn.png` | `NetworkingContentDelivery/SitetoSiteVPN.png` |
 | `dx.png` | `NetworkingContentDelivery/DirectConnect.png` |
+| `onprem.png` | `General/Traditionalserver.png` |
+| `tgw.png` | `NetworkingContentDelivery/TransitGateway.png` |
+| `datasync.png` | `MigrationModernization/DataSync.png` |
+| `secrets.png` | `SecurityIdentityCompliance/SecretsManager.png` |
+| `kms.png` | `SecurityIdentityCompliance/KeyManagementService.png` |
+| `spot.png` | `Compute/EC2SpotInstance.png` |
+| `glue.png` | `Analytics/Glue.png` |
+| `athena.png` | `Analytics/Athena.png` |
+| `redshift.png` | `Analytics/Redshift.png` |

@@ -1122,7 +1122,7 @@ describe('問題データ', () => {
 
   // ネットワークを考えさせるか、決めてあるものとして示すか。どちらでもないと、VPCの中か外かが分からないまま描くことになる
   it.each(cases)('%s: VPCの中に置くサービスを使うなら、前提のネットワークを示すか、枠を描いてもらう', (_, p) => {
-    const inVpc: NodeSelector = { anyOf: ['alb', 'ec2', 'ecs', 'rds', 'aurora', 'elasticache'].map((service) => ({ service })) };
+    const inVpc: NodeSelector = { anyOf: ['alb', 'ec2', 'spot', 'ecs', 'rds', 'aurora', 'elasticache', 'redshift'].map((service) => ({ service })) };
     const needed = p.modelAnswer.nodes.some((n) => matches(n, inVpc));
     const drawn = p.palette.includes('vpc');
     if (needed) expect(Boolean(p.network) !== drawn).toBe(true);

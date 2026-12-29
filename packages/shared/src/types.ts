@@ -5,6 +5,8 @@ export type Role =
   | 'in-memory-cache' | 'object-storage' | 'static-hosting' | 'auth' | 'queue' | 'pubsub'
   | 'monitoring' | 'stream' | 'stream-delivery' | 'event-bus' | 'device'
   | 'internet-gateway' | 'nat' | 'vpc-endpoint' | 'site-link'
+  | 'on-premises' | 'transit-gateway' | 'data-transfer' | 'secret-store' | 'encryption-key'
+  | 'spot' | 'etl' | 'query' | 'data-warehouse'
   | 'region' | 'vpc' | 'public-subnet' | 'private-subnet';
 
 export interface ServiceOption {
