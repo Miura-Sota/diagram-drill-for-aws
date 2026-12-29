@@ -1,5 +1,5 @@
 // 画面を実際に操作して確かめる。使い方は同じフォルダの SKILL.md。
-// Chrome を DevTools の通信（CDP）で直接動かすので、依存ライブラリは足していない。
+// Chrome を DevTools の通信（CDP）で直接動かすので、依存ライブラリは足していない（--browser webkit のときだけ Playwright を使う。webkit.mjs）。
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,9 +12,11 @@ import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { accountFlow, fakeBackend, toFakeCognito } from './account.mjs';
 import { checkLayouts, markDiffs, takePictures } from './layout.mjs';
+import { launchWebKit } from './webkit.mjs';
 
 const { values: args } = parseArgs({
   options: {
+    browser: { type: 'string', default: 'chrome' },
     view: { type: 'string', default: 'all' },
     problem: { type: 'string', default: 'static-site' },
     speed: { type: 'boolean', default: false },
@@ -150,9 +152,9 @@ async function launch(profile, allow) {
       waiting.set(id, { resolve, reject, method });
       socket.send(JSON.stringify({ id, method, params, sessionId }));
     });
+  const chromium = { send, listen: (f) => listeners.add(f) };
   return {
-    send,
-    listen: (f) => listeners.add(f),
+    openPage: (view) => chromePage(chromium, view),
     close: async () => {
       const gone = new Promise((r) => chrome.once('exit', r));
       await Promise.race([send('Browser.close').catch(() => {}), sleep(2000)]);
@@ -162,8 +164,8 @@ async function launch(profile, allow) {
   };
 }
 
-/** ページを1つ開き、人と同じ入力（マウスか指）で操作する道具を返す */
-async function openPage(browser, view, slow = 1) {
+/** ページを1つ開き、ブラウザごとに違う操作だけを返す（WebKit の分は webkit.mjs）。send は Chrome だけにある */
+async function chromePage(browser, view) {
   const { browserContextId } = await browser.send('Target.createBrowserContext');
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
@@ -189,6 +191,43 @@ async function openPage(browser, view, slow = 1) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   };
+  const point = (type, { x, y }) =>
+    view.touch
+      ? send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type], touchPoints: type === 'up' ? [] : [{ x, y }] })
+      : send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1 });
+  return {
+    errors,
+    send,
+    run,
+    press: async (at) => {
+      await point('down', at);
+      await point('up', at);
+    },
+    drag: async (from, to) => {
+      await point('down', from);
+      for (let i = 1; i <= 6; i++) await point('move', { x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 });
+      // 人と同じく、止めてから離す。動かしたまま離すと Chrome は「はじいた」とみなし、直後のタップを捨てる
+      await sleep(100);
+      await point('move', to);
+      await point('up', to);
+    },
+    undoKey: async () => {
+      for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 2 });
+    },
+    capture: async () => Buffer.from((await send('Page.captureScreenshot', { format: 'jpeg', quality: 70 })).data, 'base64'),
+    goto: (url) => send('Page.navigate', { url }),
+    reload: () => send('Page.reload'),
+    /** フォーカスのある欄に、文字を入れる */
+    type: (text) => send('Input.insertText', { text }),
+    /** これから開くページで、最初に動かす */
+    atStart: (fn) => send('Page.addScriptToEvaluateOnNewDocument', { source: `(${fn})()` }),
+  };
+}
+
+/** ページを1つ開き、人と同じ入力（マウスか指）で操作する道具を返す */
+async function openPage(browser, view, slow = 1) {
+  const page = await browser.openPage(view);
+  const { run } = page;
   /** 条件が成り立つまで待つ */
   const until = async (what, fn, ...params) => {
     const end = Date.now() + 5000 * slow;
@@ -201,11 +240,6 @@ async function openPage(browser, view, slow = 1) {
       await sleep(30);
     }
   };
-  const point = (type, { x, y }) =>
-    view.touch
-      ? send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type], touchPoints: type === 'up' ? [] : [{ x, y }] })
-      : send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1 });
-
   /** 見える位置まで動かして、本当に押せる場所か（何かに隠れていないか）を確かめてから押す */
   const tap = async (what, selector, text, block = 'center') => {
     const at = await run(
@@ -226,30 +260,15 @@ async function openPage(browser, view, slow = 1) {
       block,
     );
     if (at.error) throw new Fail(`${what}が${at.error}`);
-    await point('down', at);
-    await point('up', at);
-  };
-  const drag = async (from, to) => {
-    await point('down', from);
-    for (let i = 1; i <= 6; i++) await point('move', { x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 });
-    // 人と同じく、止めてから離す。動かしたまま離すと Chrome は「はじいた」とみなし、直後のタップを捨てる
-    await sleep(100);
-    await point('move', to);
-    await point('up', to);
+    await page.press(at);
   };
   const shot = async (file) => {
-    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+    const image = await page.capture();
     await mkdir(args.out, { recursive: true });
-    await writeFile(path.join(args.out, file), Buffer.from(data, 'base64'));
+    await writeFile(path.join(args.out, file), image);
     return path.join(args.out, file);
   };
-  const goto = (url) => send('Page.navigate', { url });
-  const reload = () => send('Page.reload');
-  /** フォーカスのある欄に、文字を入れる */
-  const type = (text) => send('Input.insertText', { text });
-  /** これから開くページで、最初に動かす */
-  const atStart = (fn) => send('Page.addScriptToEvaluateOnNewDocument', { source: `(${fn})()` });
-  return { send, run, until, tap, drag, shot, goto, reload, type, atStart, errors };
+  return { ...page, until, tap, shot };
 }
 
 // ---- 作図から採点まで ----
@@ -313,7 +332,7 @@ async function flow(page, view, url, shared, problem) {
   /** 1手戻す。PCはキー、スマホはボタンで */
   const undoOnce = async () => {
     if (view.touch) return page.tap('「元に戻す」', '.undo-controls [aria-label="元に戻す"]');
-    for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 2 });
+    return page.undoKey();
   };
   const grade = async (want) => {
     // ボタンが画面のいちばん下にあるとき（結果が隠れる位置）に押す
@@ -340,7 +359,7 @@ async function flow(page, view, url, shared, problem) {
     });
 
   await step('一覧が出る', async () => {
-    await page.send('Page.navigate', { url });
+    await page.goto(url);
     await page.until(`お題が${shared.PROBLEMS.length}問並ばない`, (n) => document.querySelectorAll('a.problem').length === n, shared.PROBLEMS.length);
     if (args.shots) await page.shot(`${problem.id}-${view.id}-1-list.jpg`);
     return `${shared.PROBLEMS.length}問`;
@@ -365,7 +384,7 @@ async function flow(page, view, url, shared, problem) {
       }, i, value);
     await page.tap('「まだ解いていないものだけ」', '.filters .option');
     await check('絞ったのに');
-    await page.send('Page.reload');
+    await page.reload();
     await check('読み込み直すと');
     await openProblem(page, problem);
     await page.run(() => history.back());
@@ -471,11 +490,11 @@ async function flow(page, view, url, shared, problem) {
   });
   await step('読み込み直しても、描いた図が残る', async () => {
     await sleep(400); // 図の保存は、手が止まって0.3秒後
-    await page.send('Page.reload');
+    await page.reload();
     await page.until('アイコンか矢印の数が変わった', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
   });
   await step('前の形のURL（/#/p/…）でも、同じお題が、描いた図のまま開く', async () => {
-    await page.send('Page.navigate', { url: `${url}#/p/${problem.id}` });
+    await page.goto(`${url}#/p/${problem.id}`);
     await page.until('URLか題名が、お題のものにならない', (id, t) => location.pathname === `/p/${id}` && !location.hash && document.title.startsWith(t) && document.querySelector('link[rel=canonical]')?.href.endsWith(`/p/${id}`), problem.id, problem.title);
     await page.until('アイコンか矢印の数が変わった', (ns, es, n, e) => document.querySelectorAll(ns).length === n && document.querySelectorAll(es).length === e, NODES, EDGES, nodes.length, edges.length);
   });
@@ -544,7 +563,7 @@ async function flow(page, view, url, shared, problem) {
 /** ログインした人の動きを、PCとスマホの2つの端末で確かめる（account.mjs） */
 async function account(shared) {
   const [pc, phone] = await Promise.all(['pc', 'phone'].map(async (id) => {
-    const page = await openPage(browser, VIEWS[id]);
+    const page = await openPage(browser, viewOf(id));
     await page.atStart(toFakeCognito);
     return page;
   }));
@@ -637,12 +656,18 @@ async function measure(page, view, url, shared) {
 
 // ---- 実行 ----
 
-const ids = args.view === 'all' ? Object.keys(VIEWS) : [args.view];
-if (!ids.every((id) => Object.hasOwn(VIEWS, id))) throw new Error('--view は pc / phone / all のどれか');
+if (!['chrome', 'webkit'].includes(args.browser)) throw new Error('--browser は chrome / webkit のどちらか');
+const webkit = args.browser === 'webkit';
+if (webkit && (args.speed || args.layout || args.pictures || args.live)) throw new Error('--browser webkit は、作図から採点までと、ログインした人の動きだけを試す');
+if (args.view !== 'all' && !Object.hasOwn(VIEWS, args.view)) throw new Error('--view は pc / phone / all のどれか');
+// WebKit は iPhone の代わりなので、作図から採点まではスマホの幅だけでよい
+const ids = args.view !== 'all' ? [args.view] : webkit ? ['phone'] : Object.keys(VIEWS);
 const live = args.live && new URL(args.live);
 if (live && live.protocol !== 'https:') throw new Error('--live には https:// で始まるアドレスを渡す');
 // ログインした人の動きは2つの端末を使うので、片方の幅だけのときは試さない。公開中のサイトには、だれとしてもログインしない
 const withAccount = !live && args.view === 'all' && !args.speed && !args.layout && !args.pictures;
+/** 試す幅。WebKit のスマホは、iPhone の大きさにする */
+const viewOf = (id) => ({ id, ...VIEWS[id], ...(webkit && id === 'phone' ? { name: 'iPhone', ...browser.phoneSize } : {}) });
 const mark = { ok: 'OK', ng: 'NG', skip: '--' };
 const work = await mkdtemp(path.join(tmpdir(), 'verify-'));
 let site;
@@ -701,11 +726,11 @@ async function showFlow(shared) {
   const problems = args.problem === 'all' ? shared.PROBLEMS : [shared.findProblem(args.problem)];
   if (!problems[0]) throw new Error(`お題がありません: ${args.problem}（${shared.PROBLEMS.map((p) => p.id).join(', ')}）`);
   const jobs = problems.flatMap((problem) => ids.map((id) => async () => {
-    const view = { id, ...VIEWS[id] };
+    const view = viewOf(id);
     const page = await openPage(browser, view, live ? 4 : 1);
-    return { title: `${view.name}（${view.width}×${view.height}） お題: ${problem.title}`, out: await flow(page, view, site.url, shared, problem) };
+    return { title: `${webkit ? 'WebKit・' : ''}${view.name}（${view.width}×${view.height}） お題: ${problem.title}`, out: await flow(page, view, site.url, shared, problem) };
   }));
-  if (withAccount) jobs.push(async () => ({ title: 'ログインした人（PCとスマホの2つの端末）', out: await account(shared) }));
+  if (withAccount) jobs.push(async () => ({ title: `${webkit ? 'WebKit・' : ''}ログインした人（PCとスマホの2つの端末）`, out: await account(shared) }));
   for (const { title, out } of await pool(4, jobs)) {
     const ng = out.filter((r) => r.state === 'ng').length;
     console.log(`\n■ ${title}`);
@@ -741,10 +766,10 @@ async function showLive() {
 
 try {
   if (live) await showLive();
-  const chrome = launch(path.join(work, 'profile'), live?.hostname);
-  chrome.catch(() => {});
+  const starting = webkit ? launchWebKit() : launch(path.join(work, 'profile'), live?.hostname);
+  starting.catch(() => {});
   const { shared, api } = await prepare(path.join(work, 'dist'), withAccount);
-  browser = await chrome;
+  browser = await starting;
   site = live ? { url: live.href, close: () => {} } : await serve(path.join(work, 'dist'), api && fakeBackend(api.createHandler, CLIENT_ID));
   if (args.speed) await showSpeed(shared);
   else if (args.layout) await showLayout(shared);

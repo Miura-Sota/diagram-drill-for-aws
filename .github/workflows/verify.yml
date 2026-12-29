@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # 変えたファイルを見分けるため、main 側の1つ前も取る
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -46,3 +48,20 @@ jobs:
       - name: Operate the screen
         shell: bash
         run: node .claude/skills/verify/verify.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # ブラウザを入れるのに時間がかかるので、画面か、確かめ方そのものを変えたPRだけで動かす（ほかは週1回の見回りが見る）
+      - name: 画面を変えたPRか
+        id: web
+        shell: bash
+        run: |
+          files=$(git diff --name-only HEAD^1 HEAD)
+          if grep -qE '^(apps/web/|\.claude/skills/verify/.*\.(mjs|sh)$|\.github/workflows/verify\.yml$)' <<< "$files"; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: WebKit を入れる
+        if: steps.web.outputs.changed == 'true'
+        run: .claude/skills/verify/install-webkit.sh
+
+      - name: iPhone の Safari に近いブラウザで操作する
+        if: steps.web.outputs.changed == 'true'
+        shell: bash
+        run: node .claude/skills/verify/verify.mjs --browser webkit | tee -a "$GITHUB_STEP_SUMMARY"
