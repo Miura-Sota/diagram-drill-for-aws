@@ -1,3 +1,5 @@
+import type { FieldId } from './fields';
+
 /** 役割（ロール）。採点はサービス名ではなく役割で行う */
 export type Role =
   | 'client' | 'dns' | 'cdn' | 'cache' | 'waf' | 'load-balancer' | 'api'
@@ -133,6 +135,8 @@ export interface Problem {
   id: string;
   title: string;
   difficulty: 1 | 2 | 3;
+  /** 分野（fields.ts）。一覧を絞るときに使う */
+  field: FieldId;
   /** 練習になること。一覧で選ぶ手がかりにするので、短い一言で書く（README の表と同じ文） */
   focus: string;
   scenario: string;

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-/** 画面の切り替え。URLの「?」の後ろは見ない（一覧の絞り込みなどで使えるように空けてある） */
+/** 画面の切り替え。URLの「?」の後ろは、一覧の絞り込み（filter.ts）だけに使う */
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 
@@ -13,9 +13,29 @@ function adoptOldUrl() {
   if (path) history.replaceState(null, '', path);
 }
 
+const currentPath = () => location.pathname.replace(/\/+$/, '') || '/';
+
+/**
+ * 最後に見ていた一覧の絞り込み（URLの「?」から後ろ）。履歴に付けておくので、読み込み直しても残る。ブラウザのほかの場所には保存しない
+ */
+function listSearch(): string {
+  if (currentPath() === '/') return location.search;
+  const list = (history.state as { list?: unknown } | null)?.list;
+  return typeof list === 'string' && list.startsWith('?') ? list : '';
+}
+
+/** 画面を切り替える。ほかの画面から一覧へ戻るときは、絞り込みも元に戻す（一覧の中で '/' を開いたときは、外す） */
 export function navigate(to: string) {
-  if (new URL(to, location.href).href === location.href) return;
-  history.pushState(null, '', to);
+  const list = listSearch();
+  const next = to === '/' && currentPath() !== '/' ? `/${list}` : to;
+  if (new URL(next, location.href).href === location.href) return;
+  history.pushState({ list }, '', next);
+  emit();
+}
+
+/** 一覧の絞り込みをURLに書く。条件を変えるたびに「戻る」が増えないよう、履歴は増やさない */
+export function replaceSearch(search: string) {
+  history.replaceState(history.state, '', `/${search}`);
   emit();
 }
 
@@ -51,4 +71,7 @@ const subscribe = (f: () => void) => {
 };
 
 /** いまのURLの、画面を決める部分。最後の「/」は、あってもなくても同じに扱う */
-export const usePath = () => useSyncExternalStore(subscribe, () => location.pathname.replace(/\/+$/, '') || '/');
+export const usePath = () => useSyncExternalStore(subscribe, currentPath);
+
+/** いまのURLの「?」から後ろ */
+export const useSearch = () => useSyncExternalStore(subscribe, () => location.search);

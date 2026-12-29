@@ -114,7 +114,7 @@ function onlyData(text, names) {
   return /^[\s{}[\](),:\w-]*$/.test(rest) && (rest.match(/[A-Za-z_]\w*/g) ?? []).every((name) => names.has(name));
 }
 const PROBLEM_WORDS = new Set(
-  ('id title difficulty focus scenario requirements palette checks label hint rule rules type target min option from all to via through reaches ' +
+  ('id title difficulty field focus scenario requirements palette checks label hint rule rules type target min option from all to via through reaches ' +
     'notReachableFrom avoiding role service anyOf modelAnswer modelAnswerNote reasons question answer points terms diagram PUBLISHER network nodes WEB_VPC placed in true false').split(' '),
 );
 const TEST_WORDS = new Set(['name', 'diagram', 'graphOf', 'fails']);

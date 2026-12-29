@@ -99,6 +99,18 @@ const click = (selector, text) => {
 };
 const clickAll = (selector) => document.querySelectorAll(selector).forEach((e) => e.click());
 
+/** 一覧を、難易度と「まだ解いていないものだけ」で絞る。React の選ぶ欄に、人が選んだのと同じように伝える */
+const filterList = (level) => async (page) => {
+  await page.run(() => void (location.hash = '#/'));
+  await page.until('一覧に絞る欄が出ない', has, '.filters select');
+  await page.run((level) => {
+    const select = document.querySelector('.filters select');
+    select.value = level;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('.filters input').click();
+  }, level);
+};
+
 /** 開いて確かめる画面。どれもログインしていない人の画面 */
 function screens(shared) {
   // 前の形のURL（#/…）でも開けることを、ここで合わせて確かめる
@@ -106,6 +118,7 @@ function screens(shared) {
   const long = 'とても長い題名でも崩れないか確かめるお題VeryLongUnbrokenTitleForLayoutCheck'.slice(0, 60);
   const list = [
     { name: '一覧', open: go('#/'), ready: 'a.problem' },
+    { name: '一覧（絞った所）', open: filterList('2'), ready: '.filter-result button' },
     { name: 'このアプリについて', open: go('#/about'), ready: '.about' },
     { name: '利用規約', open: go('#/terms'), ready: 'main.about a[href="/about"]' },
     { name: 'アカウント（ログイン前）', open: go('#/account'), ready: 'main h1' },

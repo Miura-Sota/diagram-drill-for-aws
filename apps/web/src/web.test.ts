@@ -435,7 +435,7 @@ describe('requestLeave', () => {
 
 describe('iPhone の自動拡大', () => {
   it('入力欄は16px以上（小さいと、触れたときに画面が拡大して戻らない）', () => {
-    for (const field of [/\.auth-dialog input \{[^}]*font-size: (\d+)px/, /\.reason textarea \{[^}]*font-size: (\d+)px/]) {
+    for (const field of [/\.auth-dialog input \{[^}]*font-size: (\d+)px/, /\.reason textarea \{[^}]*font-size: (\d+)px/, /\.filters select \{[^}]*font-size: (\d+)px/]) {
       expect(Number(field.exec(css)?.[1])).toBeGreaterThanOrEqual(16);
     }
     const html = renderToStaticMarkup(createElement(AuthDialog, { auth: {} as Auth, signUpOpen: true, onClose: () => {}, onSignedIn: () => {} }));

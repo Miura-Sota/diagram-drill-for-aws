@@ -333,6 +333,33 @@ async function flow(page, view, url, shared, problem) {
     const first = await page.run(() => document.querySelector('.first a.button')?.getAttribute('href'));
     if (!shared.PROBLEMS.some((p) => first?.endsWith(`/p/${p.id}`))) throw new Fail('案内のボタンが無いか、行き先のお題が無い');
   }, { keepGoing: true });
+  await step('一覧を絞ると数が合い、読み込み直しても、お題から戻っても同じになる', async () => {
+    const wanted = shared.PROBLEMS.filter((p) => p.difficulty === problem.difficulty && p.field === problem.field);
+    const same = (search, n, total) =>
+      location.pathname + location.search === search && document.querySelectorAll('.problem-list a[href^="/p/"]').length === n && document.querySelector('.filter-result p')?.textContent === `${total}問のうち${n}問`;
+    const search = `/?level=${problem.difficulty}&field=${problem.field}&unsolved=1`;
+    const check = (what) => page.until(`${what}、URL・お題・数のどれかが違う`, same, search, wanted.length, shared.PROBLEMS.length);
+    // 選ぶ欄の一覧は端末の部品で、ページの中からは押せないので、選んだ結果だけを伝える
+    for (const [i, value] of [String(problem.difficulty), problem.field].entries())
+      await page.run((i, value) => {
+        const select = document.querySelectorAll('.filters select')[i];
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }, i, value);
+    await page.tap('「まだ解いていないものだけ」', '.filters .option');
+    await check('絞ったのに');
+    await page.send('Page.reload');
+    await check('読み込み直すと');
+    await openProblem(page, problem);
+    await page.run(() => history.back());
+    await check('「戻る」で戻ると');
+    await openProblem(page, problem);
+    await page.tap('画面の上の題名', '.brand');
+    await check('題名で戻ると');
+    await page.tap('「条件を外す」', '.filter-result button');
+    await page.until('条件を外しても、全部のお題に戻らない', (n) => location.search === '' && document.querySelectorAll('a.problem').length === n, shared.PROBLEMS.length);
+    return `${wanted.length}問`;
+  });
   await step('お題を開く', () => openProblem(page, problem));
   await step('アイコンを置き、オプションを選ぶ', async () => {
     for (const [i, n] of frames.entries()) {
