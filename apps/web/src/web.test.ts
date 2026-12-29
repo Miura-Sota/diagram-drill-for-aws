@@ -9,6 +9,7 @@ import { bestOf, CustomStatus } from './App';
 import { Editor } from './components/Editor';
 import { About } from './components/About';
 import { AccountPage } from './components/AccountPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { ReasonReviewBody, Reasons } from './components/Reasons';
@@ -26,6 +27,18 @@ import indexHtml from '../index.html?raw';
 import readme from '../../../README.md?raw';
 
 const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/', userPoolId: 'ap-northeast-1_AbC123', userPoolClientId: 'abc123def' };
+
+describe('画面が真っ白にならないための備え', () => {
+  it('iPhone の Chrome に、文字の部品を差し替えさせない', () => {
+    expect(indexHtml).toContain('<meta name="chrome" content="nointentdetection" />');
+  });
+
+  it('アプリ全体でエラーが起きたら、読み込み直すボタンを出す', () => {
+    const boundary = new ErrorBoundary({ whole: true, children: null });
+    boundary.state = ErrorBoundary.getDerivedStateFromError(new Error('x'));
+    expect(renderToStaticMarkup(boundary.render())).toContain('読み込み直す</button>');
+  });
+});
 
 describe('退会したあとの画面', () => {
   it('退会して読み込み直した直後だけ、「退会しました」を出す', () => {
