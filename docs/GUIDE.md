@@ -15,17 +15,19 @@
 `npm test` は画面を動かさないので、作図から採点までは別に確かめる。Claude Code で `/verify` と頼むか、次を動かす（手順と、確かめられないことは `.claude/skills/verify/SKILL.md`）。
 
 ```bash
-node .claude/skills/verify/verify.mjs           # PCとスマホの幅で、お題を開く → 作図 → 採点 → 結果
+node .claude/skills/verify/verify.mjs           # PCとスマホの幅で、お題を開く → 作図 → 採点 → 結果。ログインした人の、図の引き継ぎも
 node .claude/skills/verify/verify.mjs --speed   # 一覧や採点の結果が出るまでの時間
 ```
 
 - PCに入っている Chrome を、ふだんとは別の空の状態で裏で動かす。足した依存ライブラリはない
-- 画面・採点・お題を変えるPRでは、GitHub Actions の「画面の確認」（`.github/workflows/verify.yml`）が同じものを自動で動かす
+- 画面（`apps/web/`）を変えるPRと週1回の見回りでは、iPhone の Safari に近い WebKit でも同じ操作をする。WebKit と、それを動かす Playwright は GitHub Actions の中だけに入れる（`.claude/skills/verify/install-webkit.sh`）
+- ログインした人の動きは、偽のログインで確かめる。`apps/api` のコードはそのまま動かし、Cognito と DynamoDB だけを手元でまねる（`.claude/skills/verify/account.mjs`）
+- 画面・API・採点・お題を変えるPRでは、GitHub Actions の「画面の確認」（`.github/workflows/verify.yml`）が同じものを自動で動かす
 - 画面（`apps/web/`）を変えるPRでは、「前と後の見比べ」（`.github/workflows/before-after.yml`）が、ログイン前のおもな画面をPCとスマホの幅で撮り、見た目が変わったものだけを1枚のページに並べる。PRのコメントのリンクから、スマホでも開ける（GitHub にログインしたブラウザで。14日で消える）。見比べに失敗したときは、コメントが「見比べられませんでした」に変わる。見るための材料なので、マージの条件にはしない
 - GitHub の実行環境には日本語フォントがないので、画面を開く前に Ubuntu 公式の `fonts-noto-cjk` を入れる（速さはその前に測る）。アプリには入らない
 - 速さの目標は、一覧が出るまで2秒、採点の結果が出るまで0.2秒、お題が開くまで0.3秒。`--speed` で、目標より遅いものに印が付く
 - 全部のお題・画面の崩れ・公開中のサイトは、下の「週1回の見回り」が見る
-- 本物の AWS でのログインと保存、iPhone の Safari での動きは確かめられないので、これまでどおり人が試す
+- 本物の AWS の設定や権限、新規登録・退会、本物の iPhone での動き（キーボードや共有の画面など）は確かめられないので、これまでどおり人が試す
 
 ## 週1回の見回り
 
@@ -34,6 +36,7 @@ node .claude/skills/verify/verify.mjs --speed   # 一覧や採点の結果が出
 | 見るもの | 失敗にする基準 |
 | --- | --- |
 | 全部のお題 | PCとスマホの幅で、模範解答を描いて満点にならない |
+| iPhone の Safari に近いブラウザ | WebKit で、作図から採点までと、ログインした人の図の引き継ぎができない |
 | 画面の崩れ | ログイン前のすべての画面を5つの幅（320〜1440px）で開いて、はみ出し・切れ・文字の重なり・押せないボタンがある |
 | 公開中のサイト | 開けない、守りの設定（CSP など）が外れている、お題のURLや共有の画像が開けない、作図から採点までができない |
 | 速さ | 公開中のサイトが、2回測って2回とも上の目標より遅い |

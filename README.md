@@ -46,7 +46,7 @@ npm run typecheck
 npm run build
 npm run synth        # テンプレートの生成のみ。AWS は変更しない
 
-node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図から採点までを通しで確認する
+node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図・採点・ログイン後の引き継ぎを通しで確認する
 ```
 
 ## 開発の流れ
@@ -55,7 +55,7 @@ node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図から採
 
 | 契機 | 自動で行うこと |
 | --- | --- |
-| プルリクエスト | テスト、Chrome での操作確認、Codex によるコードレビュー |
+| プルリクエスト | テスト、Chrome と WebKit（画面の変更時）での操作確認、Codex によるコードレビュー |
 | main へのマージ | テストと AWS へのデプロイ（OIDC による一時的な権限を使い、アクセスキーは発行しない） |
 | 毎週 | 全お題の模範解答、画面の崩れ、公開中のサイト、表示速度の確認。お題の追加 |
 
