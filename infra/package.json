@@ -4,5 +4,5 @@
   "private": true,
   "scripts": { "synth": "cdk synth --quiet", "bootstrap": "cdk bootstrap", "diff": "cdk diff", "deploy": "cdk deploy --all", "destroy": "cdk destroy --all", "test": "vitest run" },
   "dependencies": { "aws-cdk-lib": "^2.200.0", "constructs": "^10.4.0" },
-  "devDependencies": { "aws-cdk": "^2.1151.0", "esbuild": "^0.28.2", "tsx": "^4.20.0", "typescript": "^5.8.0", "@types/node": "^22.0.0", "vitest": "^5.1.2" }
+  "devDependencies": { "aws-cdk": "^2.1151.0", "esbuild": "^0.28.2", "tsx": "^4.20.0", "typescript": "^5.8.0", "@types/node": "^26.0.0", "vitest": "^5.1.2" }
 }

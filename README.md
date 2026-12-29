@@ -39,7 +39,7 @@ AWS構成図の作図を練習するWebアプリ。お題の要件に沿って�
 | `npm run destroy` | DynamoDB のテーブル、Cognito のユーザープール、S3 バケットは削除されずに残る |
 
 ```bash
-npm ci               # Node.js 22
+npm ci               # Node.js 26
 npm run dev          # http://localhost:5173
 npm test
 npm run typecheck
