@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Diagram, PracticeProblem, Problem, ScoreResult } from '@dojo/shared';
 import { ACCOUNT_LEAVING, scoreDiagram } from '@dojo/shared';
 import { ApiError } from '../api';
-import { useHistory, useLikelySignedIn, useReviewQuota, useWide } from '../hooks';
+import { DraftFile, hasOwn } from '../drafts';
+import { useHistory, useLikelySignedIn, useOwner, useReviewQuota, useWide } from '../hooks';
 import { useSession } from '../session';
-import { openDraft, sameContent, saveBest, saveDraft, saveGraded } from '../storage';
+import { openDraft, sameContent, saveBest } from '../storage';
 import { AiReview } from './AiReview';
+import { DraftNotice } from './DraftNotice';
 import { Editor } from './Editor';
 import { History } from './History';
 import { Reasons } from './Reasons';
@@ -15,11 +17,27 @@ import { edit, redo, startSteps, undo } from './undo';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'leaving';
 
+const BLANK: Diagram = { nodes: [], edges: [] };
+
+/**
+ * ログアウトしたり人が変わったりしたら、前の人の図を画面に残さないよう作り直す。
+ * 描いている途中でログインしたときは、図と採点の結果をそのまま使う（その人の図がこのブラウザに残っていれば、作り直して選んでもらう）
+ */
 export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
+  const owner = useOwner(problem.id);
+  const [shown, setShown] = useState({ owner, times: 0 });
+  if (shown.owner !== owner) {
+    const keep = shown.owner === null && owner !== null && !hasOwn(problem.id, owner);
+    setShown({ owner, times: keep ? shown.times : shown.times + 1 });
+  }
+  return <PracticeOf key={shown.times} problem={problem} owner={owner} />;
+}
+
+function PracticeOf({ problem, owner }: { problem: Problem | PracticeProblem; owner: string | null }) {
   // 自分のお題には、模範解答・理由の質問・AIレビュー・結果の保存がない
   const official = 'modelAnswer' in problem ? problem : null;
   const network = official?.network;
-  const [opened] = useState(() => openDraft(problem.id));
+  const [opened] = useState(() => openDraft(problem.id, owner));
   // 元に戻すための前の図は、保存しない（開き直すと、そこから先だけを戻せる）
   const [steps, setSteps] = useState(() => startSteps(opened.diagram));
   const diagram = steps.now;
@@ -39,22 +57,59 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   const history = useHistory(problem.id, Boolean(official));
   const quota = useReviewQuota(Boolean(official));
 
-  // ドラッグ中は毎フレーム変わるので、止まってから保存する
-  const latest = useRef(diagram);
-  latest.current = diagram;
+  // 図の保存（drafts.ts）。まずブラウザに残し、ログイン中はアカウントとも合わせる
+  const [file] = useState(() => new DraftFile(problem.id, owner));
+  const [, redraw] = useState(0);
+  // 開いただけの図は保存しない。採点が済んだ図を、白紙で上書きしないため
+  const kept = useRef(diagram);
+  // 下の connect が取り込む図より先に動かす。あとから動くと、取り込んだ図を開いたときの白紙で上書きする
+  const rendered = useRef(diagram);
+  useLayoutEffect(() => {
+    if (rendered.current === diagram) return;
+    rendered.current = diagram;
+    if (kept.current === diagram) return;
+    kept.current = diagram;
+    file.set(diagram);
+  }, [file, diagram]);
+  file.onChange = () => redraw((n) => n + 1);
+  file.onTake = (d) => {
+    // 開いたときと同じく、採点が済んだままの図は白紙から始める。すでに図が出ていれば、白紙に戻さずに替える
+    const next = d.graded && kept.current.nodes.length === 0 ? BLANK : d.diagram;
+    kept.current = next;
+    setSteps(startSteps(next));
+    if (d.graded) setPrevious(d.diagram);
+    setEditorKey((k) => k + 1);
+  };
+  const choose = (which: 'mine' | 'other') => {
+    const { other } = file;
+    file.choose(which);
+    if (which === 'mine' || !other) return;
+    // 選んだあとでも、「元に戻す」で前の図に戻せる
+    kept.current = other.diagram;
+    change(other.diagram);
+    if (other.graded) setPrevious(other.diagram);
+    setEditorKey((k) => k + 1);
+  };
+  const api = session.status === 'ready' && session.user ? session.api : null;
+  // 画面を出す前に、ログインする前の図を引き継ぐ
+  useLayoutEffect(() => {
+    if (api && owner) file.connect(api, owner);
+  }, [file, api, owner]);
+  // 間引いている間に画面を離れても最後の変更を失わないよう、離れるときにも保存する。スマホでは、閉じる前に裏に回ったことだけが分かる
   useEffect(() => {
-    const t = setTimeout(() => saveDraft(problem.id, diagram), 300);
-    return () => clearTimeout(t);
-  }, [problem.id, diagram]);
-  // 間引いている間に画面を離れても最後の変更を失わないよう、離れるときにも保存する
-  useEffect(() => {
-    const flush = () => saveDraft(problem.id, latest.current);
-    window.addEventListener('pagehide', flush);
-    return () => {
-      window.removeEventListener('pagehide', flush);
-      flush();
+    const leave = () => {
+      file.flush();
+      void file.send();
     };
-  }, [problem.id]);
+    const onVisible = () => (document.visibilityState === 'hidden' ? leave() : file.recheck());
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', onVisible);
+      file.close();
+    };
+  }, [file]);
 
   // 図を直しても、採点の結果は残す（理由を読みながら直せるように）。最初からやり直すときだけ消す。消した図は「元に戻す」で戻せるが、結果は戻らない
   const attempt = useRef(0);
@@ -69,7 +124,7 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
   const grade = async () => {
     const result = scoreDiagram(diagram, problem.checks);
     setGraded({ result, of: diagram });
-    saveGraded(problem.id, diagram);
+    file.grade(diagram);
     if (diagram.nodes.length > 0) setPrevious(diagram);
     // スマホでは結果が画面の下に隠れるので、見える位置まで動かす（見えていれば動かない）
     requestAnimationFrame(() => {
@@ -124,6 +179,8 @@ export function Practice({ problem }: { problem: Problem | PracticeProblem }) {
           </ul>
         </div>
       </section>
+
+      <DraftNotice other={file.other} status={file.status} given={network?.nodes} onChoose={choose} />
 
       {previous && diagram.nodes.length === 0 && (
         <p className="previous">

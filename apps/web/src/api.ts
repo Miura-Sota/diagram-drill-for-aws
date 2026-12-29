@@ -1,4 +1,4 @@
-import { parseCustomProblem, parseReasonReview, parseReview, parseReviewUsage, type CustomProblem, type Diagram, type ReasonReview, type Review, type ReviewUsage, type ScoreResult } from '@dojo/shared';
+import { parseCustomProblem, parseDraftVersion, parseReasonReview, parseReview, parseReviewUsage, type CustomProblem, type Diagram, type DraftVersion, type ReasonReview, type Review, type ReviewUsage, type ScoreResult } from '@dojo/shared';
 
 export interface Submission {
   problemId: string;
@@ -28,6 +28,10 @@ export interface Api {
   saveCustomProblem(problem: CustomProblem): Promise<void>;
   /** 無ければ何もしない */
   deleteCustomProblem(id: string): Promise<void>;
+  /** アカウントに保存した描きかけの図。無ければ null。owner と違う人に入れ替わっていたら失敗する（保存も同じ） */
+  draft(problemId: string, owner: string): Promise<DraftVersion | null>;
+  /** base は、もとにした版（初めてなら null）。ほかの端末が先に保存していたら code が draft_conflict の ApiError */
+  saveDraft(problemId: string, draft: DraftVersion, base: string | null, owner: string): Promise<void>;
 }
 
 export class ApiError extends Error {
@@ -99,10 +103,10 @@ export async function requestLeave(
   }
 }
 
-/** API Gateway（Cognito の IDトークンで認可）を呼ぶ */
-export function createApi(apiUrl: string, getToken: () => Promise<string | null>, fetchImpl: typeof fetch = fetch): Api {
-  const call = async (path: string, init: RequestInit = {}) => {
-    const token = await getToken();
+/** API Gateway（Cognito の IDトークンで認可）を呼ぶ。getToken は、owner を渡されたら、その人のものだけを返す */
+export function createApi(apiUrl: string, getToken: (owner?: string) => Promise<string | null>, fetchImpl: typeof fetch = fetch): Api {
+  const call = async (path: string, init: RequestInit = {}, owner?: string) => {
+    const token = await getToken(owner);
     if (!token) throw new ApiError(401, 'not signed in');
     const res = await fetchImpl(`${apiUrl}${path}`, {
       ...init,
@@ -157,6 +161,18 @@ export function createApi(apiUrl: string, getToken: () => Promise<string | null>
     },
     async deleteCustomProblem(id) {
       await call(`/custom-problems/${id}`, { method: 'DELETE' });
+    },
+    async draft(problemId, owner) {
+      const r = (await call(`/drafts/${problemId}`, {}, owner)) as { draft?: unknown };
+      if (r?.draft === null) return null;
+      // 読めなかったのを「まだ無い」と取り違えると、ほかの端末の図に上書きしようとしてしまう
+      const draft = parseDraftVersion(r?.draft);
+      if (!draft) throw new ApiError(502, 'unexpected response');
+      return draft;
+    },
+    async saveDraft(problemId, draft, base, owner) {
+      // keepalive: 画面を閉じるときに送り始めたものも、最後まで送る
+      await call(`/drafts/${problemId}`, { method: 'PUT', body: JSON.stringify({ ...draft, base }), keepalive: true }, owner);
     },
   };
 }

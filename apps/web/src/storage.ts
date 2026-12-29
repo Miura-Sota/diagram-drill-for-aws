@@ -1,9 +1,12 @@
 import { frameAround, normalizeDiagram, REASON_MAX, type Diagram } from '@dojo/shared';
 
-/** 描いている途中の図 */
-const draftKey = (problemId: string) => `dojo:draft:${problemId}`;
+/** だれの図か。ログイン中の人の図は名前を分け、ほかの人に出さない。owner は利用者の番号（ログインしていなければ null） */
+const OWNED = 'dojo:@';
+const place = (owner: string | null) => (owner ? `${OWNED}${owner}:` : 'dojo:');
+/** 描いている途中の図。ログイン中の人の分は、アカウントのどの版をもとにしたかも一緒に残す（drafts.ts） */
+export const draftKey = (problemId: string, owner: string | null = null) => `${place(owner)}draft:${problemId}`;
 /** 最後に採点した図 */
-const gradedKey = (problemId: string) => `dojo:graded:${problemId}`;
+export const gradedKey = (problemId: string, owner: string | null = null) => `${place(owner)}graded:${problemId}`;
 /** ログインせずに採点した最高点 */
 const bestKey = (problemId: string) => `dojo:best:${problemId}`;
 /** 「なぜ？」の練習で書いた答え */
@@ -29,6 +32,31 @@ export function write(key: string, value: unknown): boolean {
   }
 }
 
+/** prefix で始まる名前の、続きの部分 */
+export function storedKeys(prefix: string): string[] {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+  } catch {
+    return [];
+  }
+}
+
+export function removeKeys(keys: string[]) {
+  try {
+    for (const key of keys) localStorage.removeItem(key);
+  } catch {
+    /* 保存が止められているブラウザ。残っているものも無い */
+  }
+}
+
+/** 最後にログインしていた人の番号。ログインを確かめている間に、だれの図を出すかを決めるために使う */
+const LAST_USER = 'dojo:last-user';
+export const lastUser = () => read(LAST_USER, (v) => (typeof v === 'string' && v ? v : null));
+export function rememberUser(id: string | null) {
+  if (id) write(LAST_USER, id);
+  else removeKeys([LAST_USER]);
+}
+
 /** 位置と大きさを除いた中身。どの枠（VPCなど）の中にあるかは、採点に関わるので含める。外したオプションは、付けていないのと同じに扱う */
 const content = (d: Diagram) =>
   JSON.stringify([d.nodes.map((n) => [n.id, n.serviceId, frameAround(d, n)?.id, Object.keys(n.options ?? {}).filter((o) => n.options[o]).sort()]), d.edges.map((e) => [e.from, e.to])]);
@@ -36,13 +64,17 @@ const content = (d: Diagram) =>
 /** 採点に関わる中身が同じか。採点後にアイコンを動かしただけなら「同じ図」とみなす */
 export const sameContent = (a: Diagram, b: Diagram) => content(a) === content(b);
 
+export const readDraft = (problemId: string, owner: string | null = null) =>
+  read(draftKey(problemId, owner), (v) => normalizeDiagram(owner ? (v as { diagram?: unknown } | null)?.diagram : v));
+export const readGraded = (problemId: string, owner: string | null = null) => read(gradedKey(problemId, owner), normalizeDiagram);
+
 /**
  * お題を開いたときの図。採点が済んだままの図なら白紙から始め、previous で前回の図を呼び出せるようにする。
  * 採点前や、採点後に描き直している途中の図は、そのまま続きから開く
  */
-export function openDraft(problemId: string): { diagram: Diagram; previous: Diagram | null } {
-  const draft = read(draftKey(problemId), normalizeDiagram) ?? { nodes: [], edges: [] };
-  const previous = read(gradedKey(problemId), normalizeDiagram);
+export function openDraft(problemId: string, owner: string | null = null): { diagram: Diagram; previous: Diagram | null } {
+  const draft = readDraft(problemId, owner) ?? { nodes: [], edges: [] };
+  const previous = readGraded(problemId, owner);
   const graded = previous !== null && sameContent(draft, previous);
   return { diagram: graded ? { nodes: [], edges: [] } : draft, previous };
 }
@@ -52,8 +84,8 @@ export function saveDraft(problemId: string, d: Diagram) {
 }
 
 /** 採点した図を覚える。白紙の採点では、前回の図を消さない */
-export function saveGraded(problemId: string, d: Diagram) {
-  if (d.nodes.length > 0) write(gradedKey(problemId), d);
+export function saveGraded(problemId: string, d: Diagram, owner: string | null = null): boolean {
+  return d.nodes.length > 0 && write(gradedKey(problemId, owner), d);
 }
 
 const parseScore = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 100 ? v : null);
@@ -76,34 +108,21 @@ export function saveBest(problemId: string, score: number) {
 }
 
 /** このブラウザで、お題を解き始めたことがあるか。開いただけ（図が白紙）なら false */
-export function hasStarted(): boolean {
-  try {
-    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').some(
-      (k) => k.startsWith(bestKey('')) || ([draftKey(''), gradedKey('')].some((p) => k.startsWith(p)) && Boolean(read(k, normalizeDiagram)?.nodes.length)),
-    );
-  } catch {
-    return false;
-  }
+export function hasStarted(owner: string | null = null): boolean {
+  const drew = (who: string | null) =>
+    storedKeys(draftKey('', who)).some((id) => readDraft(id, who)?.nodes.length) || storedKeys(gradedKey('', who)).some((id) => readGraded(id, who)?.nodes.length);
+  return storedKeys(bestKey('')).length > 0 || drew(null) || (owner !== null && drew(owner));
 }
 
 /** お題ごと消すときに、描いた図も消す */
-export function removeDiagrams(problemId: string) {
-  try {
-    localStorage.removeItem(draftKey(problemId));
-    localStorage.removeItem(gradedKey(problemId));
-  } catch {
-    /* 残っても、どの画面からも開かれない */
-  }
+export function removeDiagrams(problemId: string, owner: string | null = null) {
+  removeKeys([draftKey(problemId, owner), gradedKey(problemId, owner)]);
 }
 
-/** このブラウザに保存したもの（図、点数、答え、自分のお題）をすべて消す。退会したときに使う */
-export function clearBrowserData() {
-  try {
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-    for (const key of keys) if (key?.startsWith('dojo:')) localStorage.removeItem(key);
-  } catch {
-    /* 保存が止められているブラウザ。残っているものも無い */
-  }
+/** このブラウザに保存したもの（図、点数、答え、自分のお題）をすべて消す。退会したときに使う。ほかの人の、まだ保存できていない図は残す */
+export function clearBrowserData(owner: string | null = null) {
+  const keys = storedKeys('').filter((k) => k.startsWith('dojo:'));
+  removeKeys(keys.filter((k) => !k.startsWith(OWNED) || (owner !== null && k.startsWith(place(owner)))));
 }
 
 /** 退会した直後の目印。読み込み直したあとに「退会しました」を1回だけ出すため、このタブの中だけに置く */

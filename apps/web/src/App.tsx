@@ -5,7 +5,9 @@ import { Account } from './components/Account';
 import { AccountPage } from './components/AccountPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomProblemForm } from './components/CustomProblemForm';
-import { useBestScores, useLikelySignedIn } from './hooks';
+import { useBestScores, useLikelySignedIn, useOwner } from './hooks';
+import { sendLeft } from './drafts';
+import { useSession } from './session';
 import { Filters } from './components/Filters';
 import { Practice } from './components/Practice';
 import { Terms } from './components/Terms';
@@ -102,7 +104,19 @@ export function App() {
   useScreen(path, mine?.title ?? (PAGES.find((p) => p.path === path) ?? PAGES[0]).title);
   // 一覧に出す最高点と、解き始めたことがあるか。問題画面から戻ったときに読み直す
   const { scores: saved, failed: savedFailed } = useBestScores(onList);
-  const [local, started] = useMemo(() => [readBests(PROBLEMS.map((p) => p.id)), hasStarted()] as const, [onList]);
+  const owner = useOwner();
+  const [local, started] = useMemo(() => [readBests(PROBLEMS.map((p) => p.id)), hasStarted(owner)] as const, [onList, owner]);
+  // アカウントに送れずに残っていた図を、一覧を開いたときに送る
+  const session = useSession();
+  const api = session.status === 'ready' && session.user ? session.api : null;
+  useEffect(() => {
+    if (!onList || !api || !owner) return;
+    let active = true;
+    void sendLeft(api, owner, () => active);
+    return () => {
+      active = false;
+    };
+  }, [onList, api, owner]);
 
   // 最高点と自分のお題は、一覧より遅れて届く。先に場所を空けておき、押そうとした行を動かさない
   const signedIn = useLikelySignedIn();

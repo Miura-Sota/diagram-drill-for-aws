@@ -4,6 +4,7 @@ import { DynamoDBDocumentClient, QueryCommand, TransactWriteCommand } from '@aws
 import { ACCOUNT_LEAVING, findProblem, scoreProblem } from '@dojo/shared';
 import { createCustomProblems } from './customProblems';
 import { cancelCodes, notLeft, type Send } from './db';
+import { createDrafts } from './drafts';
 import { json, readDiagramRequest, userPartition } from './http';
 
 const PAGE_SIZE = 50;
@@ -28,16 +29,19 @@ function decodeToken(token: string | undefined, userPk: string): Record<string, 
  * GET  /submissions?problemId=xxx&nextToken=yyy … 自分の提出履歴（新しい順、50件ずつ）
  * GET  /best-scores … 自分の問題ごとの最高点（まとめて全件）
  * /custom-problems … 自分で作ったお題（customProblems.ts）
+ * /drafts … 描きかけの図（drafts.ts）
  * テーブル: pk=USER#<sub>
  *   提出   sk=SUB#<problemId>#<ISO時刻>
  *   最高点 sk=BEST#<problemId>（提出のたびに、超えたときだけ上書きする）
  */
 export function createHandler(send: Send, table: string, now: () => Date = () => new Date()) {
   const customProblems = createCustomProblems(send, table);
+  const drafts = createDrafts(send, table, now);
   return async (event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyResultV2> => {
     const userPk = userPartition(event);
     if (!userPk) return json(401, { message: 'unauthorized' });
     if (event.routeKey.includes(' /custom-problems')) return customProblems(event, userPk);
+    if (event.routeKey.includes(' /drafts/')) return drafts(event, userPk);
 
     if (event.routeKey === 'POST /submissions') {
       const req = readDiagramRequest(event);

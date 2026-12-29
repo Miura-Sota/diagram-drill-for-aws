@@ -10,3 +10,4 @@ export * from './review';
 export * from './customProblem';
 export * from './signUp';
 export * from './account';
+export * from './draft';

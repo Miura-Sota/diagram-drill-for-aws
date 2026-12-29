@@ -72,3 +72,13 @@ describe('退会', () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 });
+
+describe('トークン', () => {
+  it('別のタブでほかの人に入れ替わっていたら、渡さない', async () => {
+    const token = { payload: { sub: 'me' }, toString: () => 'id-me' };
+    vi.mocked(fetchAuthSession).mockResolvedValue({ tokens: { accessToken: token, idToken: token } });
+    expect(await auth.idToken('other')).toBeNull();
+    expect(await auth.idToken('me')).toBe('id-me');
+    expect(await auth.idToken()).toBe('id-me');
+  });
+});

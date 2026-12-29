@@ -143,7 +143,7 @@ export function AuthDialog({ auth, signUpOpen, onClose, onSignedIn }: Props) {
     <dialog ref={ref} className="auth-dialog" onClose={onClose} aria-labelledby="auth-title">
       <form onSubmit={submit}>
         <h2 id="auth-title">{TITLES[mode]}</h2>
-        <p className="muted small">ログインすると、採点結果が保存されて履歴を見られます。</p>
+        <p className="muted small">ログインすると、採点の履歴を見られ、描きかけの図の続きをほかの端末でも描けます。</p>
         <label>
           メールアドレス
           <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={needsCode} />
