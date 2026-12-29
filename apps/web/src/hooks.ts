@@ -63,19 +63,21 @@ export function useHistory(problemId: string, active = true) {
   return { enabled: Boolean(api), items, loading, error, reload };
 }
 
-/** ログイン中のユーザーの問題ごとの最高点。まだ分からない間、読めなかったとき、active=false・未ログインの間は null（一覧は表示できる） */
-export function useBestScores(active: boolean): Map<string, number> | null {
+/**
+ * ログイン中のユーザーの問題ごとの最高点。まだ分からない間、読めなかったとき（failed）、active=false・未ログインの間、scores は null（一覧は表示できる）
+ */
+export function useBestScores(active: boolean): { scores: Map<string, number> | null; failed: boolean } {
   const session = useSession();
   const api = active && session.status === 'ready' && session.user ? session.api : null;
-  const [best, setBest] = useState<Map<string, number> | null>(null);
+  const [best, setBest] = useState<{ scores: Map<string, number> | null; failed: boolean }>({ scores: null, failed: false });
 
   useEffect(() => {
-    setBest(null);
+    setBest({ scores: null, failed: false });
     if (!api) return;
     let alive = true;
     api.bestScores().then(
-      (items) => alive && setBest(new Map(items.map((s) => [s.problemId, s.score]))),
-      () => {},
+      (items) => alive && setBest({ scores: new Map(items.map((s) => [s.problemId, s.score])), failed: false }),
+      () => alive && setBest({ scores: null, failed: true }),
     );
     return () => {
       alive = false;

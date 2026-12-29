@@ -6,21 +6,18 @@ import { AccountPage } from './components/AccountPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomProblemForm } from './components/CustomProblemForm';
 import { useBestScores, useLikelySignedIn } from './hooks';
+import { Filters } from './components/Filters';
 import { Practice } from './components/Practice';
 import { Terms } from './components/Terms';
+import { filterProblems, LEVELS, parseFilter, searchOf } from './filter';
 import { hasStarted, read, readBests, write } from './storage';
 import { fullTitle, pagesOf, problemPath } from './pages';
-import { usePath } from './router';
+import { replaceSearch, usePath, useSearch } from './router';
 import { ICON_CREDIT } from './serviceIcons';
 import { useCustomProblems, type CustomProblems } from './useCustomProblems';
 
-/** 難易度ごとにまとめる。お題のない難易度は出さない */
-const LEVELS = [1, 2, 3]
-  .map((difficulty) => ({ difficulty, problems: PROBLEMS.filter((p) => p.difficulty === difficulty) }))
-  .filter((l) => l.problems.length > 0);
-
 /** 初めての人にすすめるお題。いちばん易しい難易度の先頭 */
-const FIRST = LEVELS[0].problems[0];
+const FIRST = PROBLEMS.find((p) => p.difficulty === LEVELS[0])!;
 
 /**
  * 一覧に出す最高点。アカウントの点数を出し、ログイン前にこのブラウザで取った点のほうが高ければ、アカウントには無い点（unsaved）として出す。
@@ -104,13 +101,19 @@ export function App() {
   const onList = !problem && !about && !terms && !account && !editing && !waiting;
   useScreen(path, mine?.title ?? (PAGES.find((p) => p.path === path) ?? PAGES[0]).title);
   // 一覧に出す最高点と、解き始めたことがあるか。問題画面から戻ったときに読み直す
-  const saved = useBestScores(onList);
+  const { scores: saved, failed: savedFailed } = useBestScores(onList);
   const [local, started] = useMemo(() => [readBests(PROBLEMS.map((p) => p.id)), hasStarted()] as const, [onList]);
 
   // 最高点と自分のお題は、一覧より遅れて届く。先に場所を空けておき、押そうとした行を動かさない
   const signedIn = useLikelySignedIn();
   // まだ1問も解き始めていない人にだけ、最初の1問を案内する
   const beginner = !started && !(signedIn && saved && saved.size > 0);
+  // URLの条件で絞る。点数が分からない間は、出したお題があとから消えないよう、「まだ解いていないもの」を出さずに待つ
+  const filter = parseFilter(useSearch());
+  const scoresUnknown = signedIn && !saved;
+  const waitingScores = filter.unsolved && scoresUnknown && !savedFailed;
+  const shown = waitingScores ? [] : filterProblems(PROBLEMS, scoresUnknown ? { ...filter, unsolved: false } : filter, (id) => bestOf(id, signedIn, saved, local) !== null);
+  const levels = LEVELS.map((difficulty) => ({ difficulty, problems: shown.filter((p) => p.difficulty === difficulty) })).filter((l) => l.problems.length > 0);
   const hasMine = custom.items.length > 0 || custom.failed;
   const space = custom.loading && signedIn && !hasMine ? read(MINE_HEIGHT, parseHeight) : null;
   const mineRef = useRef<HTMLElement>(null);
@@ -182,7 +185,13 @@ export function App() {
               </div>
             </section>
           )}
-          {LEVELS.map(({ difficulty, problems }) => (
+          <Filters
+            filter={filter}
+            onChange={(f) => replaceSearch(searchOf(f))}
+            count={waitingScores ? null : shown.length}
+            scoresFailed={filter.unsolved && scoresUnknown && savedFailed}
+          />
+          {levels.map(({ difficulty, problems }) => (
             <section key={difficulty} className="level" aria-labelledby={`level-${difficulty}`}>
               <div className="level-head">
                 <h2 id={`level-${difficulty}`}>難易度{difficulty}</h2>
