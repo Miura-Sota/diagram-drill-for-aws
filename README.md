@@ -46,7 +46,7 @@ npm run typecheck
 npm run build
 npm run synth        # テンプレートの生成のみ。AWS は変更しない
 
-node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図から採点までを通しで確認する
+node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図・採点・ログイン後の引き継ぎを通しで確認する
 ```
 
 ## 開発の流れ

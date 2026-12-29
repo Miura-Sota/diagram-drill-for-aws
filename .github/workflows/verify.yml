@@ -1,11 +1,12 @@
 name: 画面の確認
 
-# 画面を実際に操作して、作図から採点までを PC とスマホの幅で確かめ、速さも測る（.claude/skills/verify）。
-# AWS には触らない
+# 画面を実際に操作して、作図から採点までと、ログインした人の図の引き継ぎを PC とスマホの幅で確かめ、速さも測る
+#（.claude/skills/verify）。AWS には触らない（API は、apps/api のコードを手元で動かす）
 on:
   pull_request:
     paths:
       - 'apps/web/**'
+      - 'apps/api/**'
       - 'packages/shared/**'
       - '.claude/skills/verify/**'
       - '.github/workflows/verify.yml'
