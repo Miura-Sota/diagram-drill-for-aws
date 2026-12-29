@@ -46,7 +46,7 @@ export function AccountPage() {
       await auth.leave(user.email);
       clearBrowserData();
       markJustLeft();
-      // その場で書き換えると、iPhone で画面が真っ白のまま残ることがあった。読み込み直して「退会しました」を上から出す
+      // 読み込み直して、前の人の情報を画面のどこにも残さずに「退会しました」を出す
       window.scrollTo(0, 0);
       location.reload();
     } catch (e) {
