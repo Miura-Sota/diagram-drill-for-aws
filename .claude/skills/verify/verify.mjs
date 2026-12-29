@@ -80,7 +80,10 @@ const CLIENT_ID = 'verify000';
 /** 公開サイトと同じく圧縮して配る。backend（まねた API と Cognito）が無ければ、だれもログインできない */
 async function serve(dir, backend) {
   const cache = new Map();
+  let counted = 0;
   const server = createHttp(async (req, res) => {
+    // 自動テストの分は、お題ごとの人数に入れない（apps/web/src/counts.ts）
+    if (req.url === '/api/counts') counted++;
     if (backend && /^\/(api\/|cognito$)/.test(req.url)) return backend(req, res);
     try {
       const name = decodeURIComponent(pageUrl({ request: { uri: new URL(req.url, 'http://x').pathname } }).uri);
@@ -100,7 +103,7 @@ async function serve(dir, backend) {
     }
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://localhost:${server.address().port}/`, close: () => server.close() };
+  return { url: `http://localhost:${server.address().port}/`, counted: () => counted, close: () => server.close() };
 }
 
 // ---- ブラウザ ----
@@ -800,6 +803,10 @@ try {
   else if (args.layout) await showLayout(shared);
   else if (args.pictures) await savePictures(shared);
   else await showFlow(shared);
+  if (site.counted?.()) {
+    console.log(`\nNG 自動テストの閲覧を、お題ごとの人数に${site.counted()}回送った`);
+    failed++;
+  }
   if (!args.pictures && (!args.speed || args.strict)) console.log(failed ? `\n失敗 ${failed}件` : '\nすべてOK');
   if (args.shots) console.log(`画面の写真: ${args.out}`);
 } catch (e) {

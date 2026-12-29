@@ -10,6 +10,8 @@ import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as events from 'aws-cdk-lib/aws-events';
+import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { LambdaAction, SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as pricingplanmanager from 'aws-cdk-lib/aws-pricingplanmanager';
@@ -53,11 +55,14 @@ const SIGNUP_DAILY_LIMIT = 40;
 /** 新規登録の受付だけの流量の上限（1秒あたり）。ログインなしで呼べるので、ほかの API とは別に、低く抑える */
 const SIGNUP_THROTTLE = { rateLimit: 1, burstLimit: 3 };
 
+/** お題ごとの人数の受付だけの流量の上限（1秒あたり）。ログインなしで呼べるので、連打されても、保存などの分を使わせない */
+const COUNTS_THROTTLE = { rateLimit: 1, burstLimit: 5 };
+
 /** 退会だけの流量の上限（1秒あたり）。1回に最長5秒ほどかかるので、連打されても Lambda の同時実行（10のことがある）を使い切らせない */
 const LEAVE_THROTTLE = { rateLimit: 1, burstLimit: 2 };
 
 /**
- * API全体の流量の上限（1秒あたり。新規登録の受付と退会は別枠）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
+ * API全体の流量の上限（1秒あたり。新規登録の受付、お題ごとの人数、退会は別枠）。誰でも登録できるので、乱用されても費用がここで頭打ちになる。
  * 利用者が増えて 429 が出るようになったら上げる
  */
 const API_THROTTLE = { rateLimit: 5, burstLimit: 20 };
@@ -327,11 +332,12 @@ export class DojoStack extends Stack {
       });
     }
 
+    const siteOrigin = `https://${distribution.distributionDomainName}`;
     const httpApi = new apigw.HttpApi(this, 'HttpApi', {
       // スロットリングを付けるため、既定ステージは自前で作る
       createDefaultStage: false,
       corsPreflight: {
-        allowOrigins: [`https://${distribution.distributionDomainName}`, 'http://localhost:5173'],
+        allowOrigins: [siteOrigin, 'http://localhost:5173'],
         allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
         allowHeaders: ['Authorization', 'Content-Type'],
       },
@@ -344,7 +350,7 @@ export class DojoStack extends Stack {
     const authorizer = new HttpJwtAuthorizer('CognitoAuthorizer', userPool.userPoolProviderUrl, {
       jwtAudience: [client.userPoolClientId],
     });
-    // ここだけはログインなしで呼べる（登録する前の人が使うため）
+    // ログインなしで呼べるのは、ここ（登録する前の人が使う）と、下の /counts だけ
     const [signUpRoute] = httpApi.addRoutes({
       path: '/signup',
       methods: [apigw.HttpMethod.POST],
@@ -389,13 +395,43 @@ export class DojoStack extends Stack {
       integration: new HttpLambdaIntegration('LeaveIntegration', leaveFn),
       authorizer,
     });
+    // --- お題ごとの人数 ---
+    // 触れるのは人数の行だけ。利用者のデータは、読むことも書くこともできない
+    const onCounts = (action: string) =>
+      new iam.PolicyStatement({
+        actions: [action],
+        resources: [table.tableArn],
+        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['COUNTS'] } },
+      });
+    const countsFn = new NodejsFunction(this, 'CountsFn', {
+      entry: path.join(root, 'apps/api/src/counts.ts'),
+      runtime: NODE,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(5),
+      environment: { TABLE_NAME: table.tableName, SITE_ORIGIN: siteOrigin },
+      logGroup: logGroup('CountsLogs'),
+      // 呼ばれるたびの記録は残さず、失敗だけを残す（ログの費用を抑えるため）
+      loggingFormat: lambda.LoggingFormat.JSON,
+      systemLogLevelV2: lambda.SystemLogLevel.WARN,
+      applicationLogLevelV2: lambda.ApplicationLogLevel.WARN,
+      bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
+      depsLockFilePath: path.join(root, 'package-lock.json'),
+    });
+    countsFn.addToRolePolicy(onCounts('dynamodb:UpdateItem'));
+    const [countsRoute] = httpApi.addRoutes({
+      path: '/counts',
+      methods: [apigw.HttpMethod.POST],
+      integration: new HttpLambdaIntegration('CountsIntegration', countsFn),
+    });
     // 窓口ごとの上限は CDK の部品にないので、CloudFormation の項目に直接書く。先に窓口ができていないと失敗する
     const cfnStage = stage.node.defaultChild as apigw.CfnStage;
     cfnStage.routeSettings = {
       'POST /signup': { ThrottlingRateLimit: SIGNUP_THROTTLE.rateLimit, ThrottlingBurstLimit: SIGNUP_THROTTLE.burstLimit },
+      'POST /counts': { ThrottlingRateLimit: COUNTS_THROTTLE.rateLimit, ThrottlingBurstLimit: COUNTS_THROTTLE.burstLimit },
       'DELETE /account': { ThrottlingRateLimit: LEAVE_THROTTLE.rateLimit, ThrottlingBurstLimit: LEAVE_THROTTLE.burstLimit },
     };
-    stage.node.addDependency(signUpRoute, leaveRoute);
+    stage.node.addDependency(signUpRoute, countsRoute, leaveRoute);
 
     // --- AIレビュー ---
     if (aiReview !== 'none') {
@@ -518,6 +554,26 @@ export class DojoStack extends Stack {
       );
     }
 
+    // --- お題ごとの人数のメール ---
+    if (topic) {
+      const reportFn = new NodejsFunction(this, 'CountsReportFn', {
+        entry: path.join(root, 'apps/api/src/countsReport.ts'),
+        runtime: NODE,
+        architecture: lambda.Architecture.ARM_64,
+        memorySize: 256,
+        timeout: Duration.seconds(30),
+        environment: { TABLE_NAME: table.tableName, TOPIC_ARN: topic.topicArn },
+        logGroup: logGroup('CountsReportLogs'),
+        onFailure: new SnsDestination(topic),
+        bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
+        depsLockFilePath: path.join(root, 'package-lock.json'),
+      });
+      reportFn.addToRolePolicy(onCounts('dynamodb:Query'));
+      topic.grantPublish(reportFn);
+      // 毎週月曜 9:00（日本時間）
+      new events.Rule(this, 'CountsReportSchedule', { schedule: events.Schedule.cron({ minute: '0', hour: '0', weekDay: 'MON' }), targets: [new LambdaFunction(reportFn)] });
+    }
+
     // --- 画面の配信 ---
     // `npm run build` 済みなら apps/web/dist と、接続先を書いた config.json を S3 に置く。
     // 接続先はビルド時に埋め込まず実行時に読むので、スタックの値が変わっても画面を作り直す必要がない
@@ -563,6 +619,6 @@ export class DojoStack extends Stack {
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new CfnOutput(this, 'UserPoolClientId', { value: client.userPoolClientId });
     new CfnOutput(this, 'SiteBucketName', { value: site.bucketName });
-    new CfnOutput(this, 'SiteUrl', { value: `https://${distribution.distributionDomainName}` });
+    new CfnOutput(this, 'SiteUrl', { value: siteOrigin });
   }
 }

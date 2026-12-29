@@ -8,7 +8,7 @@ export type Session =
   | { status: 'loading' }
   /** バックエンド未設定。ローカルだけで動く */
   | { status: 'local' }
-  | { status: 'ready'; auth: Auth; api: Api; aiReview: boolean; signUp: boolean; user: User | null; refresh: () => Promise<void> };
+  | { status: 'ready'; auth: Auth; api: Api; apiUrl: string; aiReview: boolean; signUp: boolean; user: User | null; refresh: () => Promise<void> };
 
 /** だれがログインしているかが分かった。ログインする前に書いた答えは、この人のものにする（ログアウトしたあと、次の人に出さないため） */
 function signedInAs(user: User | null) {
@@ -19,7 +19,7 @@ function signedInAs(user: User | null) {
 const Ctx = createContext<Session>({ status: 'loading' });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [base, setBase] = useState<{ auth: Auth; api: Api; aiReview: boolean; signUp: boolean } | null | undefined>(undefined);
+  const [base, setBase] = useState<{ auth: Auth; api: Api; apiUrl: string; aiReview: boolean; signUp: boolean } | null | undefined>(undefined);
   const [user, setUser] = useState<User | null>(null);
   // ログインを確かめている間は、最後にログインしていた人の画面を出す（useOwner）。お題を出す前に、答えもその人のものにしておく
   useState(() => {
@@ -41,7 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!alive) return;
         signedInAs(u);
         setUser(u);
-        setBase({ auth, api, aiReview: cfg.aiReview, signUp: cfg.signUp });
+        setBase({ auth, api, apiUrl: cfg.apiUrl, aiReview: cfg.aiReview, signUp: cfg.signUp });
       } catch {
         if (alive) setBase(null);
       }

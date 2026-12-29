@@ -63,11 +63,12 @@ describe('請求の歯止め', () => {
     expect(ids('open')).toEqual(ids('closed'));
   });
 
-  it('新規登録の受付と退会には、ほかの API とは別の低い流量の上限がある。窓口ができてから設定する', () => {
+  it('新規登録の受付・お題ごとの人数・退会には、ほかの API とは別の低い流量の上限がある。窓口ができてから設定する', () => {
     const t = synth();
     const [stage] = Object.values(t.findResources('AWS::ApiGatewayV2::Stage'));
     expect(stage.Properties.RouteSettings).toEqual({
       'POST /signup': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 3 },
+      'POST /counts': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
       'DELETE /account': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
     });
     for (const RouteKey of Object.keys(stage.Properties.RouteSettings)) {
@@ -178,6 +179,27 @@ describe('請求の歯止め', () => {
     expect((read + save) * stop.Properties.Period).toBeLessThan(stop.Properties.Threshold);
   });
 
+  it('お題ごとの人数を受け取る・知らせる Lambda は、人数の行だけに触れる。知らせるのは週1回、同じ宛先に', () => {
+    const t = synth({ alertEmail: 'a@example.com' });
+    const [table] = Object.keys(t.findResources('AWS::DynamoDB::GlobalTable'));
+    const [topic] = Object.keys(t.findResources('AWS::SNS::Topic'));
+    const only = (Action: string) => ({
+      Action, Effect: 'Allow', Resource: { 'Fn::GetAtt': [table, 'Arn'] },
+      Condition: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['COUNTS'] } },
+    });
+    const find = (name: string) => Object.entries(t.findResources('AWS::Lambda::Function')).filter(([id]) => id.startsWith(name))[0];
+    const [, counts] = find('CountsFn');
+    expect(statementsOf(t, counts)).toEqual([only('dynamodb:UpdateItem')]);
+    expect(counts.Properties.LoggingConfig).toMatchObject({ LogFormat: 'JSON', SystemLogLevel: 'WARN' });
+
+    const [reportId, report] = find('CountsReportFn');
+    const statements = statementsOf(t, report);
+    expect(statements).toContainEqual(only('dynamodb:Query'));
+    for (const s of statements.filter((s) => s.Action !== 'dynamodb:Query')) expect(s).toMatchObject({ Action: 'sns:Publish', Resource: { Ref: topic } });
+    t.hasResourceProperties('AWS::Events::Rule', { ScheduleExpression: 'cron(0 0 ? * MON *)', Targets: [Match.objectLike({ Arn: { 'Fn::GetAtt': [reportId, 'Arn'] } })] });
+    synth().resourceCountIs('AWS::Events::Rule', 0);
+  });
+
   it('部品の名前に、メールの宛先が入らない（公開の記録に出るため）', () => {
     const ids = Object.keys(synth({ alertEmail: 'someone@example.com' }).toJSON().Resources);
     expect(ids.filter((id) => /someone/i.test(id))).toEqual([]);
@@ -240,11 +262,11 @@ describe('画面の配信', () => {
 });
 
 describe('API', () => {
-  it('新規登録の受付のほかは、どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
+  it('新規登録の受付とお題ごとの人数のほかは、どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
     const t = synth({ aiReview: 'mock' });
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties);
     expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}', 'GET /drafts/{id}', 'PUT /drafts/{id}', 'DELETE /account']));
-    expect(routes.filter((r) => r.AuthorizationType !== 'JWT').map((r) => r.RouteKey)).toEqual(['POST /signup']);
+    expect(routes.filter((r) => r.AuthorizationType !== 'JWT').map((r) => r.RouteKey)).toEqual(['POST /signup', 'POST /counts']);
     const [api] = Object.values(t.findResources('AWS::ApiGatewayV2::Api'));
     const methods = new Set(routes.map((r) => r.RouteKey.split(' ')[0]));
     expect(api.Properties.CorsConfiguration.AllowMethods).toEqual(expect.arrayContaining([...methods]));

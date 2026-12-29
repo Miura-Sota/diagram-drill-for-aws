@@ -68,7 +68,7 @@
   <image x="596" y="417" width="46" height="46" xlink:href="../../apps/web/src/assets/aws-icons/lambda.png"/>
   <text x="654" y="447" font-weight="600">Lambda</text>
   <path d="M585 474H845M585 518H845M585 562H845" stroke="#d9dee2" stroke-width="2"/>
-  <text x="602" y="503" font-size="17">新規登録</text>
+  <text x="602" y="503" font-size="17">新規登録・お題の人数</text>
   <text x="602" y="547" font-size="17">提出・履歴・自作のお題</text>
   <text x="602" y="591" font-size="17">退会</text>
   <rect x="594" y="606" width="242" height="44" rx="4" fill="#fff" stroke="#8a949d" stroke-dasharray="5 4"/>
