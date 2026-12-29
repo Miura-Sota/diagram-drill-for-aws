@@ -23,6 +23,8 @@ import type { Construct } from 'constructs';
 import type { DeploySettings } from './settings.js';
 
 const root = path.join(__dirname, '..', '..');
+/** すべての Lambda の Node.js の版。上げるときは、.github/workflows の node-version と @types/node もそろえる */
+const NODE = lambda.Runtime.NODEJS_26_X;
 
 /**
  * AIレビューの1日の上限回数。変えるときはここだけ直す（画面の「あと○回」はAPIの返す値を出す）。採点には回数制限をかけない
@@ -176,7 +178,7 @@ export class DojoStack extends Stack {
     // コンソールで自己登録を開けてしまったときに、登録の数を止める
     const preSignUpFn = new NodejsFunction(this, 'PreSignUpFn', {
       entry: path.join(root, 'apps/api/src/preSignUp.ts'),
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: NODE,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       // Cognito が待つのは5秒まで
@@ -197,7 +199,7 @@ export class DojoStack extends Stack {
       new logs.LogGroup(this, name, { retention: logs.RetentionDays.THREE_MONTHS, removalPolicy: RemovalPolicy.DESTROY });
     const submissionsFn = new NodejsFunction(this, 'SubmissionsFn', {
       entry: path.join(root, 'apps/api/src/submissions.ts'),
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: NODE,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       timeout: Duration.seconds(10),
@@ -214,7 +216,7 @@ export class DojoStack extends Stack {
     // --- 退会 ---
     const leaveFn = new NodejsFunction(this, 'LeaveFn', {
       entry: path.join(root, 'apps/api/src/leave.ts'),
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: NODE,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       // 消し続けるのは5秒まで（leave.ts の WORK_MS）。混んでいて待たされる分の余裕を持たせる
@@ -232,7 +234,7 @@ export class DojoStack extends Stack {
     // 閉じているときも作っておき、中で断る。開け閉めが設定の変更だけで済み、公開のたびに作ったり消したりしない
     const signUpFn = new NodejsFunction(this, 'SignUpFn', {
       entry: path.join(root, 'apps/api/src/signup.ts'),
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: NODE,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       timeout: Duration.seconds(15),
@@ -390,7 +392,7 @@ export class DojoStack extends Stack {
       }
       const reviewsFn = new NodejsFunction(this, 'ReviewsFn', {
         entry: path.join(root, 'apps/api/src/reviews.ts'),
-        runtime: lambda.Runtime.NODEJS_22_X,
+        runtime: NODE,
         architecture: lambda.Architecture.ARM_64,
         memorySize: 256,
         // API Gateway の上限が30秒。AIの待ち時間（REVIEW_TIMEOUT_MS）＋回数を戻す時間より長くする
