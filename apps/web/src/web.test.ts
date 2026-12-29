@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { findProblem, frameAround, PROBLEMS, scoreProblem, SERVICES, type Diagram, type ReasonReview } from '@dojo/shared';
+import { findProblem, findService, frameAround, PROBLEMS, scoreProblem, SERVICES, type Diagram, type ReasonReview } from '@dojo/shared';
 import { ApiError, createApi, requestLeave, requestSignUp, type Api } from './api';
 import type { Auth } from './auth';
 import { authErrorMessage, leaveErrorMessage } from './authErrors';
@@ -16,7 +16,8 @@ import { ReasonReviewBody, Reasons } from './components/Reasons';
 import { Practice } from './components/Practice';
 import { Result } from './components/Result';
 import { remainingText, reviewErrorMessage, type ReviewQuota } from './hooks';
-import { clampView, fitView, frameSpot, freeSpot, IDENTITY, isVisible, pickTarget, toWorld, viewWith } from './components/view';
+import { itemNames } from './components/names';
+import { clampView, fitView, frameSpot, freeSpot, grab, IDENTITY, isVisible, moveItems, pickTarget, toWorld, viewWith } from './components/view';
 import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
 import { Terms } from './components/Terms';
@@ -618,6 +619,34 @@ describe('pickTarget', () => {
     // 枠からは矢印を引けない。大きさは変えられる
     expect(at(550, 150)).toBe('node:v');
     expect(at(550, 350, false, 'v')).toBe('resize:v');
+  });
+});
+
+describe('ドラッグしない操作', () => {
+  const at = (id: string, serviceId: string, x: number, y: number, w = 120, h = 64, options = {}) => ({ id, serviceId, x, y, w, h, options });
+  const nodes = [at('v', 'vpc', 100, 100, 600, 400), at('a', 'ec2', 200, 200), at('b', 'ec2', 0, 0), at('d', 'rds', 400, 200, 120, 64, { [findService('rds')!.options[0]!.id]: true })];
+  const diagram = { nodes, edges: [{ id: 'e', from: 'a', to: 'd' }] };
+
+  it('枠は中のものと一緒に動き、端まで来たら全部が止まる', () => {
+    const moved = moveItems(nodes, grab(nodes, nodes[0]!), -300, 20);
+    expect(moved.map((n) => [n.x, n.y])).toEqual([[0, 120], [100, 220], [0, 0], [300, 220]]);
+    expect(moveItems(nodes, grab(nodes, nodes[1]!), 10, -500).map((n) => [n.x, n.y])).toEqual([[100, 100], [210, 0], [0, 0], [400, 200]]);
+  });
+
+  it('同じサービスが2つあっても、読み上げの名前で区別できる', () => {
+    const { labels } = itemNames(diagram);
+    const [ec2, rds, vpc] = ['ec2', 'rds', 'vpc'].map((id) => findService(id)!.short);
+    expect(labels.get('v')).toBe(`${vpc}の枠`);
+    expect(labels.get('a')).toBe(`${ec2}（1つ目）、${vpc}の中`);
+    expect(labels.get('b')).toBe(`${ec2}（2つ目）`);
+    expect(labels.get('d')).toBe(`${rds}、${findService('rds')!.options[0]!.label}、${vpc}の中`);
+    expect(labels.get('e')).toBe(`${ec2}（1つ目）から${rds}への矢印`);
+  });
+
+  it('編集中の図だけ、中のものをキーボードで選べる', () => {
+    const html = (readOnly: boolean) => renderToStaticMarkup(createElement(Editor, { diagram, readOnly }));
+    expect(html(false).match(/data-item=/g)).toHaveLength(5);
+    expect(html(true)).not.toMatch(/data-item=|tabindex/i);
   });
 });
 

@@ -48,6 +48,7 @@ async function openPage(browser, view, device) {
       await page.mouse.move(to.x, to.y, { steps: 6 });
       await page.mouse.up();
     },
+    key: (key, shift = false) => page.keyboard.press(shift ? `Shift+${key}` : key),
     undoKey: () => page.keyboard.press('Control+z'),
     capture: () => page.screenshot({ type: 'jpeg', quality: 70 }),
     goto: (url) => page.goto(url, { waitUntil: 'commit' }),
