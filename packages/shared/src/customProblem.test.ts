@@ -133,8 +133,30 @@ describe('自分のお題の採点項目', () => {
     expect(failed(office())).toEqual([]);
     expect(failed(office([['o', 'app']]))).toEqual(['site-link-only']);
     expect(failed(office([['vpn', 'app']]))).toEqual(['transit']);
+    // VPCどうしの接続も同じ。同じVPCの中は、直接つないでよい
+    const vpcs = (extra: [string, string][], framed = true) =>
+      graphOf(
+        [['a', 'vpc'], ['b', 'vpc'], ['e', 'eventbridge'], ['app', 'ec2', [], framed ? 'a' : undefined], ['own', 'rds', [], framed ? 'a' : undefined], ['tgw', 'tgw'], ['api', 'ec2', [], framed ? 'b' : undefined], ['db', 'rds', [], framed ? 'b' : undefined]],
+        [['e', 'app'], ['app', 'tgw'], ['tgw', 'api'], ['api', 'db'], ...extra],
+      );
+    for (const framed of [true, false]) {
+      expect(passes(vpcs([['app', 'own']], framed), 'transit')).toBe(true);
+      expect(passes(vpcs([['app', 'api']], framed), 'transit')).toBe(false);
+    }
+    expect(passes(vpcs([['app', 'db']]), 'transit')).toBe(false);
     // 社内のサーバーではなく、AWSの処理からデータを移している
     expect(passes(graphOf([['e', 'eventbridge'], ['f', 'lambda'], ['ds', 'datasync'], ['s3', 's3'], ['o', 'onprem']], [['e', 'f'], ['f', 'ds'], ['ds', 's3']]), 'data-transfer')).toBe(false);
+  });
+
+  it('エンドポイント: Lambdaは、VPCの外で動くことが多いので、直接つないでも通してもこの項目には関わらない', () => {
+    const web = vpcWeb();
+    const f = graphOf([['f', 'lambda']], []).nodes;
+    expect(passes({ nodes: [...web.nodes, ...f], edges: [...web.edges, { id: 'x', from: 'alb', to: 'f' }, { id: 'y', from: 'f', to: 's3' }] }, 'endpoint')).toBe(true);
+    const lambda = graphOf([['u', 'user'], ['f', 'lambda'], ['v', 'vpce'], ['s3', 's3']], [['u', 'f'], ['f', 'v'], ['v', 's3']]);
+    expect(passes(lambda, 'endpoint')).toBe(false);
+    expect(canCheck(check('endpoint').rule, ['user', 'lambda', 'vpce', 's3'])).toBe(false);
+    expect(canCheck(check('endpoint').rule, ['user', 'ec2', 'vpce', 's3'])).toBe(true);
+    expect(canCheck(check('etl').rule, ['user', 'glue'])).toBe(false);
   });
 
   it('鍵と分析: 入口やデータとつながっていない飾りでは合格しない', () => {
@@ -143,6 +165,9 @@ describe('自分のお題の採点項目', () => {
       [['f', 'sec'], ['s3', 'k'], ['g', 'r'], ['q', 's3'], ['u', 'r']],
     );
     expect(['secrets', 'encryption-key', 'etl', 'query', 'warehouse', 'spot'].filter((id) => passes(d, id))).toEqual([]);
+    // 入る矢印と出る矢印が、別々のアイコンに付いている
+    const split = graphOf([['s3', 's3'], ['g1', 'glue'], ['g2', 'glue'], ['out', 's3'], ['u', 'user'], ['q1', 'athena'], ['q2', 'athena']], [['s3', 'g1'], ['g2', 'out'], ['u', 'q1'], ['q2', 's3']]);
+    expect(['etl', 'query'].filter((id) => passes(split, id))).toEqual([]);
     // 利用者が鍵やシークレットを直接使う
     const direct = graphOf([['u', 'user'], ['sec', 'secrets'], ['k', 'kms']], [['u', 'sec'], ['u', 'k']]);
     expect(['secrets', 'encryption-key'].filter((id) => passes(direct, id))).toEqual([]);

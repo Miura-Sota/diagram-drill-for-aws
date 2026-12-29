@@ -1,4 +1,4 @@
-import { frameAround } from './frames';
+import { frameAround, vpcAround } from './frames';
 import { findService } from './services';
 import type { Check, CheckRule, Diagram, DiagramNode, NodeSelector, Problem, ScoreResult } from './types';
 
@@ -163,6 +163,23 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     }
     case 'noDirectEdge':
       return !d.edges.some((e) => matches(byId.get(e.from), rule.from) && matches(byId.get(e.to), rule.to));
+    case 'noBypass': {
+      const linked = (from: string, to: string) => adj.get(from)!.includes(to);
+      const middles = idsOf(rule.through);
+      return !d.edges.some((e) => {
+        const [from, to] = [byId.get(e.from), byId.get(e.to)];
+        if (!from || !to || !matches(from, rule.from) || !matches(to, rule.to)) return false;
+        const [a, b] = [vpcAround(d, from), vpcAround(d, to)];
+        return (a && b && a.id !== b.id) || middles.some((m) => linked(from.id, m) && linked(m, to.id));
+      });
+    }
+    case 'joined': {
+      const reached = rule.links.map(({ from }) => (from ? reachable(adj, idsOf(from)) : new Set<string>()));
+      return idsOf(rule.target).some((id) => {
+        const next = [...reachable(adj, [id])];
+        return rule.links.every(({ to }, i) => reached[i]!.has(id) || (to !== undefined && next.some((n) => matches(byId.get(n), to))));
+      });
+    }
     case 'placed': {
       const targets = placedTargets(d, rule);
       const place = rule.in;

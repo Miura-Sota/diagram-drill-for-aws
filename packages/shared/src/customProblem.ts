@@ -214,8 +214,9 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
       {
         id: 'endpoint',
         label: 'サーバーからS3などへの通信を、VPCエンドポイントに通している',
-        hint: '処理（EC2など）→VPCエンドポイント→S3など（VPCの外のサービス）の順につなぎましょう。サーバーやNATゲートウェイからの直接の矢印は外します',
-        rule: { type: 'allOf', rules: [path(START, COMPUTE, { role: 'vpc-endpoint' }, OUTSIDE_VPC), { type: 'noDirectEdge', from: { anyOf: [SERVER, NAT, IGW] }, to: OUTSIDE_VPC }] },
+        hint: 'サーバー（EC2やECS）→VPCエンドポイント→S3など（VPCの外のサービス）の順につなぎましょう。サーバーやNATゲートウェイからの直接の矢印は外します',
+        // 経路と、禁止する直接の矢印で、同じ SERVER を見る
+        rule: { type: 'allOf', rules: [path(START, SERVER, { role: 'vpc-endpoint' }, OUTSIDE_VPC), { type: 'noDirectEdge', from: { anyOf: [SERVER, NAT, IGW] }, to: OUTSIDE_VPC }] },
       },
     ],
   },
@@ -246,6 +247,7 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
             { type: 'anyOf', rules: [path(OFFICE, SITE_LINK, { role: 'transit-gateway' }, INSIDE), path(START, COMPUTE, { role: 'transit-gateway' }, INSIDE)] },
             // VPC（枠）には矢印がつながらない。VPNや専用線を選ばず、VPCどうしだけをつなぐお題でも、この項目を選べるように書く
             { type: 'noDirectEdge', from: { anyOf: [SITE_LINK, VPC] }, to: INSIDE },
+            { type: 'noBypass', from: { anyOf: [COMPUTE, { role: 'load-balancer' }] }, to: INSIDE, through: { role: 'transit-gateway' } },
           ],
         },
       },
@@ -271,15 +273,15 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
         id: 'etl',
         label: 'データをGlueで変換して保存している',
         hint: 'Glueへの矢印（元のデータや起動のきっかけから）と、Glueから保存先（S3やRedshiftなど）への矢印の、両方が必要です',
-        // 1つのS3から読んで同じS3に書く図も認めるため、前と後を別々に見る
-        rule: { type: 'allOf', rules: [path({ anyOf: [START, DATA_STORE, STREAMS] }, ETL), path(ETL, DATA_STORE)] },
+        // 1つのS3から読んで同じS3に書く図も認める
+        rule: { type: 'joined', target: ETL, links: [{ from: { anyOf: [START, DATA_STORE, STREAMS] } }, { to: DATA_STORE }] },
       },
       {
         id: 'query',
         label: 'S3のデータを、Athenaで検索している',
         hint: '使う人（または処理の入口）とAthena、AthenaとS3を、それぞれ矢印でつなぎましょう',
         // 頼む向き（ユーザー→Athena→S3）でも、データの流れる向き（S3→Athena→ユーザー）でもよい
-        rule: { type: 'allOf', rules: [{ type: 'anyOf', rules: [path(QUERY, STORAGE), path(STORAGE, QUERY)] }, { type: 'anyOf', rules: [path(START, QUERY), path(QUERY, CLIENT)] }] },
+        rule: { type: 'joined', target: QUERY, links: [{ from: STORAGE, to: STORAGE }, { from: START, to: CLIENT }] },
       },
       {
         id: 'warehouse',
@@ -311,6 +313,11 @@ export function canCheck(rule: CheckRule, palette: string[]): boolean {
       return has(rule.from, rule.target);
     case 'noDirectEdge':
       return has(rule.from, rule.to);
+    case 'noBypass':
+      // from は無くてもよい（VPNと専用線だけをつなぐお題でも、項目を選べるように）
+      return has(rule.to, rule.through);
+    case 'joined':
+      return has(rule.target) && rule.links.every(({ from, to }) => (from !== undefined && has(from)) || (to !== undefined && has(to)));
     case 'placed':
       return has(rule.target, ...(rule.in === 'outside' ? [] : [rule.in]), ...(rule.from ? [rule.from] : []));
     case 'anyOf':

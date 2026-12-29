@@ -24,5 +24,9 @@ export const frameAround = (d: Pick<Diagram, 'nodes'>, node: DiagramNode): Diagr
     .filter((f) => isFrame(f) && contentsOf([node], f).length > 0)
     .sort((a, b) => area(a) - area(b))[0];
 
+/** そのアイコンが入っているVPC */
+export const vpcAround = (d: Pick<Diagram, 'nodes'>, node: DiagramNode): DiagramNode | undefined =>
+  frameAround({ nodes: d.nodes.filter((n) => n.serviceId === 'vpc') }, node);
+
 /** 描く順（大きい枠が下） */
 export const framesOf = <T extends DiagramNode>(nodes: T[]): T[] => nodes.filter(isFrame).sort((a, b) => area(b) - area(a));
