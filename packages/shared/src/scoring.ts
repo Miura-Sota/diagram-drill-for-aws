@@ -127,17 +127,36 @@ function placedTargets(d: Diagram, { target, from }: PlacedRule): DiagramNode[] 
 
 const NOT_REACHED_HINT = 'この項目で見るサービスまで、まだ矢印がつながっていません。つなぐと採点できます';
 
+/** 入口からつながっていないかを試す、途切れた矢印の始まりの数。大きな図で採点が遅くならないよう、先頭だけを見る */
+const LOOSE_START_LIMIT = 3;
+
+/**
+ * 入口からつなぐだけで合格する図なら、その途切れた矢印の始まり（どこからも矢印が来ていないアイコン）を返す。
+ * 合格するかは、仮のユーザーから1本つないで採点し直して確かめる
+ */
+function looseStart(d: Diagram, rule: CheckRule): DiagramNode | undefined {
+  const { byId, adj } = graph(d);
+  const reached = new Set([...adj.values()].flat());
+  const starts = d.nodes.filter((n) => !reached.has(n.id) && adj.get(n.id)!.length > 0 && !matches(n, { anyOf: [{ role: 'client' }, { role: 'device' }, { role: 'on-premises' }] }));
+  let id = 'entry';
+  while (byId.has(id)) id += '_';
+  const nodes = [...d.nodes, { id, serviceId: 'user', x: 0, y: 0, w: 0, h: 0, options: {} }];
+  return starts.slice(0, LOOSE_START_LIMIT).find((n) => evaluateRule({ nodes, edges: [...d.edges, { id, from: id, to: n.id }] }, rule));
+}
+
 /**
  * 直す場所を間違えないよう、図の状態に合わせて言い方を変える。
  * - 迂回を禁止する先や、置き場所を見る相手までまだ描いていないとき（「迂回する経路があります」では合わない）
  * - 設定は入れたのに経路がないとき（「設定が有効になっていません」では合わない）
+ * - 途中からは描けていて、入口からの矢印だけがないとき（「キューが2つ以上ありません」などでは合わない）
  */
 function hintFor(d: Diagram, { rule, hint }: Check): string {
   const parts = rule.type === 'allOf' ? rule.rules : [rule];
   if (parts.some((r) => r.type === 'mustPass' && !reaches(d, r))) return NOT_REACHED_HINT;
   if (parts.some((r) => r.type === 'placed' && placedTargets(d, r).length === 0 && r.from)) return NOT_REACHED_HINT;
-  if (rule.type !== 'option' || optionTargets(d, rule).length > 0) return hint;
-  return d.nodes.some((n) => matches(n, rule.target) && n.options?.[rule.option] === true) ? NOT_CONNECTED_HINT : hint;
+  if (rule.type === 'option' && optionTargets(d, rule).length === 0 && d.nodes.some((n) => matches(n, rule.target) && n.options?.[rule.option] === true)) return NOT_CONNECTED_HINT;
+  const start = looseStart(d, rule);
+  return start ? `「${findService(start.serviceId)!.name}」から先は描けていますが、入口（ユーザーなど）から矢印がつながっていません` : hint;
 }
 
 export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
@@ -166,18 +185,21 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
       const { stopAt, reaches: ends = [], notReachableFrom: other } = rule;
       const forward = stopAt ? new Map([...adj].filter(([id]) => !matches(byId.get(id), stopAt))) : adj;
       const avoided = (id: string) => other?.avoiding !== undefined && matches(byId.get(id), other.avoiding);
-      const excludedBy = (skip: (id: string) => boolean) => (other ? reachable(adj, idsOf(other.from).filter((id) => !skip(id)), skip) : new Set<string>());
-      const excluded = excludedBy(avoided);
+      const reachedFrom = (starts: string[], skip: (id: string) => boolean) => reachable(adj, starts.filter((id) => !skip(id)), skip);
+      const others = other ? idsOf(other.from) : [];
+      const excluded = reachedFrom(others, avoided);
+      // 自分から出て自分へ戻る矢印（処理から、読んだキューへ送り直すなど）は、別の所から届いたことにしない
+      const fromOthers = (id: string, skip: (id: string) => boolean) => reachedFrom(others.filter((o) => o !== id), skip).has(id);
       const icons = other?.ownIcons ? optionIcons(d, rule.target) : new Set<string>();
       // 自分の専用のノードから戻ってくるだけで、ほかからは届かない
       const onlyReturns = (id: string) => {
         const own = new Set(adj.get(id)!.filter((next) => icons.has(next)));
         if (own.size === 0) return false;
         const isOwn = (n: string) => own.has(n);
-        return reachable(adj, idsOf(rule.from), isOwn).has(id) && !excludedBy((n) => avoided(n) || isOwn(n)).has(id);
+        return reachable(adj, idsOf(rule.from), isOwn).has(id) && !fromOthers(id, (n) => avoided(n) || isOwn(n));
       };
       const counts = (id: string) => {
-        if (!matches(byId.get(id), rule.target) || (excluded.has(id) && !onlyReturns(id))) return false;
+        if (!matches(byId.get(id), rule.target) || (excluded.has(id) && fromOthers(id, avoided) && !onlyReturns(id))) return false;
         if (ends.length === 0) return true;
         const next = [...reachable(adj, [id])];
         return ends.every((sel) => next.some((n) => matches(byId.get(n), sel)));

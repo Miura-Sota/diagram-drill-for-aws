@@ -381,6 +381,22 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['fanout'],
     },
     {
+      name: '数珠つなぎの後続処理に、自分のキューへ送り直す矢印も描く',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['w1', 'q2'], ['w2', 'q3'], ['w1', 'q1'], ['w2', 'q2'], ['w3', 'q3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '数珠つなぎのキューに、注文とつながっていない通知サービスからも配る',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['other', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['w1', 'q2'], ['w2', 'q3'], ['other', 'q2'], ['other', 'q3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
       name: '3つのうち2つのキューと処理が、注文とつながっていない通知サービスの先にある',
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['other', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
@@ -1098,6 +1114,27 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs']],
         [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3']],
+      ),
+    },
+    {
+      name: '後続処理から、自分が読むキューへ送り直す',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['w1', 'q1'], ['w2', 'q2'], ['w3', 'q3']],
+      ),
+    },
+    {
+      name: '後続処理から送り直し、別のSQSとして描いたデッドレターキューからも元のキューへ戻す',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['w1', 'q1'], ['q1', 'd1'], ['d1', 'q1']],
+      ),
+    },
+    {
+      name: '通知サービスの手前にも、キューを置く',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q0', 'sqs', ['dlq']], ['w0', 'lambda'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'q0'], ['q0', 'w0'], ['w0', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3']],
       ),
     },
     {
