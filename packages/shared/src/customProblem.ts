@@ -141,8 +141,9 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
       {
         id: 'fanout',
         label: '1つの出来事を2つ以上のキューに配っている',
-        hint: '通知サービス（イベントバス）から届くキューが2つ以上ありません。後の処理ごとにキューを分けましょう',
-        rule: { type: 'allOf', rules: [path(ENTRY, PUBLISHER, { role: 'queue' }), { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 2 }] },
+        hint: '通知サービス（イベントバス）から届くキューが2つ以上ありません。後の処理ごとにキューを分けましょう。別のキューの先にあるキューやデッドレターキューは数えません',
+        // 後の処理からキューへ送り直す矢印があっても、通知サービスから届いていれば数える
+        rule: { type: 'allOf', rules: [path(ENTRY, PUBLISHER, { role: 'queue' }), { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 2, stopAt: { role: 'queue' } }] },
       },
       { id: 'schedule', label: '決まった時刻や出来事をきっかけに処理を動かしている', hint: 'イベントバス（スケジューラー）から処理（LambdaやEC2など）への経路がありません', rule: path({ role: 'event-bus' }, COMPUTE) },
       { id: 'stream', label: '大量のデータをストリームで受け付けている', hint: 'ユーザーかデバイスからストリーミングサービスへの経路がありません', rule: path({ anyOf: [CLIENT, { role: 'device' }] }, { role: 'stream' }) },
