@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { leaveErrorMessage } from '../authErrors';
 import { useSession } from '../session';
-import { clearBrowserData } from '../storage';
+import { clearBrowserData, clearJustLeft, justLeft, markJustLeft } from '../storage';
 
 /**
  * アカウント（ログイン中の人だけ）。今できるのは退会だけ。
@@ -12,7 +12,9 @@ export function AccountPage() {
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
+  // 退会して読み込み直した直後か。知らせるのは1回だけ
+  const [done] = useState(justLeft);
+  useEffect(clearJustLeft, []);
   const back = <p><a href="/">お題の一覧へ戻る</a></p>;
 
   if (done) {
@@ -35,7 +37,7 @@ export function AccountPage() {
     );
   }
 
-  const { auth, refresh, user } = session;
+  const { auth, user } = session;
   const leave = async () => {
     if (!sure || busy) return;
     setBusy(true);
@@ -43,11 +45,12 @@ export function AccountPage() {
     try {
       await auth.leave(user.email);
       clearBrowserData();
-      setDone(true);
-      await refresh();
+      markJustLeft();
+      // その場で書き換えると、iPhone で画面が真っ白のまま残ることがあった。読み込み直して「退会しました」を上から出す
+      window.scrollTo(0, 0);
+      location.reload();
     } catch (e) {
       setError(leaveErrorMessage(e));
-    } finally {
       setBusy(false);
     }
   };
