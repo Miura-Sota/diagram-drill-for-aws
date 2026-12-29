@@ -692,9 +692,10 @@ def copy(pk):
             if only.startswith('BEST#') and not sk.startswith(only):
                 continue
             have = get(pk, sk)
-            forced = overwrite and only.startswith('BEST#') and num(have, 'score') != num(top, 'score')
+            row = {'pk': {'S': pk}, 'sk': {'S': sk}, 'problemId': {'S': problem}, 'score': top['score'], 'createdAt': top['createdAt']}
+            forced = overwrite and only.startswith('BEST#') and have != row  # 点数のほかの壊れも直す
             if forced or num(top, 'score') > num(have, 'score'):
-                put('BEST ' + ('直す' if have else '足す'), {'pk': {'S': pk}, 'sk': {'S': sk}, 'problemId': {'S': problem}, 'score': top['score'], 'createdAt': top['createdAt']})
+                put('BEST ' + ('直す' if have else '足す'), row)
             else:
                 done['BEST 今のものを残す'] += 1
     if wanted('CUSTOM#'):
