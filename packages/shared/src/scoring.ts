@@ -163,7 +163,8 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
       return reaches(d, rule) && ![...r].some((id) => matches(byId.get(id), rule.to));
     }
     case 'reachableCount': {
-      const { reaches: ends = [], notReachableFrom: other } = rule;
+      const { stopAt, reaches: ends = [], notReachableFrom: other } = rule;
+      const forward = stopAt ? new Map([...adj].filter(([id]) => !matches(byId.get(id), stopAt))) : adj;
       const avoided = (id: string) => other?.avoiding !== undefined && matches(byId.get(id), other.avoiding);
       const excludedBy = (skip: (id: string) => boolean) => (other ? reachable(adj, idsOf(other.from).filter((id) => !skip(id)), skip) : new Set<string>());
       const excluded = excludedBy(avoided);
@@ -181,7 +182,7 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
         const next = [...reachable(adj, [id])];
         return ends.every((sel) => next.some((n) => matches(byId.get(n), sel)));
       };
-      return [...reachable(adj, idsOf(rule.from))].filter(counts).length >= rule.min;
+      return [...reachable(forward, idsOf(rule.from))].filter(counts).length >= rule.min;
     }
     case 'noDirectEdge':
       return !d.edges.some((e) => matches(byId.get(e.from), rule.from) && matches(byId.get(e.to), rule.to));

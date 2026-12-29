@@ -69,6 +69,7 @@ export type CheckRule =
   | { type: 'mustPass'; from: NodeSelector; to: NodeSelector; through: NodeSelector }
   /**
    * from から到達できる target ノードが min 個以上ある。数えるノードは次の条件で絞れる
+   * - stopAt: from からたどるとき、この条件に合うノードの先は見ない（キューの先にあるキューを数えない、など）
    * - reaches: その1つのノードから、並べた相手のすべてへ到達できる（同じ入口から両方へ届く、など）
    * - notReachableFrom: 別の所（from）からは到達できない。avoiding を書くと、そのノードを通る経路は見ない。
    *   ownIcons=true なら、数えるノードが自分から直接つないだ専用のノード（option の asIcon と同じもの）を通る経路も見ない（デッドレターキューから元のキューへ戻す矢印）。
@@ -79,6 +80,7 @@ export type CheckRule =
       from: NodeSelector;
       target: NodeSelector;
       min: number;
+      stopAt?: NodeSelector;
       reaches?: NodeSelector[];
       notReachableFrom?: { from: NodeSelector; avoiding?: NodeSelector; ownIcons?: boolean };
     }

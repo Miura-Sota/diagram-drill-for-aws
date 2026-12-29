@@ -32,6 +32,13 @@ function office(extra: [string, string][] = []): Diagram {
   );
 }
 
+/** 通知サービスから、キューに配る図。q は通知サービスから届くキュー、extra は足す矢印。dlq はデッドレターキューのアイコン、w は後の処理 */
+const fanout = (queues: string[], extra: [string, string][], publisher = 'sns') =>
+  graphOf(
+    [['u', 'user'], ['f', 'lambda'], ['t', publisher], ['t2', 'sns'], ['w1', 'lambda'], ['w2', 'lambda'], ...['q1', 'q2', 'dlq', 'dlq2'].map((id): [string, string] => [id, 'sqs'])],
+    [['u', 'f'], ['f', 't'], ...queues.map((q): [string, string] => ['t', q]), ...extra],
+  );
+
 /** 項目ごとの、満たす図。書いた項目がすべて合格すること */
 const GOOD: [string[], Diagram][] = [
   [
@@ -185,6 +192,26 @@ describe('自分のお題の採点項目', () => {
     // 利用者が鍵やシークレットを直接使う
     const direct = graphOf([['u', 'user'], ['sec', 'secrets'], ['k', 'kms']], [['u', 'sec'], ['u', 'k']]);
     expect(['secrets', 'encryption-key'].filter((id) => passes(direct, id))).toEqual([]);
+  });
+
+  it('2つのキューに配る: デッドレターキューや、数珠つなぎのキューは、配った先に数えない', () => {
+    const two = ['q1', 'q2'];
+    const good: [string, Diagram][] = [
+      ['そのまま', fanout(two, [])],
+      ['イベントバスで配る', fanout(two, [], 'eventbridge')],
+      ['それぞれにデッドレターキュー', fanout(two, [['q1', 'dlq'], ['q2', 'dlq2']])],
+      ['デッドレターキューを共有', fanout(two, [['q1', 'dlq'], ['q2', 'dlq']])],
+      ['デッドレターキューから元のキューへ戻す', fanout(two, [['q1', 'dlq'], ['dlq', 'q1']])],
+      ['後の処理から、自分のキューへ送り直す', fanout(two, [['q1', 'w1'], ['w1', 'q1'], ['q2', 'w2']])],
+      ['後の処理から、もう片方のキューにも送る', fanout(two, [['q1', 'w1'], ['w1', 'q2'], ['q2', 'w2']])],
+    ];
+    for (const [name, d] of good) expect(passes(d, 'fanout'), name).toBe(true);
+    const bad: [string, Diagram][] = [
+      ['1つだけ', fanout(['q1'], [['q1', 'w1']])],
+      ['デッドレターキューのアイコンだけが2つ目', fanout(['q1'], [['q1', 'dlq'], ['q1', 'w1']])],
+      ['処理を挟んだ数珠つなぎ', fanout(['q1'], [['q1', 'w1'], ['w1', 'q2'], ['q2', 'w2']])],
+    ];
+    for (const [name, d] of bad) expect(passes(d, 'fanout'), name).toBe(false);
   });
 
   it('すべてのキューに退避先があり、通知先が利用者と別でないと合格しない', () => {
