@@ -88,6 +88,14 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 .level { display: grid; grid-template-columns: 144px minmax(0, 1fr); gap: 0 var(--s5); border-top: 1px solid var(--ink); }
 .level + .level { margin-top: var(--s6); }
 .level-head { padding-top: var(--s4); }
+/* 一覧の絞り込み。自分のお題には効かないので、その下に置く */
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s5); margin-bottom: var(--s5); }
+.level + .filters { margin-top: var(--s6); }
+.filters label:not(.option) { display: grid; gap: var(--s1); min-width: 0; font-size: 14px; }
+/* 16pxより小さくしないこと（.auth-dialog input と同じ理由） */
+.filters select { max-width: 100%; min-height: 44px; font: inherit; font-size: 16px; line-height: 1.5; padding: var(--s2) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); color: var(--ink); }
+.filters .option { min-height: 44px; }
+.filter-result { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); flex: 1 0 100%; min-height: 44px; }
 .problem-list { list-style: none; padding: 0; }
 .problem-list li + li { border-top: 1px solid var(--line); }
 .problem { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s5); padding: var(--s4) 0 var(--s5); color: inherit; text-decoration: none; }
@@ -274,6 +282,10 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
   .account-link { flex: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
   .account-link .icon { display: block; }
   .topbar { gap: var(--s2); }
+  /* 絞る欄は2つを横に並べ、お題までの距離を短くする */
+  .filters { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .filters select { width: 100%; }
+  .filters .option, .filter-result { grid-column: 1 / -1; }
   .account { flex: none; gap: var(--s1); }
   .brand { flex: 0 1 auto; }
 }
@@ -281,7 +293,7 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
 /* 指で操作する端末では、押すものを大きくする（当たり判定は components/view.ts の pickTarget） */
 @media (pointer: coarse) {
   button:not(.link) { min-height: 44px; }
-  .dialog-links button { min-height: 44px; }
+  .dialog-links button, .filters button { min-height: 44px; }
   .account-link { align-items: center; min-height: 44px; }
   .view-controls button, .undo-controls button { min-width: 44px; min-height: 44px; }
   .option, .custom-form .option { min-height: 44px; }
@@ -298,6 +310,7 @@ button.link { border: none; background: none; padding: 0; font-size: inherit; co
   .list-head { margin-bottom: var(--s5); }
   .level { grid-template-columns: minmax(0, 1fr); }
   .level-head { display: flex; align-items: baseline; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+  .filters { gap: var(--s2) var(--s4); margin-bottom: var(--s4); }
   .problem { gap: var(--s1) var(--s4); }
   .problem-title { font-size: 16px; }
   .problem > .muted { grid-column: 1 / -1; font-size: 14px; }
