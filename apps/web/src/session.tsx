@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Auth, User } from './auth';
 import { createApi, type Api } from './api';
 import { loadConfig } from './config';
-import { rememberUser } from './storage';
+import { claimReasons, lastUser, mayBeSignedIn, rememberUser } from './storage';
 
 export type Session =
   | { status: 'loading' }
@@ -10,11 +10,22 @@ export type Session =
   | { status: 'local' }
   | { status: 'ready'; auth: Auth; api: Api; aiReview: boolean; signUp: boolean; user: User | null; refresh: () => Promise<void> };
 
+/** だれがログインしているかが分かった。ログインする前に書いた答えは、この人のものにする（ログアウトしたあと、次の人に出さないため） */
+function signedInAs(user: User | null) {
+  rememberUser(user?.id ?? null);
+  if (user) claimReasons(user.id);
+}
+
 const Ctx = createContext<Session>({ status: 'loading' });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [base, setBase] = useState<{ auth: Auth; api: Api; aiReview: boolean; signUp: boolean } | null | undefined>(undefined);
   const [user, setUser] = useState<User | null>(null);
+  // ログインを確かめている間は、最後にログインしていた人の画面を出す（useOwner）。お題を出す前に、答えもその人のものにしておく
+  useState(() => {
+    const last = mayBeSignedIn() ? lastUser() : null;
+    if (last) claimReasons(last);
+  });
 
   useEffect(() => {
     let alive = true;
@@ -28,7 +39,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const api = createApi(cfg.apiUrl, (owner) => auth.idToken(owner));
         const u = await auth.current();
         if (!alive) return;
-        rememberUser(u?.id ?? null);
+        signedInAs(u);
         setUser(u);
         setBase({ auth, api, aiReview: cfg.aiReview, signUp: cfg.signUp });
       } catch {
@@ -43,7 +54,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!base) return;
     const u = await base.auth.current();
-    rememberUser(u?.id ?? null);
+    signedInAs(u);
     setUser(u);
   }, [base]);
 

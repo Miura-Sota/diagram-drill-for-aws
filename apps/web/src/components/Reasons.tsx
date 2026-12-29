@@ -6,35 +6,44 @@ import { openReason, saveReason, type ReasonAnswer } from '../storage';
 /**
  * 採点後に、構成の理由を自分の言葉で答える練習。点数には入れない。
  * 書いた答えを送るのは、AIの講評を頼むボタンを押したときだけ。AIレビューが無ければ（quota が null）ボタンも説明も出さない。
- * 採点するまでは hidden で隠す。図を消してやり直すときも隠すだけにして、書きかけの答えや開いた回答例を残す
+ * 採点するまでは hidden で隠す。図を消してやり直すときも隠すだけにして、書きかけの答えや開いた回答例を残す。
+ * owner は、だれの答えか（ログインしていなければ null）。別の人になったら、呼ぶ側（Practice）が作り直す
  */
-export function Reasons({ problem, hidden, quota }: { problem: Problem; hidden: boolean; quota: ReviewQuota | null }) {
+export function Reasons({ problem, owner, hidden, quota }: { problem: Problem; owner: string | null; hidden: boolean; quota: ReviewQuota | null }) {
   return (
     <section className="reasons" hidden={hidden}>
       <h2>構成の理由を答える（{problem.reasons.length}問）</h2>
       <p className="muted small">
         面接で聞かれそうな「なぜ？」に答える練習です。飛ばしてもよく、点数には入りません。書いた答えは、このブラウザの中だけに残ります。
+        {owner && 'ログアウトすると画面に出なくなり、次にログインするとまた出ます。'}
         {quota && (quota.email ? 'AIに送るのは、「AIに講評してもらう」を押したときだけです。' : 'ログインすると、答えの講評をAIから受け取れます。')}
       </p>
       <div className="reason-list">
         {problem.reasons.map((q) => (
-          <Reason key={q.id} problemId={problem.id} q={q} quota={quota} />
+          <Reason key={q.id} problemId={problem.id} owner={owner} q={q} quota={quota} />
         ))}
       </div>
     </section>
   );
 }
 
-function Reason({ problemId, q, quota }: { problemId: string; q: ReasonQuestion; quota: ReviewQuota | null }) {
-  const [{ text, compared }, setAnswer] = useState<ReasonAnswer>(() => openReason(problemId, q.id));
+function Reason({ problemId, owner, q, quota }: { problemId: string; owner: string | null; q: ReasonQuestion; quota: ReviewQuota | null }) {
+  const [{ text, compared }, setAnswer] = useState<ReasonAnswer>(() => openReason(problemId, q.id, owner));
   const [shown, setShown] = useState(false);
   const id = useId();
+  // 書いている途中でログインした。書いた答えはそのまま使い、その人の前の答えを呼び出せるようにする（claimReasons が先に移している）
+  const [of, setOf] = useState(owner);
+  if (of !== owner) {
+    setOf(owner);
+    const saved = openReason(problemId, q.id, owner);
+    setAnswer(text.trim() ? { text, compared: saved.compared } : saved);
+  }
 
   // 回答例を開いている間に書いたものは、見比べた答えとして残す。空にしても、前に見比べた答えは消さない
   const save = (next: string, open: boolean) => {
     const answer = { text: next, compared: open && next.trim() ? next : compared };
     setAnswer(answer);
-    saveReason(problemId, q.id, answer);
+    saveReason(problemId, q.id, answer, owner);
   };
   const toggle = () => {
     setShown(!shown);

@@ -277,6 +277,29 @@ export async function accountFlow({ pc, phone, url, shared, problem, step, openP
     await phone.reload();
     await phone.until('PCで作ったお題が、スマホに出ない', (t) => [...document.querySelectorAll('a.problem[href^="/my/"]')].some((e) => e.textContent.includes(t)), title);
   });
+  await step('PC: ログインする前に書いた理由の答えが残り、ログアウトすると消え、本人にだけまた出る', async () => {
+    const answer = '本人だけの答え';
+    const shows = (what, want) => pc.until(`${what}（答えの欄は「${want}」のはず）`, (want) => document.querySelector('.reason textarea')?.value === want, want);
+    await toList(pc);
+    await signOut(pc);
+    await openProblem(pc, problem);
+    await pc.tap('「採点する」', '.actions button', '採点する', 'end');
+    await pc.until('理由の質問が出ない', has, '.reasons:not([hidden])');
+    await pc.tap('理由の質問', '.reason summary');
+    await pc.tap('答えの欄', '.reason textarea');
+    await pc.type(answer);
+    await signIn(pc, first);
+    await shows('ログインすると、書いた答えが消えた', answer);
+    await signOut(pc);
+    await shows('ログアウトしたのに、答えが残っている', '');
+    await signIn(pc, second);
+    await shows('ほかの人に、前の人の答えが出ている', '');
+    await signOut(pc);
+    await signIn(pc, first);
+    await shows('ログインし直しても、答えが戻らない', answer);
+    await pc.reload();
+    await shows('開き直すと、答えが出ない', answer);
+  });
   await step('スマホ: アカウントの画面でログアウトしても、画面が消えない', async () => {
     await phone.tap('アカウント', 'a.account-link');
     await phone.until('アカウントの画面が開かない', (email) => document.querySelector('main')?.textContent.includes(`${email} でログインしています`), first);
