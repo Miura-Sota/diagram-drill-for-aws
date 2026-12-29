@@ -29,10 +29,10 @@ gh api "repos/Miura-Sota/diagram-drill-for-aws/issues?state=all&per_page=100&pag
 
 ## レビュー
 
-- PR を作成・更新すると、GitHub Actions（`.github/workflows/claude-review.yml`）で別の Claude が自動でレビューし、PR にコメントする
-  - まとめコメントの最終行に「判定: 高・中の指摘なし／あり（N件）」と「マージ区分」が書かれる
+- PR を出すか下書きを解除すると、Codex が自動でレビューする。レビューの観点と重要度（P0・P1）は `AGENTS.md` の「Code Review Rules」に書く
+  - プッシュしただけでは再レビューされない。直したあとと、自動で付かないときは、PR に `@codex review` とコメントする
 - テストは `.github/workflows/ci.yml` が PR ごとに回す
-- 指摘を受けたら直してプッシュする（プッシュすると再レビューされる）。直さない指摘は理由を PR にコメントする
+- P0・P1 の指摘を受けたら直してプッシュし、最新のコミットでもう一度レビューを受ける。直さない指摘は理由を PR にコメントする
 
 ## マージの方針
 
@@ -42,15 +42,15 @@ AI がマージしてよいのは**小さいPRだけ**。迷うものは持ち�
 
 - **AI がマージしてよい**: 次の変更だけでできているPR
   - 問題データの追加・修正（`packages/shared/src/problems.ts` と `packages/shared/src/problems.test.ts`）
-  - ドキュメント（`README.md`、`docs/` などの Markdown。ただし `CLAUDE.md` と `.claude/` は除く）
+  - ドキュメント（`README.md`、`docs/` などの Markdown。ただし `CLAUDE.md`・`AGENTS.md` と `.claude/` は除く）
 - **持ち主がマージする**: 次を1つでも含むPR
   - 採点ロジック、型、サービス定義（`packages/shared/src/` の上記以外）
   - API（`apps/api/`）、フロントの仕組み（`apps/web/`）
   - インフラ（`infra/`）、CI・ワークフロー（`.github/`）
   - 依存関係（`package.json`、`package-lock.json`）
-  - `CLAUDE.md` 自体と、`.claude/` の手順書・スクリプト（無人の実行がそのとおりに動くため）
+  - `CLAUDE.md`・`AGENTS.md` と、`.claude/` の手順書・スクリプト（無人の実行とレビューがそのとおりに動くため）
 - **AI がマージする条件**（すべて満たすこと）
-  - 自動レビューの判定が「高・中の指摘なし」で、マージ区分が「AIマージ可」
+  - 最新のコミットに対する Codex のレビューが終わっていて、P0・P1 の指摘がない（レビューが付いていない、まだ途中、は「指摘なし」に数えない）
   - CI のテストが通っている
   - マージしたら、何を入れたか（PR番号・内容）を持ち主に報告する
 - 週1回のお題作り（`claude/problem-loop-` で始まる枝）は、`.github/workflows/merge-problems.yml` が条件を確かめてマージし、続けて main の CI を動かして、無人で公開まで進める（持ち主の了承は、このしくみを入れたPRのマージ）。AI のセッションからはマージしない

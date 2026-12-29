@@ -55,7 +55,7 @@ node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図から採
 
 | 契機 | 自動で行うこと |
 | --- | --- |
-| プルリクエスト | テスト、Chrome での操作確認、実装とは別の Claude によるレビュー |
+| プルリクエスト | テスト、Chrome での操作確認、Codex によるコードレビュー |
 | main へのマージ | テストと AWS へのデプロイ（OIDC による一時的な権限を使い、アクセスキーは発行しない） |
 | 毎週 | 全お題の模範解答、画面の崩れ、公開中のサイト、表示速度の確認。お題の追加 |
 
@@ -92,6 +92,7 @@ node .claude/skills/verify/verify.mjs   # 手元の Chrome で、作図から採
 | [開発と運用の手引き](docs/GUIDE.md) | 機能の仕様、採点ルール、お題の追加、デプロイ、費用 |
 | [セキュリティ方針](docs/SECURITY.md) | 保護対象の優先順位、許容しているリスク、障害時の対応 |
 | [CLAUDE.md](CLAUDE.md) | 開発の決まり、マージの条件 |
+| [AGENTS.md](AGENTS.md) | 自動レビューの観点と重要度 |
 | [Issues](https://github.com/Miura-Sota/diagram-drill-for-aws/issues) | 今後の作業（時期はマイルストーンで分類） |
 
 構成図のアイコンは [AWS Icons for PlantUML](https://github.com/awslabs/aws-icons-for-plantuml)（© Amazon.com, Inc. or its affiliates、[CC BY-ND 2.0](https://creativecommons.org/licenses/by-nd/2.0/)、改変なし）。本アプリは個人が開発したもので、AWS による提供・承認を受けたものではない。
