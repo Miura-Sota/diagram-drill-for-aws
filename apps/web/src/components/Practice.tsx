@@ -62,7 +62,11 @@ function PracticeOf({ problem, owner }: { problem: Problem | PracticeProblem; ow
   const [, redraw] = useState(0);
   // 開いただけの図は保存しない。採点が済んだ図を、白紙で上書きしないため
   const kept = useRef(diagram);
-  useEffect(() => {
+  // 下の connect が取り込む図より先に動かす。あとから動くと、取り込んだ図を開いたときの白紙で上書きする
+  const rendered = useRef(diagram);
+  useLayoutEffect(() => {
+    if (rendered.current === diagram) return;
+    rendered.current = diagram;
     if (kept.current === diagram) return;
     kept.current = diagram;
     file.set(diagram);

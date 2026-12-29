@@ -140,6 +140,9 @@ export class DraftFile {
   private sendTimer: ReturnType<typeof setTimeout> | undefined;
   private inFlight: { mark: string; done: Promise<void> } | null = null;
   private checkedAt = -Infinity;
+  /** 確かめた回数と、もとの版が動きうることをした回数。待っている間に増えていたら、届いた返事は古い */
+  private checks = 0;
+  private moves = 0;
   private closed = false;
 
   constructor(
@@ -254,18 +257,26 @@ export class DraftFile {
     const { api, owner } = this;
     if (!api || !owner || this.other) return;
     this.stopLater();
+    const check = ++this.checks;
+    const { moves } = this;
     let remote: DraftVersion | null;
     try {
       remote = await api.draft(this.id, owner);
     } catch {
+      if (check !== this.checks) return;
       this.checkedAt = -Infinity;
       this.tell({ status: 'failed' });
       return this.later();
     }
     // 待っている間に、もう一方を選ぶ画面になっていることがある
-    if (this.other) return;
+    if (this.other || check !== this.checks) return;
     // もう離れた画面。送るものが無いか、開き直した画面が続きを引き受けていれば、何も書かない
     if (this.closed && (!this.dirty || latest.get(this.id) !== this)) return;
+    // 待っている間に保存したか、まだ保存の途中。届いた図は古いかもしれないので、終わってから確かめ直す
+    if (moves !== this.moves || this.inFlight) {
+      await this.inFlight?.done;
+      return check === this.checks ? this.check(tries) : undefined;
+    }
     this.checkedAt = Date.now();
     const { todo, base } = compare(this.local, this.base, remote);
     if (todo === 'ask') {
@@ -318,6 +329,7 @@ export class DraftFile {
   }
 
   private async put(api: DraftApi, owner: string, local: Draft, mark: string, tries: number) {
+    this.moves++;
     const base = this.base;
     const rev = `${this.writer}-${random()}`;
     const past = nextPast(base);
@@ -338,6 +350,7 @@ export class DraftFile {
       this.tell({ status: code === ACCOUNT_LEAVING ? 'leaving' : e instanceof ApiError && e.status === 413 ? 'large' : 'failed' });
       return this.later();
     }
+    this.moves++;
     const landed: Base = { rev, saved: mark, past, sent: [] };
     if (this.base.sent.some(([r]) => r === rev)) this.base = landed;
     settle(this.id, owner, landed);
@@ -350,6 +363,7 @@ export class DraftFile {
     const { other } = this;
     if (!other) return;
     this.other = null;
+    this.moves++;
     if (other.from === 'browser') {
       if (which === 'other') this.graded = readGraded(this.id) ?? this.graded;
       if (which === 'other' && this.graded) saveGraded(this.id, this.graded, this.owner);

@@ -17,14 +17,19 @@ let offline: boolean;
 let sends: number;
 /** アカウントの図を読むのにかかる時間 */
 let slow: number;
+/** 図の保存にかかる時間 */
+let slowSave: number;
 const api = {
   draft: async (id: string, owner: string) => {
+    // 返事に入るのは、頼んだ時点の図
+    const then = accounts[owner]?.[id] ?? null;
     if (slow) await new Promise((r) => setTimeout(r, slow));
     if (offline) throw new Error('offline');
-    return accounts[owner]?.[id] ?? null;
+    return then;
   },
   saveDraft: async (id: string, d: DraftVersion, base: string | null, owner: string) => {
     sends++;
+    if (slowSave) await new Promise((r) => setTimeout(r, slowSave));
     if (offline) throw new Error('offline');
     const what = next.shift();
     if (what instanceof Error) throw what;
@@ -58,6 +63,7 @@ beforeEach(() => {
   offline = false;
   sends = 0;
   slow = 0;
+  slowSave = 0;
   use(device());
   vi.stubGlobal('localStorage', {
     get length() { return store.size; },
@@ -186,6 +192,44 @@ describe('ほかの端末で続きを描く', () => {
     a.file.recheck();
     await settle();
     expect(ids(a.canvas)).toBe('b');
+    await a.leave();
+  });
+
+  it.each([
+    ['確かめている間に保存が終わった', 1000, 0],
+    ['確かめ終わっても、まだ保存の途中', 1000, 3000],
+  ])('%sとき、古い返事で図を戻さない', async (_, read, write) => {
+    const a = await open();
+    a.draw(pic('a'));
+    await a.file.send();
+    await settle(SEND_EVERY_MS + 1);
+    slow = read;
+    slowSave = write;
+    a.file.recheck();
+    a.draw(pic('a', 'b'));
+    void a.file.send();
+    await settle(2000);
+    a.draw(pic('a', 'b', 'c'));
+    await settle(SEND_EVERY_MS * 2);
+    expect(ids(a.canvas)).toBe('abc');
+    expect(ids(readDraft(P, 'me'))).toBe('abc');
+    expect(ids(saved()?.diagram)).toBe('abc');
+    expect(a.file.other).toBeNull();
+    await a.leave();
+  });
+
+  it('続けて確かめたとき、先に頼んで遅れて届いた古い図に戻さない', async () => {
+    const a = await open();
+    a.draw(pic('a'));
+    await a.file.send();
+    await settle(SEND_EVERY_MS + 1);
+    slow = 1000;
+    a.file.recheck();
+    accounts.me[P] = { ...saved()!, diagram: pic('a', 'b'), rev: 'other-1', past: [saved()!.rev] };
+    slow = 100;
+    a.file.recheck();
+    await settle(2000);
+    expect(ids(a.canvas)).toBe('ab');
     await a.leave();
   });
 });
