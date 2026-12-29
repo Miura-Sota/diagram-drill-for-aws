@@ -1,15 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import { graphOf } from './build';
-import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, parseCustomProblem, splitRequirements, toPracticeProblem } from './customProblem';
+import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, parseCustomProblem, servicesToAdd, splitRequirements, toPracticeProblem } from './customProblem';
 import { findProblem } from './problems';
-import { evaluateRule, scoreDiagram } from './scoring';
+import { evaluateRule, matches, scoreDiagram } from './scoring';
 import { SERVICES } from './services';
-import type { Diagram } from './types';
+import type { Diagram, NodeSelector } from './types';
 
 const CHECKS = CUSTOM_CHECKS.flatMap((g) => g.checks);
 const check = (id: string) => CHECKS.find((c) => c.id === id)!;
 const passes = (d: Diagram, id: string) => evaluateRule(d, check(id).rule);
 const ALL = SERVICES.map((s) => s.id);
+
+/** VPCの中のWebシステム。at は、アイコンを入れる枠を変えたいとき（null は、どの枠にも入れない） */
+function vpcWeb(extra: [string, string][] = [], at: Record<string, string | null> = {}): Diagram {
+  const nodes: [string, string, string[]?, string?][] = [
+    ['region', 'region'], ['vpc', 'vpc', [], 'region'], ['pub', 'public-subnet', [], 'vpc'], ['pri', 'private-subnet', [], 'vpc'],
+    ['u', 'user'], ['staff', 'user'], ['vpn', 'vpn'], ['igw', 'igw', [], 'vpc'], ['alb', 'alb', [], 'pub'], ['nat', 'nat', [], 'pub'], ['app', 'ec2', [], 'pri'], ['db', 'rds', [], 'pri'],
+    ['vpce', 'vpce', [], 'vpc'], ['s3', 's3', [], 'region'], ['sec', 'secrets', [], 'region'], ['kms', 'kms', [], 'region'],
+  ];
+  return graphOf(
+    nodes.map(([id, service, options, frame]) => [id, service, options, id in at ? at[id] ?? undefined : frame]),
+    [['u', 'igw'], ['igw', 'alb'], ['alb', 'app'], ['app', 'db'], ['app', 'nat'], ['nat', 'igw'], ['app', 'vpce'], ['vpce', 's3'], ['vpce', 'sec'], ['s3', 'kms'], ...extra],
+  );
+}
+
+/** 社内のサーバーと、AWSをつなぐ */
+function office(extra: [string, string][] = []): Diagram {
+  return graphOf(
+    [['vpc', 'vpc'], ['pri', 'private-subnet', [], 'vpc'], ['o', 'onprem'], ['vpn', 'vpn'], ['tgw', 'tgw'], ['app', 'ecs', [], 'pri'], ['db', 'aurora', [], 'pri'], ['ds', 'datasync'], ['s3', 's3']],
+    [['o', 'vpn'], ['vpn', 'tgw'], ['tgw', 'app'], ['app', 'db'], ['o', 'ds'], ['ds', 's3'], ...extra],
+  );
+}
 
 /** 項目ごとの、満たす図。書いた項目がすべて合格すること */
 const GOOD: [string[], Diagram][] = [
@@ -29,6 +50,22 @@ const GOOD: [string[], Diagram][] = [
   ],
   [['schedule', 'managed', 'nosql', 'storage'], graphOf([['e', 'eventbridge'], ['f', 'lambda'], ['db', 'dynamodb'], ['s3', 's3']], [['e', 'f'], ['f', 'db'], ['f', 's3']])],
   [['stream', 'storage'], graphOf([['d', 'device'], ['k', 'kinesis'], ['fh', 'firehose'], ['s3', 's3']], [['d', 'k'], ['k', 'fh'], ['fh', 's3']])],
+  [['region', 'subnets', 'igw', 'lb-public', 'server-private', 'db-subnet', 'outside-vpc', 'nat', 'nat-place', 'endpoint', 'secrets', 'encryption-key'], vpcWeb()],
+  // サブネットに置かない（リージョナル）NATゲートウェイ
+  [['nat', 'nat-place', 'server-private'], vpcWeb([], { nat: 'vpc' })],
+  // 社員はVPN、社外の人はインターネットから
+  [['igw', 'site-link'], vpcWeb([['staff', 'vpn'], ['vpn', 'alb']])],
+  [['site-link', 'site-link-only', 'transit', 'data-transfer', 'db-subnet'], office()],
+  // 社員をユーザーで描く。Transit Gateway は使わない
+  [['site-link', 'site-link-only'], graphOf([['u', 'user'], ['dx', 'dx'], ['app', 'ec2'], ['db', 'rds']], [['u', 'dx'], ['dx', 'app'], ['app', 'db']])],
+  // AWS の処理から、社内のサーバーを呼ぶ
+  [['site-link'], graphOf([['e', 'eventbridge'], ['f', 'lambda'], ['vpn', 'vpn'], ['o', 'onprem']], [['e', 'f'], ['f', 'vpn'], ['vpn', 'o']])],
+  // VPCどうしだけをつなぐ
+  [['transit', 'spot'], graphOf([['a', 'vpc'], ['b', 'vpc'], ['e', 'eventbridge'], ['app', 'spot', [], 'a'], ['tgw', 'tgw'], ['db', 'rds', [], 'b']], [['e', 'app'], ['app', 'tgw'], ['tgw', 'db']])],
+  [['etl', 'query', 'warehouse'], graphOf([['raw', 's3'], ['g', 'glue'], ['out', 's3'], ['q', 'athena'], ['r', 'redshift'], ['u', 'user']], [['raw', 'g'], ['g', 'out'], ['g', 'r'], ['u', 'q'], ['q', 'out']])],
+  // 1つのS3を読み書きし、データの流れる向きで描く
+  [['etl', 'query'], graphOf([['s3', 's3'], ['g', 'glue'], ['q', 'athena'], ['u', 'user']], [['s3', 'g'], ['g', 's3'], ['s3', 'q'], ['q', 'u']])],
+  [['warehouse', 'secrets', 'encryption-key'], graphOf([['e', 'eventbridge'], ['f', 'lambda'], ['r', 'redshift'], ['sec', 'secrets'], ['k', 'kms']], [['e', 'f'], ['f', 'r'], ['f', 'sec'], ['r', 'k']])],
 ];
 
 describe('自分のお題の採点項目', () => {
@@ -40,6 +77,16 @@ describe('自分のお題の採点項目', () => {
   it('どの項目にも、満たす図がある', () => {
     for (const [ids, d] of GOOD) expect(ids.filter((id) => !passes(d, id))).toEqual([]);
     expect(CHECKS.map((c) => c.id).filter((id) => !GOOD.some(([ids]) => ids.includes(id)))).toEqual([]);
+  });
+
+  it('どのサービスにも、採点に使う項目がある', () => {
+    const selectors: NodeSelector[] = [];
+    JSON.stringify(CHECKS.map((c) => c.rule), (_, v) => {
+      if (v && typeof v === 'object' && ('role' in v || 'service' in v)) selectors.push(v);
+      return v;
+    });
+    const nodes = graphOf(ALL.map((id) => [id, id]), []).nodes;
+    expect(nodes.filter((n) => !selectors.some((sel) => matches(n, sel))).map((n) => n.id)).toEqual([]);
   });
 
   it('項目と理由に、初心者に伝わりにくい「コンピュート」を使わない', () => {
@@ -64,6 +111,43 @@ describe('自分のお題の採点項目', () => {
     expect(failed([['u', 's3']])).toEqual(['waf-only', 'no-public-storage']);
   });
 
+  const NETWORK = ['region', 'subnets', 'igw', 'lb-public', 'server-private', 'db-subnet', 'outside-vpc', 'nat', 'nat-place', 'endpoint'];
+  it.each<[string, Diagram, string[]]>([
+    ['VPCがリージョンの外', vpcWeb([], { vpc: null }), ['region']],
+    ['プライベートサブネットがVPCの外', vpcWeb([], { pri: 'region' }), ['subnets']],
+    ['ロードバランサーがプライベート', vpcWeb([], { alb: 'pri' }), ['lb-public']],
+    ['サーバーがパブリック', vpcWeb([], { app: 'pub' }), ['server-private']],
+    ['DBがパブリック', vpcWeb([], { db: 'pub' }), ['db-subnet']],
+    ['S3がVPCの中', vpcWeb([], { s3: 'vpc' }), ['outside-vpc']],
+    ['NATがプライベート', vpcWeb([], { nat: 'pri' }), ['nat-place']],
+    ['インターネットゲートウェイを通らない', vpcWeb([['u', 'alb']]), ['igw']],
+    ['NATを通らずに外へ出る', vpcWeb([['app', 'igw']]), ['nat']],
+    ['エンドポイントを通らずにS3へつなぐ', vpcWeb([['app', 's3']]), ['endpoint']],
+    ['NATからS3へつなぐ', vpcWeb([['nat', 's3']]), ['endpoint']],
+  ])('ネットワーク: %s', (_, d, failed) => {
+    expect(NETWORK.filter((id) => !passes(d, id))).toEqual(failed);
+  });
+
+  it('社内との接続: VPNやTransit Gatewayを通らない道があると合格しない', () => {
+    const failed = (d: Diagram) => ['site-link', 'site-link-only', 'transit', 'data-transfer'].filter((id) => !passes(d, id));
+    expect(failed(office())).toEqual([]);
+    expect(failed(office([['o', 'app']]))).toEqual(['site-link-only']);
+    expect(failed(office([['vpn', 'app']]))).toEqual(['transit']);
+    // 社内のサーバーではなく、AWSの処理からデータを移している
+    expect(passes(graphOf([['e', 'eventbridge'], ['f', 'lambda'], ['ds', 'datasync'], ['s3', 's3'], ['o', 'onprem']], [['e', 'f'], ['f', 'ds'], ['ds', 's3']]), 'data-transfer')).toBe(false);
+  });
+
+  it('鍵と分析: 入口やデータとつながっていない飾りでは合格しない', () => {
+    const d = graphOf(
+      [['u', 'user'], ['f', 'lambda'], ['sec', 'secrets'], ['k', 'kms'], ['s3', 's3'], ['g', 'glue'], ['q', 'athena'], ['r', 'redshift'], ['sp', 'spot']],
+      [['f', 'sec'], ['s3', 'k'], ['g', 'r'], ['q', 's3'], ['u', 'r']],
+    );
+    expect(['secrets', 'encryption-key', 'etl', 'query', 'warehouse', 'spot'].filter((id) => passes(d, id))).toEqual([]);
+    // 利用者が鍵やシークレットを直接使う
+    const direct = graphOf([['u', 'user'], ['sec', 'secrets'], ['k', 'kms']], [['u', 'sec'], ['u', 'k']]);
+    expect(['secrets', 'encryption-key'].filter((id) => passes(direct, id))).toEqual([]);
+  });
+
   it('すべてのキューに退避先があり、通知先が利用者と別でないと合格しない', () => {
     expect(passes(graphOf([['u', 'user'], ['a', 'sqs', ['dlq']], ['b', 'sqs']], [['u', 'a'], ['u', 'b']]), 'dlq')).toBe(false);
     expect(passes(graphOf([['u', 'user'], ['t', 'sns']], [['u', 't'], ['t', 'u']]), 'notify')).toBe(false);
@@ -84,6 +168,23 @@ describe('canCheck', () => {
     expect(canCheck(check('autoscaling').rule, ['user', 'lambda'])).toBe(false);
     expect(canCheck(check('autoscaling').rule, ['user', 'lambda', 'ec2'])).toBe(true);
     expect(canCheck(check('db-backup').rule, ['user', 'dynamodb'])).toBe(true);
+  });
+});
+
+describe('servicesToAdd', () => {
+  const some = (palette: string[]) => CHECKS.some((c) => canCheck(c.rule, palette));
+
+  it('項目が出ない組み合わせに、勧めたどれか1つ（とユーザー）を足すと、項目が出る', () => {
+    const pairs = ALL.flatMap((a, i) => ALL.slice(i).map((b) => [...new Set([a, b])]));
+    for (const palette of [[], ...pairs, ['user', 'vpc', 'public-subnet', 'private-subnet', 'igw', 'glue', 'athena']].filter((p) => !some(p))) {
+      const add = servicesToAdd(palette);
+      expect(add.length, palette.join()).toBeGreaterThan(0);
+      expect(add.filter((s) => !some([...palette, 'user', s.id])), palette.join()).toEqual([]);
+    }
+  });
+
+  it('Issue #111 の組み合わせで、項目が出る', () => {
+    expect(some(['user', 'vpc', 'public-subnet', 'private-subnet', 'igw', 'nat', 'glue', 'athena'])).toBe(true);
   });
 });
 
