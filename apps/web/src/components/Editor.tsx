@@ -70,6 +70,8 @@ export function Editor({ diagram, given = NO_NODES, onChange, history, palette =
   const focusNext = useRef('');
   /** キーで続けて動かす間は、元に戻すときの1手にまとめる。ほかのものに移ったら変える */
   const keyGroup = useRef('');
+  /** その間に動かすもの。枠を動かす途中で重なったアイコンを、中のものに加えない */
+  const keyItems = useRef<string[] | null>(null);
   // 触れている指（マウスも1本と数える）の、キャンバス内の位置
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   // 押し始めの位置。少し動くまではタップとみなす（押しただけのつもりで、指の震えで図が動くのを防ぐ）
@@ -174,6 +176,7 @@ export function Editor({ diagram, given = NO_NODES, onChange, history, palette =
     history.go(to);
     say(to === 'undo' ? '元に戻しました' : 'やり直しました');
     setActing(null);
+    keyItems.current = null;
     setSel((s) => (s && (s.kind === 'node' ? next.nodes : next.edges).some((x) => x.id === s.id) ? s : null));
     // 画面の外だけが変わると、何が起きたか分からない
     const size = openSize();
@@ -340,9 +343,11 @@ export function Editor({ diagram, given = NO_NODES, onChange, history, palette =
   /** 矢印キーで動かす。resize なら大きさを変える */
   const nudge = (n: DiagramNode, [dx, dy]: [number, number], resize: boolean) => {
     const min = isFrame(n) ? FRAME_MIN : { w: MIN_W, h: MIN_H };
+    const held = keyItems.current ?? [...grab(nodes, n).keys()];
     const next = resize
       ? diagram.nodes.map((x) => (x.id === n.id ? { ...x, w: Math.max(min.w, x.w + dx), h: Math.max(min.h, x.h + dy) } : x))
-      : moveItems(diagram.nodes, grab(nodes, n), dx, dy);
+      : moveItems(diagram.nodes, new Map(nodes.filter((x) => held.includes(x.id)).map((x) => [x.id, { x: x.x, y: x.y }])), dx, dy);
+    keyItems.current = resize ? null : held;
     update({ ...diagram, nodes: next }, `${keyGroup.current}${resize ? 'r' : 'm'}`);
     if (!resize) sayFrame(n.id, next);
     const moved = next.find((x) => x.id === n.id)!;
@@ -389,6 +394,7 @@ export function Editor({ diagram, given = NO_NODES, onChange, history, palette =
           onClick: (e: React.MouseEvent) => e.detail === 0 && activate(item),
           onFocus: () => {
             keyGroup.current = newId('k');
+            keyItems.current = null;
             const edge = item.kind === 'edge' ? diagram.edges.find((x) => x.id === item.id) : undefined;
             const ends = edge ? [byId.get(edge.from), byId.get(edge.to)] : [byId.get(item.id)];
             if (ends.some((n) => n && !isVisible({ ...center(n), w: 0, h: 0 }, view, openSize()))) setView(fitView(shown, openSize()));

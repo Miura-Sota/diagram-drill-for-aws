@@ -161,6 +161,19 @@ export async function noDragFlow({ page, way, url, shared, step, Fail }) {
     await page.undoKey();
     await counted('矢印が戻らない', EDGES, edges.length);
   });
+  if (way === 'key') await step('枠を矢印キーで動かすと、途中で重なったアイコンは付いてこない', async () => {
+    const places = () => page.run((s) => [...document.querySelectorAll(s)].map((e) => e.querySelector('.node-box')).map((e) => `${e.getAttribute('x')},${e.getAttribute('y')}`), ICONS);
+    const outer = nodes.map((n, i) => i).filter((i) => !shared.frameAround({ nodes: all }, nodes[i]));
+    const before = await places();
+    // いちばん外の枠が、描く順の最初にある
+    await tabTo('枠', FRAMES);
+    for (let i = 0; i < 20; i++) await page.key('ArrowLeft');
+    const after = await places();
+    if (outer.some((i) => after[i] !== before[i])) throw new Fail('枠の外のアイコンまで動いた');
+    if (after.every((p, i) => p === before[i])) throw new Fail('枠の中のものが動かない');
+    await page.undoKey();
+    await page.until('1回の Ctrl+Z で、動かす前に戻らない', (s, before) => [...document.querySelectorAll(s)].map((e) => e.querySelector('.node-box')).every((e, i) => `${e.getAttribute('x')},${e.getAttribute('y')}` === before[i]), ICONS, before);
+  });
   await step('採点すると、満点になる', async () => {
     await push('「採点する」', '.actions button', '採点する');
     const score = await page.until('採点の結果が出ない', () => document.querySelector('.result:not(.stale) .score-value b')?.textContent);
