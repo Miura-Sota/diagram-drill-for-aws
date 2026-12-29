@@ -415,7 +415,7 @@ export const PROBLEMS: Problem[] = [
               type: 'allOf',
               rules: [
                 { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'object-storage' }, { role: 'queue' }] },
-                { type: 'reachableCount', from: { role: 'queue' }, target: { role: 'compute' }, min: 1, notReachableFrom: { from: { role: 'client' }, avoiding: { role: 'queue' } } },
+                { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 1, notReachableFrom: { from: { role: 'client' }, avoiding: { role: 'queue' } } },
               ],
             },
           ],
@@ -618,8 +618,10 @@ export const PROBLEMS: Problem[] = [
         rule: {
           type: 'allOf',
           rules: [
+            // ユーザーから、通知サービスを通ってだけ届くキューを数える。注文とつながっていない飾りは数えない
+            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'client' }, avoiding: PUBLISHER } },
             // 処理の先にあるキュー（後続処理を数珠つなぎにしたもの）は数えない
-            { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'compute' }, avoiding: PUBLISHER } },
+            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'compute' }, avoiding: PUBLISHER } },
             {
               type: 'anyOf',
               rules: [
@@ -628,8 +630,8 @@ export const PROBLEMS: Problem[] = [
                 {
                   type: 'allOf',
                   rules: [
-                    { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 3, reaches: [{ role: 'compute' }] },
-                    { type: 'reachableCount', from: PUBLISHER, target: { role: 'compute' }, min: 3, notReachableFrom: { from: PUBLISHER, avoiding: { role: 'queue' } } },
+                    { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, reaches: [{ role: 'compute' }] },
+                    { type: 'reachableCount', from: { role: 'client' }, target: { role: 'compute' }, min: 3, notReachableFrom: { from: { role: 'client' }, avoiding: { role: 'queue' } } },
                   ],
                 },
               ],

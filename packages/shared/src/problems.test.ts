@@ -167,6 +167,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   'serverless-image-api': [
     { name: 'CognitoからDynamoDBへ直接つなぐ', diagram: modelPlus('serverless-image-api', 'auth', 'ddb'), fails: ['nosql'] },
     {
+      name: '直接アップロードした画像のサムネイルをAPIと同じ処理で作り、つながっていないS3・キュー・処理を飾りに置く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['s3b', 's3'], ['q2', 'sqs', ['dlq']], ['w', 'lambda']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['s3b', 'q2'], ['q2', 'w']],
+      ),
+      fails: ['async'],
+    },
+    {
       name: '直接アップロードした画像のサムネイルを、APIと同じ処理で作る',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']]],
@@ -312,6 +320,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
         [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['q1', 'w1'], ['w1', 'q2'], ['q2', 'w2'], ['w2', 'q3'], ['q3', 'w3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '3つのうち2つのキューと処理が、注文とつながっていない通知サービスの先にある',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['other', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['other', 'q2'], ['other', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3']],
       ),
       fails: ['fanout'],
     },
