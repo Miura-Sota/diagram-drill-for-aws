@@ -138,11 +138,44 @@ describe('請求の歯止め', () => {
     t.hasResourceProperties('AWS::Logs::MetricFilter', { LogGroupName: LogGroup, FilterPattern: '?"signup_daily_limit" ?"LimitExceededException"' });
 
     // 無料の枠（アラーム10個、自分で作る指標10個）に収める
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 2);
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 3);
     t.resourceCountIs('AWS::Logs::MetricFilter', 1);
 
     const none = synth();
-    for (const type of ['AWS::SNS::Topic', 'AWS::CloudWatch::Alarm', 'AWS::Logs::MetricFilter']) none.resourceCountIs(type, 0);
+    for (const type of ['AWS::SNS::Topic', 'AWS::Logs::MetricFilter']) none.resourceCountIs(type, 0);
+  });
+
+  it('API の通信量が多すぎたら、この API だけを変えられる Lambda が止める。宛先が無くても止め、あればメールも送る', () => {
+    for (const alertEmail of [undefined, 'a@example.com']) {
+      const t = synth(alertEmail ? { alertEmail } : {});
+      const [apiId] = Object.keys(t.findResources('AWS::ApiGatewayV2::Api'));
+      const [[fnId, fn]] = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([id]) => id.startsWith('StopApiFn'));
+      const topics = Object.keys(t.findResources('AWS::SNS::Topic')).map((Ref) => ({ Ref }));
+      expect(topics).toHaveLength(alertEmail ? 1 : 0);
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'Test-ApiStopped', Namespace: 'AWS/ApiGateway', MetricName: 'DataProcessed', Dimensions: [{ Name: 'ApiId', Value: { Ref: apiId } }],
+        Statistic: 'Sum', Period: 300, EvaluationPeriods: 1, Threshold: 100_000_000, ComparisonOperator: 'GreaterThanOrEqualToThreshold', TreatMissingData: 'notBreaching',
+        AlarmActions: [...topics, { 'Fn::GetAtt': [fnId, 'Arn'] }],
+      });
+      t.hasResourceProperties('AWS::Lambda::Permission', { FunctionName: { 'Fn::GetAtt': [fnId, 'Arn'] }, Principal: 'lambda.alarms.cloudwatch.amazonaws.com' });
+      expect(fn.Properties.Environment.Variables.API_ID).toEqual({ Ref: apiId });
+      const [patch, ...rest] = statementsOf(t, fn).filter((s) => s.Action !== 'sns:Publish');
+      expect(rest).toEqual([]);
+      expect(patch.Action).toBe('apigateway:PATCH');
+      expect(JSON.stringify(patch.Resource)).toContain(`::/apis/",{"Ref":"${apiId}"}`);
+      if (alertEmail) t.hasResourceProperties('AWS::Lambda::EventInvokeConfig', { FunctionName: { Ref: fnId }, DestinationConfig: { OnFailure: { Destination: topics[0] } } });
+    }
+  });
+
+  it('自動で止める通信量は、ほかの上限いっぱいの使い方（一覧の読み取りと、図の保存）では届かない', () => {
+    const t = synth();
+    const [stage] = Object.values(t.findResources('AWS::ApiGatewayV2::Stage'));
+    const [table] = Object.values(t.findResources('AWS::DynamoDB::GlobalTable'));
+    const [stop] = Object.values(t.findResources('AWS::CloudWatch::Alarm'));
+    // 読み取り1回は4KB、図は1件16KB（packages/shared の DRAFT_MAX_BYTES）
+    const read = table.Properties.Replicas[0].ReadOnDemandThroughputSettings.MaxReadRequestUnits * 4096;
+    const save = stage.Properties.DefaultRouteSettings.ThrottlingRateLimit * 16 * 1024;
+    expect((read + save) * stop.Properties.Period).toBeLessThan(stop.Properties.Threshold);
   });
 
   it('部品の名前に、メールの宛先が入らない（公開の記録に出るため）', () => {
