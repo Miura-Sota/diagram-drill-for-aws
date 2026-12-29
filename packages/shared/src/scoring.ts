@@ -93,6 +93,17 @@ function optionTargets(d: Diagram, rule: OptionRule): DiagramNode[] {
   return [...new Set([...starts, ...reachable(adj, starts)])].map((id) => byId.get(id)!).filter((n) => matches(n, rule.target));
 }
 
+/** 設定の代わりに別のアイコンで描いたもの。ほかの target からの矢印だけを受けるノード */
+function optionIcons(d: Diagram, target: NodeSelector): Set<string> {
+  const { byId, adj } = graph(d);
+  const icons = new Set<string>();
+  const others = new Set<string>();
+  for (const [from, nexts] of adj) {
+    for (const to of nexts) if (from !== to) (matches(byId.get(from), target) ? icons : others).add(to);
+  }
+  return new Set([...icons].filter((id) => !others.has(id) && matches(byId.get(id), target)));
+}
+
 const NOT_CONNECTED_HINT = '設定は入っていますが、そのサービスまで矢印がつながっていません';
 
 type MustPassRule = Extract<CheckRule, { type: 'mustPass' }>;
@@ -137,8 +148,10 @@ export function evaluateRule(d: Diagram, rule: CheckRule): boolean {
     case 'exists':
       return idsOf(rule.target).length >= (rule.min ?? 1);
     case 'option': {
-      const candidates = optionTargets(d, rule);
-      const on = (n: DiagramNode) => n.options?.[rule.option] === true;
+      const targets = optionTargets(d, rule);
+      const icons = rule.asIcon ? optionIcons(d, rule.target) : new Set<string>();
+      const candidates = targets.filter((n) => !icons.has(n.id));
+      const on = (n: DiagramNode) => n.options?.[rule.option] === true || (adj.get(n.id) ?? []).some((id) => icons.has(id));
       return rule.all ? candidates.length > 0 && candidates.every(on) : candidates.some(on);
     }
     case 'path':

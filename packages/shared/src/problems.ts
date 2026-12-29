@@ -431,7 +431,7 @@ export const PROBLEMS: Problem[] = [
           ],
         },
       },
-      { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } } },
+      { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューがありません。設定で付けるか、専用のキューを別のアイコンで描いてつなぎましょう', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, asIcon: true } },
       { id: 'nosql', label: '処理を通して、メタデータをスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してNoSQLデータベースへ届く経路がないか、処理を通らずにDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
     ],
     modelAnswer: diagram(
@@ -447,7 +447,7 @@ export const PROBLEMS: Problem[] = [
       ],
       [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 's3'], ['fn', 'ddb'], ['fn', 'q'], ['q', 'worker'], ['worker', 's3']],
     ),
-    modelAnswerNote: 'S3のイベント通知→SQS→Lambda でも同じ非同期構成になります。その場合、画像は、APIが署名付きURLを渡して、スマホからS3へ直接アップロードする形でも構いません。API GatewayのオーソライザーにCognitoを設定します。',
+    modelAnswerNote: 'S3のイベント通知→SQS→Lambda でも同じ非同期構成になります。その場合、画像は、APIが署名付きURLを渡して、スマホからS3へ直接アップロードする形でも構いません。API GatewayのオーソライザーにCognitoを設定します。デッドレターキューは、別のSQSとして描いても構いません。',
     reasons: [
       {
         id: 'upload',
@@ -651,7 +651,7 @@ export const PROBLEMS: Problem[] = [
       },
       { id: 'consume', label: 'キューから後続処理を動かしている', hint: '通知サービス→キュー→処理（LambdaやEC2など）の経路がありません', rule: { type: 'path', from: PUBLISHER, to: { role: 'compute' }, via: [{ role: 'queue' }] } },
       { id: 'decouple', label: '処理同士を直接呼び出していない', hint: '処理から別の処理へ直接つながっているか、後続処理までまだつながっていません。間にキューなどを挟んでつなぎましょう', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'compute' }] }, { type: 'noDirectEdge', from: { role: 'compute' }, to: { role: 'compute' } }] } },
-      { id: 'dlq', label: 'どの後続処理でも、失敗したメッセージを退避している', hint: 'デッドレターキューが設定されていないキューがあります（すべてのキューに設定しましょう）', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true } },
+      { id: 'dlq', label: 'どの後続処理でも、失敗したメッセージを退避している', hint: 'デッドレターキューの無いキューがあります。すべてのキューに、設定で付けるか、専用のキューを別のアイコンで描いてつなぎましょう', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true, asIcon: true } },
     ],
     modelAnswer: diagram(
       [
@@ -674,7 +674,7 @@ export const PROBLEMS: Problem[] = [
         ['q1', 'mail'], ['q2', 'stock'], ['q3', 'analytics'], ['stock', 'ddb'], ['analytics', 's3'],
       ],
     ),
-    modelAnswerNote: 'SNS→SQSの「ファンアウト」構成です。EventBridgeのルールで各キューに振り分けても同じ効果が得られます。',
+    modelAnswerNote: 'SNS→SQSの「ファンアウト」構成です。EventBridgeのルールで各キューに振り分けても同じ効果が得られます。デッドレターキューは、別のSQSとして描いても構いません。',
     reasons: [
       {
         id: 'separate',

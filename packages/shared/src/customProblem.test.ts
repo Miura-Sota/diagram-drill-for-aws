@@ -189,6 +189,7 @@ describe('自分のお題の採点項目', () => {
 
   it('すべてのキューに退避先があり、通知先が利用者と別でないと合格しない', () => {
     expect(passes(graphOf([['u', 'user'], ['a', 'sqs', ['dlq']], ['b', 'sqs']], [['u', 'a'], ['u', 'b']]), 'dlq')).toBe(false);
+    expect(passes(graphOf([['u', 'user'], ['a', 'sqs'], ['dead', 'sqs']], [['u', 'a'], ['a', 'dead']]), 'dlq')).toBe(true);
     expect(passes(graphOf([['u', 'user'], ['t', 'sns']], [['u', 't'], ['t', 'u']]), 'notify')).toBe(false);
   });
 });
