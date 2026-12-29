@@ -13,11 +13,27 @@ const NO_PUBLIC_STORAGE: CheckRule = {
   ],
 };
 
-/** 利用者や機器から、データの置き場所へ直接つながっていない。白紙でも成立するので、allOf で path と組み合わせる */
-const NO_DIRECT_DATA: CheckRule = {
+/** データの置き場所 */
+const DATA = { anyOf: [{ role: 'database' }, { role: 'in-memory-cache' }] } as const satisfies NodeSelector;
+/**
+ * 処理より手前にあって、DBやキャッシュを自分では読み書きしないもの。
+ * APIサービスは、処理を挟まずにDynamoDBを直接呼べるので入れない（処理を通す要件があるお題では、mustPass で見る）
+ */
+const BEFORE_APP = {
+  anyOf: [{ role: 'client' }, { role: 'device' }, { role: 'dns' }, { role: 'cdn' }, { role: 'waf' }, { role: 'load-balancer' }, { role: 'auth' }],
+} as const satisfies NodeSelector;
+
+/** 利用者や入口から、データの置き場所へ直接つながっていない。白紙でも成立するので、allOf で path と組み合わせる */
+const NO_DIRECT_DATA: CheckRule = { type: 'noDirectEdge', from: BEFORE_APP, to: DATA };
+
+/** ロードバランサーで振り分ける相手。Lambdaは、S3のイベントやCloudFrontからも動くので含めない */
+const SERVERS = { anyOf: [{ service: 'ec2' }, { role: 'container' }] } as const satisfies NodeSelector;
+
+/** ロードバランサーを通らずに、サーバーへ直接つながっていない。白紙でも成立するので、allOf で path と組み合わせる */
+const NO_LB_BYPASS: CheckRule = {
   type: 'noDirectEdge',
-  from: { anyOf: [{ role: 'client' }, { role: 'device' }] },
-  to: { anyOf: [{ role: 'database' }, { role: 'in-memory-cache' }] },
+  from: { anyOf: [{ role: 'client' }, { role: 'dns' }, { role: 'cdn' }, { role: 'waf' }] },
+  to: SERVERS,
 };
 
 /** 「なぜ？」の練習で使う用語。同じ言葉は、どのお題でも同じ説明を出す */
@@ -102,6 +118,7 @@ export const PROBLEMS: Problem[] = [
       '海外からのアクセスも速く表示したい',
       'サーバーの運用はしたくない、コストは最小限に',
       '誤ってファイルを上書き・削除しても元に戻せるようにしたい',
+      'ファイルの置き場所は、インターネットに直接公開したくない',
     ],
     palette: ['user', 'route53', 'cloudfront', 'waf', 's3', 'alb', 'ec2', 'elasticache'],
     checks: [
@@ -168,15 +185,15 @@ export const PROBLEMS: Problem[] = [
     },
     palette: ['user', 'route53', 'cloudfront', 'alb', 'ec2', 'ecs', 'lambda', 'rds', 'aurora', 'dynamodb', 'elasticache', 's3'],
     checks: [
-      { id: 'lb', label: 'ロードバランサー経由でWebサーバーへ振り分けている', hint: 'ユーザー→ロードバランサー→Webサーバー（EC2など）の経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] } },
-      { id: 'autoscaling', label: 'アクセス増に合わせて自動スケールする', hint: 'Webサーバー（EC2など）にAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
-      { id: 'compute-az', label: 'Webサーバーを複数AZに配置している', hint: 'Webサーバー（EC2など）がマルチAZ配置になっていません', rule: { type: 'option', target: { role: 'compute' }, option: 'multiAz', from: { role: 'client' } } },
+      { id: 'lb', label: 'ロードバランサー経由でWebサーバーへ振り分けている', hint: 'ユーザー→ロードバランサー→Webサーバー（EC2など）の経路がないか、ロードバランサーを通らずにWebサーバーへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] }, NO_LB_BYPASS] } },
+      { id: 'autoscaling', label: 'アクセス増に合わせて自動スケールする', hint: 'Webサーバー（EC2など）にAuto Scalingが設定されていません。要件は複数台のWebサーバーなので、この設定が無いLambdaではなく、EC2かECSで描きましょう', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
+      { id: 'compute-az', label: 'Webサーバーを複数AZに配置している', hint: 'Webサーバー（EC2など）がマルチAZ配置になっていません。Lambdaで描いているときは、EC2かECSに替えると設定できます', rule: { type: 'option', target: { role: 'compute' }, option: 'multiAz', from: { role: 'client' } } },
       { id: 'rdb', label: 'アプリからリレーショナルDBへ接続している', hint: 'ユーザーからアプリ（EC2など）を経由してRDBへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] } },
       { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
       {
         id: 'cache',
         label: 'キャッシュ層で応答を速くしている',
-        hint: 'キャッシュ層が経路上にないか（ユーザーとアプリの間のCDN、またはアプリから使うインメモリキャッシュ）、ユーザーがインメモリキャッシュへ直接つながっています',
+        hint: 'キャッシュ層が経路上にないか（ユーザーとアプリの間のCDN、またはアプリから使うインメモリキャッシュ）、アプリを通らずにインメモリキャッシュへ直接つながっています',
         rule: {
           type: 'allOf',
           rules: [
@@ -188,7 +205,7 @@ export const PROBLEMS: Problem[] = [
               ],
             },
             // DBへの直接の矢印は、下の db-private で見ている
-            { type: 'noDirectEdge', from: { role: 'client' }, to: { role: 'in-memory-cache' } },
+            { type: 'noDirectEdge', from: BEFORE_APP, to: { role: 'in-memory-cache' } },
           ],
         },
       },
@@ -384,10 +401,28 @@ export const PROBLEMS: Problem[] = [
     checks: [
       { id: 'auth', label: '認証サービスでログインしている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
       { id: 'api', label: 'APIの入口をマネージドなAPIサービスにしている', hint: 'ユーザー→APIサービス→サーバーレスの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ role: 'api' }] } },
-      { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してオブジェクトストレージへ届く経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'compute' }] } },
-      { id: 'async', label: 'キューを挟んで非同期処理している', hint: 'APIの処理からキューを経由して別の処理に渡す経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'compute' }, { role: 'queue' }] } },
+      { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'ユーザーからオブジェクトストレージへ、画像が届く経路がありません。APIの処理から保存するか、署名付きURLを使ってユーザーから直接アップロードしましょう', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' } } },
+      {
+        id: 'async',
+        label: 'キューを挟んで非同期処理している',
+        hint: 'APIの処理か、画像を保存したストレージから、キューを経由して別の処理に渡す経路がありません。APIの処理とサムネイルを作る処理は、別のアイコンに分けましょう',
+        rule: {
+          type: 'anyOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'compute' }, { role: 'queue' }] },
+            // 署名付きURLで直接アップロードし、S3のイベント通知から始める形。APIの処理へ戻すだけでは、切り離したことにならない
+            {
+              type: 'allOf',
+              rules: [
+                { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'object-storage' }, { role: 'queue' }] },
+                { type: 'reachableCount', from: { role: 'queue' }, target: { role: 'compute' }, min: 1, notReachableFrom: { from: { role: 'client' }, avoiding: { role: 'queue' } } },
+              ],
+            },
+          ],
+        },
+      },
       { id: 'dlq', label: '失敗したメッセージを退避している', hint: 'キューにデッドレターキューが設定されていません', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' } } },
-      { id: 'nosql', label: '処理を通して、メタデータをスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してNoSQLデータベースへ届く経路がないか、ユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
+      { id: 'nosql', label: '処理を通して、メタデータをスケールしやすいNoSQLに保存している', hint: 'ユーザーから処理（LambdaやEC2など）を経由してNoSQLデータベースへ届く経路がないか、処理を通らずにDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
     ],
     modelAnswer: diagram(
       [
@@ -402,7 +437,7 @@ export const PROBLEMS: Problem[] = [
       ],
       [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 's3'], ['fn', 'ddb'], ['fn', 'q'], ['q', 'worker'], ['worker', 's3']],
     ),
-    modelAnswerNote: 'S3のイベント通知→SQS→Lambda でも同じ非同期構成になります。API GatewayのオーソライザーにCognitoを設定します。',
+    modelAnswerNote: 'S3のイベント通知→SQS→Lambda でも同じ非同期構成になります。その場合、画像は、APIが署名付きURLを渡して、スマホからS3へ直接アップロードする形でも構いません。API GatewayのオーソライザーにCognitoを設定します。',
     reasons: [
       {
         id: 'upload',
@@ -502,7 +537,8 @@ export const PROBLEMS: Problem[] = [
       '処理は数分で終わる。サーバーは常時動かしたくない',
       '集計元の売上データはDynamoDBにある',
       '作ったレポート（CSV）はファイルとして保存する',
-      '失敗したら担当者にメールで知らせたい',
+      '処理のエラーを監視サービスで見張り、エラーが出たらアラームが鳴るようにしたい',
+      'アラームが鳴ったら、担当者にメールで知らせたい',
     ],
     palette: ['user', 'eventbridge', 'lambda', 'ecs', 'ec2', 'dynamodb', 's3', 'cloudwatch', 'sns', 'sqs'],
     checks: [
@@ -530,7 +566,7 @@ export const PROBLEMS: Problem[] = [
       ],
       [['eb', 'fn'], ['fn', 'ddb'], ['fn', 's3'], ['fn', 'cw'], ['cw', 'sns'], ['sns', 'ops']],
     ),
-    modelAnswerNote: '30分（Lambdaを1回に動かせる上限）を超えそうな処理なら、EventBridgeからLambdaではなくECS（Fargate）のタスクを起動する構成にします。',
+    modelAnswerNote: '30分（Lambdaを1回に動かせる上限）を超えそうな処理なら、EventBridgeからLambdaではなくECS（Fargate）のタスクを起動する構成にします。Lambdaには、失敗したことをSNSへ直接送る設定もあります。ただし、それだけでは監視サービスで見張る要件を満たせないので、CloudWatchのアラームから知らせます。',
     reasons: [
       {
         id: 'runtime',
@@ -573,9 +609,34 @@ export const PROBLEMS: Problem[] = [
     ],
     palette: ['user', 'apigw', 'lambda', 'ec2', 'dynamodb', 'rds', 'sns', 'eventbridge', 'sqs', 's3', 'cloudwatch'],
     checks: [
-      { id: 'save', label: '注文の処理からデータベースに保存している', hint: 'ユーザーから注文の処理（LambdaやEC2など）を経由してデータベースへ届く経路がないか、ユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
+      { id: 'save', label: '注文の処理からデータベースに保存している', hint: 'ユーザーから注文の処理（LambdaやEC2など）を経由してデータベースへ届く経路がないか、処理を通らずにDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'publish', label: '注文確定をイベントとして発行している', hint: '注文の処理から通知（Pub/Sub）サービスやイベントバスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: PUBLISHER, via: [{ role: 'compute' }] } },
-      { id: 'fanout', label: 'イベントを複数のキューに配っている', hint: '通知サービス（イベントバス）から届くキューが2つ以上ありません。後続処理ごとにキューを分けましょう', rule: { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 2 } },
+      {
+        id: 'fanout',
+        label: 'イベントを3つのキューに配り、3つの後続処理を分けて動かしている',
+        hint: '通知サービス（イベントバス）から3つのキューへ分けて配り、それぞれの先に別々の処理を置きましょう。後続処理から次のキューへつなぐと、1つが止まったときに後ろも止まります',
+        rule: {
+          type: 'allOf',
+          rules: [
+            // 処理の先にあるキュー（後続処理を数珠つなぎにしたもの）は数えない
+            { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'compute' }, avoiding: PUBLISHER } },
+            {
+              type: 'anyOf',
+              rules: [
+                // キューの先に処理が1つも無い図は、下の consume で見ている
+                { type: 'noDirectEdge', from: { role: 'queue' }, to: { role: 'compute' } },
+                {
+                  type: 'allOf',
+                  rules: [
+                    { type: 'reachableCount', from: PUBLISHER, target: { role: 'queue' }, min: 3, reaches: [{ role: 'compute' }] },
+                    { type: 'reachableCount', from: PUBLISHER, target: { role: 'compute' }, min: 3, notReachableFrom: { from: PUBLISHER, avoiding: { role: 'queue' } } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
       { id: 'consume', label: 'キューから後続処理を動かしている', hint: '通知サービス→キュー→処理（LambdaやEC2など）の経路がありません', rule: { type: 'path', from: PUBLISHER, to: { role: 'compute' }, via: [{ role: 'queue' }] } },
       { id: 'decouple', label: '処理同士を直接呼び出していない', hint: '処理から別の処理へ直接つながっているか、後続処理までまだつながっていません。間にキューなどを挟んでつなぎましょう', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'compute' }] }, { type: 'noDirectEdge', from: { role: 'compute' }, to: { role: 'compute' } }] } },
       { id: 'dlq', label: 'どの後続処理でも、失敗したメッセージを退避している', hint: 'デッドレターキューが設定されていないキューがあります（すべてのキューに設定しましょう）', rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true } },
@@ -638,7 +699,8 @@ export const PROBLEMS: Problem[] = [
     scenario: '会員制の情報サイトを運営している。最近、SQLインジェクションや不審なアクセスが増えていると指摘された。',
     requirements: [
       'SQLインジェクションなどの一般的なWeb攻撃をアプリに届く前に防ぎたい',
-      'Webサーバーは複数台・複数AZで動かし、インターネットから直接アクセスさせない',
+      'Webサーバーは複数台・複数AZで動かし、アクセスに合わせて台数を自動で増減したい',
+      'Webサーバーには、インターネットから直接アクセスさせない',
       '会員情報はリレーショナルDBに保存し、DB障害時も自動で切り替えたい',
       'DBにはアプリからしかアクセスさせない',
       '前提：VPCは1つです。ロードバランサーはパブリックサブネット（インターネットと直接つながる範囲）に、WebサーバーとDBはプライベートサブネット（インターネットから直接つながらない範囲）に置きます。サブネットは、どちらも2つのアベイラビリティーゾーンに1つずつあり、図では1つの枠にまとめています。',
@@ -717,8 +779,8 @@ export const PROBLEMS: Problem[] = [
     palette: ['user', 'route53', 'cloudfront', 'alb', 'ec2', 'lambda', 'rds', 'dynamodb', 'elasticache', 's3'],
     checks: [
       { id: 'images', label: '画像をCDN経由で配信している', hint: 'ユーザー→CDN→オブジェクトストレージの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'cdn' }] } },
-      { id: 'lb', label: 'ロードバランサーで振り分けている', hint: 'ユーザー→ロードバランサー→Webサーバー（EC2など）の経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] } },
-      { id: 'autoscaling', label: 'アクセス急増に合わせて自動スケールする', hint: 'Webサーバー（EC2など）にAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
+      { id: 'lb', label: 'ロードバランサーで振り分けている', hint: 'ユーザー→ロードバランサー→Webサーバー（EC2など）の経路がないか、ロードバランサーを通らずにWebサーバーへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] }, NO_LB_BYPASS] } },
+      { id: 'autoscaling', label: 'アクセス急増に合わせて自動スケールする', hint: 'Webサーバー（EC2など）にAuto Scalingが設定されていません。要件はWebサーバーの台数を増やすことなので、この設定が無いLambdaではなく、EC2で描きましょう', rule: { type: 'option', target: { role: 'compute' }, option: 'autoScaling', from: { role: 'client' } } },
       {
         id: 'cache',
         label: 'キャッシュでDBへの読み込みを減らしている',
@@ -731,7 +793,7 @@ export const PROBLEMS: Problem[] = [
           ],
         },
       },
-      { id: 'rdb', label: 'アプリを通して、記事をリレーショナルDBから読んでいる', hint: 'ユーザーからアプリ（EC2など）を経由してRDBへ届く経路がないか、ユーザーがDBやキャッシュへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
+      { id: 'rdb', label: 'アプリを通して、記事をリレーショナルDBから読んでいる', hint: 'ユーザーからアプリ（EC2など）を経由してRDBへ届く経路がないか、アプリを通らずにDBやキャッシュへ届く経路があります', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'compute' }] }, { type: 'mustPass', from: { role: 'client' }, to: DATA, through: { role: 'compute' } }] } },
       { id: 'replica', label: '読み込みをDBの複製に逃がしている', hint: 'RDBにリードレプリカが設定されていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'readReplica', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
@@ -795,7 +857,7 @@ export const PROBLEMS: Problem[] = [
     },
     palette: ['user', 'route53', 'alb', 'ec2', 'ecs', 'lambda', 'aurora', 'rds', 'dynamodb', 'elasticache', 'cognito'],
     checks: [
-      { id: 'lb', label: 'ロードバランサーからコンテナへ振り分けている', hint: 'ユーザー→ロードバランサー→コンテナの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ role: 'load-balancer' }] } },
+      { id: 'lb', label: 'ロードバランサーからコンテナへ振り分けている', hint: 'ユーザー→ロードバランサー→コンテナの経路がないか、ロードバランサーを通らずにコンテナへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ role: 'load-balancer' }] }, NO_LB_BYPASS] } },
       { id: 'autoscaling', label: 'コンテナ数を自動で増減する', hint: 'コンテナにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'container' }, option: 'autoScaling', from: { role: 'client' } } },
       { id: 'az', label: 'コンテナを複数AZに配置している', hint: 'コンテナがマルチAZ配置になっていません', rule: { type: 'option', target: { role: 'container' }, option: 'multiAz', from: { role: 'client' } } },
       { id: 'auth', label: '認証をマネージドサービスに任せている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
@@ -805,7 +867,7 @@ export const PROBLEMS: Problem[] = [
         hint: 'コンテナからセッションストア（インメモリキャッシュやNoSQL）への経路がありません',
         rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'in-memory-cache' }, { role: 'nosql' }] }, via: [{ role: 'container' }] },
       },
-      { id: 'rdb', label: 'コンテナから会員データをリレーショナルDBに保存している', hint: 'ユーザーからコンテナを経由してRDBへ届く経路がないか、ユーザーがDBやセッションの置き場所へ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'container' }] }, NO_DIRECT_DATA] } },
+      { id: 'rdb', label: 'コンテナから会員データをリレーショナルDBに保存している', hint: 'ユーザーからコンテナを経由してRDBへ届く経路がないか、コンテナを通らずにDBやセッションの置き場所へ届く経路があります', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'rdb' }, via: [{ role: 'container' }] }, { type: 'mustPass', from: { role: 'client' }, to: DATA, through: { role: 'compute' } }] } },
       { id: 'db-az', label: 'DB障害時に自動フェイルオーバーできる', hint: 'RDBのマルチAZが有効になっていません', rule: { type: 'option', target: { role: 'rdb' }, option: 'multiAz', from: { role: 'client' } } },
     ],
     modelAnswer: diagram(
@@ -875,8 +937,15 @@ export const PROBLEMS: Problem[] = [
       {
         id: 'lb',
         label: 'ロードバランサーでサーバーに振り分けている',
-        hint: '社員（ユーザー）→ロードバランサー→サーバー（EC2）の経路がありません',
-        rule: { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] },
+        hint: '社員（ユーザー）→ロードバランサー→サーバー（EC2）の経路がないか、VPNや専用線からサーバーへ直接つながっています',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'compute' }, via: [{ role: 'load-balancer' }] },
+            // 社員からの直接の矢印は、上の link で見ている
+            { type: 'noDirectEdge', from: SITE_LINK, to: SERVERS },
+          ],
+        },
       },
       {
         id: 'subnet',
@@ -993,11 +1062,12 @@ export const PROBLEMS: Problem[] = [
       '届いたデータをすぐ処理して、異常値なら担当者に通知したい',
       'センサーごとの最新値をダッシュボード用に保存したい（読み書きが非常に多い）',
       '生データはすべて長期保管したいが、古いものは安く置きたい',
+      'サーバーは管理したくない',
     ],
     palette: ['device', 'user', 'apigw', 'kinesis', 'firehose', 'lambda', 'ec2', 'dynamodb', 'rds', 's3', 'sns', 'sqs'],
     checks: [
       { id: 'ingest', label: 'ストリーミングサービスでデータを受け付けている', hint: 'デバイスからストリーミングサービスへの経路がありません', rule: { type: 'path', from: { role: 'device' }, to: { role: 'stream' } } },
-      { id: 'process', label: 'ストリームのデータをすぐ処理している', hint: 'ストリーミングサービスからサーバーレスの処理への経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'serverless' } } },
+      { id: 'process', label: 'サーバーを管理せずに、ストリームのデータをすぐ処理している', hint: 'ストリーミングサービスからサーバーレスの処理（Lambda）への経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'serverless' } } },
       { id: 'latest', label: '処理を通して、最新値をNoSQLに保存している', hint: 'ストリーム→処理→NoSQLデータベースの経路がないか、デバイスかユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'stream' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'alert', label: '異常値を担当者へ通知している', hint: 'ストリーム→処理→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'client' }, via: [{ role: 'compute' }, { role: 'pubsub' }] } },
       { id: 'archive', label: '生データをオブジェクトストレージに保管している', hint: 'ストリーミングサービスからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'object-storage' } } },
@@ -1067,7 +1137,7 @@ export const PROBLEMS: Problem[] = [
         hint: 'オブジェクトストレージからサーバーレスやコンテナの処理への経路がありません。矢印は、きっかけを送る側から処理へ向けます',
         rule: { type: 'path', from: { role: 'client' }, to: { anyOf: [{ role: 'serverless' }, { role: 'container' }] }, via: [{ role: 'object-storage' }] },
       },
-      { id: 'save', label: '取り込みの処理から、売上をデータベースに保存している', hint: 'オブジェクトストレージ→処理（LambdaやEC2など）→データベースの経路がないか、ユーザー（取扱店）がDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'object-storage' }, { role: 'compute' }] }, NO_DIRECT_DATA] } },
+      { id: 'save', label: '取り込みの処理から、売上をデータベースに保存している', hint: 'オブジェクトストレージ→処理（LambdaやEC2など）→データベースの経路がないか、処理を通らずにDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'database' }, via: [{ role: 'object-storage' }, { role: 'compute' }] }, NO_DIRECT_DATA] } },
       {
         id: 'failed',
         label: '取り込みに失敗した分をキューに残している',
@@ -1175,8 +1245,15 @@ export const PROBLEMS: Problem[] = [
       {
         id: 'balance',
         label: 'コンテナへ振り分ける役を置いている',
-        hint: 'コンテナの手前に、ロードバランサー（またはAPIサービス）がありません',
-        rule: { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ anyOf: [{ role: 'load-balancer' }, { role: 'api' }] }] },
+        hint: 'コンテナの手前にロードバランサー（またはAPIサービス）がないか、CDNからコンテナへ直接つながっています',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'container' }, via: [{ anyOf: [{ role: 'load-balancer' }, { role: 'api' }] }] },
+            // ユーザーやDNSからの直接の矢印は、下の one-entrance で見ている
+            { type: 'noDirectEdge', from: { role: 'cdn' }, to: SERVERS },
+          ],
+        },
       },
       { id: 'autoscaling', label: 'コンテナ数を自動で増減する', hint: 'コンテナにAuto Scalingが設定されていません', rule: { type: 'option', target: { role: 'container' }, option: 'autoScaling', from: { role: 'client' } } },
       {

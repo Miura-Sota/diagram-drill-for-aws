@@ -4,7 +4,14 @@ import { PROBLEMS, findProblem } from './problems';
 import { frameAround, framesOf, isInside } from './frames';
 import { evaluateRule, matches, scoreProblem } from './scoring';
 import { findService, isFrame } from './services';
-import type { Diagram, NodeSelector } from './types';
+import type { Diagram, NodeSelector, Problem } from './types';
+
+/** 模範解答に、間違った矢印を1本足した図 */
+function modelPlus(id: string, from: string, to: string): Diagram {
+  const { nodes, edges } = findProblem(id)!.modelAnswer;
+  for (const end of [from, to]) if (!nodes.some((n) => n.id === end)) throw new Error(`模範解答に無い: ${id} の ${end}`);
+  return { nodes, edges: [...edges, { id: 'wrong', from, to }] };
+}
 
 /**
  * 各問題の「崩した図」: 指定したチェックだけが不合格になること。
@@ -24,6 +31,8 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'ec-three-tier': [
+    { name: 'ユーザーからEC2へ直接つないで、ロードバランサーを迂回', diagram: modelPlus('ec-three-tier', 'u', 'ec2'), fails: ['lb'] },
+    { name: 'ロードバランサーからElastiCacheへ直接つなぐ', diagram: modelPlus('ec-three-tier', 'alb', 'cache'), fails: ['cache'] },
     {
       name: 'ALBからDBへ直接つないでアプリを迂回',
       diagram: graphOf(
@@ -156,6 +165,15 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'serverless-image-api': [
+    { name: 'CognitoからDynamoDBへ直接つなぐ', diagram: modelPlus('serverless-image-api', 'auth', 'ddb'), fails: ['nosql'] },
+    {
+      name: '直接アップロードした画像のサムネイルを、APIと同じ処理で作る',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']]],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['u', 's3'], ['s3', 'q'], ['q', 'fn']],
+      ),
+      fails: ['async'],
+    },
     {
       name: 'APIの処理とつながっていない孤立した処理で保存・非同期処理',
       diagram: graphOf(
@@ -200,6 +218,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'nightly-batch-alert': [
     {
+      name: '監視サービスを通さず、Lambdaの失敗をSNSへ直接送る',
+      diagram: graphOf(
+        [['eb', 'eventbridge'], ['fn', 'lambda'], ['ddb', 'dynamodb'], ['s3', 's3'], ['sns', 'sns'], ['ops', 'user']],
+        [['eb', 'fn'], ['fn', 'ddb'], ['fn', 's3'], ['fn', 'sns'], ['sns', 'ops']],
+      ),
+      fails: ['monitor', 'alarm', 'notify'],
+    },
+    {
       name: 'スケジュール起動の処理とつながっていない孤立Lambdaで集計・通知',
       diagram: graphOf(
         [['eb', 'eventbridge'], ['a', 'lambda'], ['b', 'lambda'], ['ddb', 'dynamodb'], ['s3', 's3'], ['cw', 'cloudwatch', ['alarm']], ['sns', 'sns'], ['ops', 'user']],
@@ -228,8 +254,8 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     {
       name: 'DLQがキュー1本だけ',
       diagram: graphOf(
-        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda']],
-        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['q1', 'w1'], ['q2', 'w2']],
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3']],
       ),
       fails: ['dlq'],
     },
@@ -244,10 +270,58 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     {
       name: '注文処理から後続処理を直接呼ぶ',
       diagram: graphOf(
-        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['mail', 'lambda']],
-        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['q1', 'w1'], ['q2', 'w2'], ['o', 'mail']],
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['mail', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['o', 'mail']],
       ),
       fails: ['decouple'],
+    },
+    {
+      name: 'キューが2つ、後続処理が1つだけ',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['w1', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['q1', 'w1']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '後続処理が2つしかない',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['q1', 'w1'], ['q2', 'w2']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '3つのキューを、同じ1つの処理が読む',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w1'], ['q3', 'w1']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '後続処理のうち2つは、キューを挟まずに動かす',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w1'], ['q3', 'w1'], ['sns', 'w2'], ['sns', 'w3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: '3つの後続処理を、キューで数珠つなぎにする',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['q1', 'w1'], ['w1', 'q2'], ['q2', 'w2'], ['w2', 'q3'], ['q3', 'w3']],
+      ),
+      fails: ['fanout'],
+    },
+    {
+      name: 'キューの先に、処理が1つも無い',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']]],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3']],
+      ),
+      fails: ['consume', 'decouple'],
     },
   ],
   'secure-member-site': [
@@ -277,6 +351,10 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'news-read-heavy': [
+    { name: 'CloudFrontからRDSへ直接つなぐ', diagram: modelPlus('news-read-heavy', 'cf', 'db'), fails: ['rdb'] },
+    { name: 'ロードバランサーからRDSへ直接つなぐ', diagram: modelPlus('news-read-heavy', 'alb', 'db'), fails: ['rdb'] },
+    { name: 'CloudFrontからS3を通ってRDSへつなぐ', diagram: modelPlus('news-read-heavy', 's3', 'db'), fails: ['rdb'] },
+    { name: 'ユーザーからEC2へ直接つないで、ロードバランサーを迂回', diagram: modelPlus('news-read-heavy', 'u', 'ec2'), fails: ['lb'] },
     {
       name: 'アプリからCloudFrontへの逆向きの矢印をキャッシュとみなさない',
       diagram: graphOf(
@@ -295,6 +373,9 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'container-members': [
+    { name: 'ロードバランサーからAuroraへ直接つなぐ', diagram: modelPlus('container-members', 'alb', 'db'), fails: ['rdb'] },
+    { name: 'CognitoからAuroraへ直接つなぐ', diagram: modelPlus('container-members', 'auth', 'db'), fails: ['rdb'] },
+    { name: 'ユーザーからECSへ直接つないで、ロードバランサーを迂回', diagram: modelPlus('container-members', 'u', 'ecs'), fails: ['lb'] },
     {
       name: 'コンテナとつながっていないDB・キャッシュ',
       diagram: graphOf(
@@ -321,6 +402,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'internal-only-system': [
+    { name: 'VPNからEC2へ直接つないで、ロードバランサーを迂回', diagram: modelPlus('internal-only-system', 'vpn', 'ec2'), fails: ['lb'] },
     {
       name: 'インターネットからも、ロードバランサーに届く',
       diagram: graphOf(
@@ -379,6 +461,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'iot-sensor-pipeline': [
+    {
+      name: 'ストリームのデータを、管理の要るEC2で処理する',
+      diagram: graphOf(
+        [['dev', 'device'], ['ks', 'kinesis'], ['ec2', 'ec2'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['ops', 'user'], ['fh', 'firehose'], ['s3', 's3', ['lifecycle']]],
+        [['dev', 'ks'], ['ks', 'ec2'], ['ec2', 'ddb'], ['ec2', 'sns'], ['sns', 'ops'], ['ks', 'fh'], ['fh', 's3']],
+      ),
+      fails: ['process'],
+    },
     {
       name: 'ストリームとつながっていない孤立Lambdaで保存・通知',
       diagram: graphOf(
@@ -455,6 +545,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'spa-container-api': [
+    { name: 'CloudFrontからECSへ直接つないで、ロードバランサーを迂回', diagram: modelPlus('spa-container-api', 'cf', 'ecs'), fails: ['balance'] },
     {
       name: '画面用とAPI用に、CloudFrontを2つ並べる',
       diagram: graphOf(
@@ -835,6 +926,27 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
   ],
   'serverless-image-api': [
     {
+      name: '署名付きURLで、スマホからS3へ直接アップロードする',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['w', 'lambda']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['u', 's3'], ['s3', 'q'], ['q', 'w'], ['w', 's3']],
+      ),
+    },
+    {
+      name: '署名付きURLで直接アップロードし、サムネイルの書き込みは描かない',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['w', 'lambda']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['u', 's3'], ['s3', 'q'], ['q', 'w']],
+      ),
+    },
+    {
+      name: '署名付きURLで直接アップロードし、APIの処理からキューへ頼む',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['w', 'lambda']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 'ddb'], ['u', 's3'], ['fn', 'q'], ['q', 'w'], ['w', 's3']],
+      ),
+    },
+    {
       name: 'S3イベント通知→SQS→Lambda',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['w', 'lambda']],
@@ -1182,23 +1294,41 @@ describe('問題データ', () => {
   });
 
   // 満点の図に間違った矢印を機械で足す。1問ずつ手で書く BROKEN では、書き忘れた間違いに気づけないため
-  it.each(cases)('%s: 利用者や機器をDBやキャッシュへ直接つなぐと、満点にならない', (id, p) => {
-    const entry: NodeSelector = { anyOf: [{ role: 'client' }, { role: 'device' }] };
-    const data: NodeSelector = { anyOf: [{ role: 'database' }, { role: 'in-memory-cache' }] };
-    for (const d of [p.modelAnswer, ...ALTERNATIVES[id]!.map((a) => a.diagram)]) {
-      for (const from of d.nodes.filter((n) => matches(n, entry))) {
-        for (const to of d.nodes.filter((n) => matches(n, data))) {
-          const wrong = { ...d, edges: [...d.edges, { id: 'wrong', from: from.id, to: to.id }] };
-          expect([from.serviceId, to.serviceId, scoreProblem(wrong, p).score]).not.toEqual([from.serviceId, to.serviceId, 100]);
-        }
-      }
-    }
+  const stillPerfect = (id: string, p: Problem, entry: NodeSelector, target: NodeSelector) =>
+    [p.modelAnswer, ...ALTERNATIVES[id]!.map((a) => a.diagram)].flatMap((d) =>
+      d.nodes
+        .filter((n) => matches(n, entry))
+        .flatMap((from) => d.nodes.filter((n) => matches(n, target)).map((to) => ({ from, to })))
+        .filter(({ from, to }) => scoreProblem({ ...d, edges: [...d.edges, { id: 'wrong', from: from.id, to: to.id }] }, p).score === 100)
+        .map(({ from, to }) => `${from.serviceId}→${to.serviceId}`),
+    );
+
+  // APIサービスは入れない。API Gateway は、処理を挟まずに DynamoDB を直接呼べるため（「処理を通す」要件があるお題は、BROKEN で見ている）
+  it.each(cases)('%s: 利用者・機器・ロードバランサー・CDN・DNS・WAF・認証をDBやキャッシュへ直接つなぐと、満点にならない', (id, p) => {
+    const entry: NodeSelector = { anyOf: [{ role: 'client' }, { role: 'device' }, { role: 'load-balancer' }, { role: 'cdn' }, { role: 'dns' }, { role: 'waf' }, { role: 'auth' }] };
+    expect(stillPerfect(id, p, entry, { anyOf: [{ role: 'database' }, { role: 'in-memory-cache' }] })).toEqual([]);
+  });
+
+  // 認証は入れない。ログインの情報をアプリへ渡す向きに描くことがあるため。
+  // 花火大会のお題を除くのは、ロードバランサーでの振り分けを要件にしていないため（サーバーレスで受けるのが模範解答）
+  const balanced = cases.filter(([id, p]) => (p.network || p.palette.includes('vpc')) && p.palette.includes('alb') && id !== 'lottery-entry-buffer');
+  it.each(balanced)('%s: ロードバランサーを通らずにサーバーへ直接つなぐと、満点にならない', (id, p) => {
+    const entry: NodeSelector = { anyOf: [{ role: 'client' }, { role: 'cdn' }, { role: 'dns' }, { role: 'waf' }, { role: 'site-link' }, { role: 'internet-gateway' }] };
+    expect(stillPerfect(id, p, entry, { anyOf: [{ service: 'ec2' }, { role: 'container' }] })).toEqual([]);
   });
 
   it.each(cases)('%s: 全部のアイコンを全部つないだ図は、満点にならない', (_, p) => {
     const nodes = p.palette.map((id): [string, string, string[]] => [id, id, findService(id)!.options.map((o) => o.id)]);
     const edges = p.palette.flatMap((from) => p.palette.filter((to) => to !== from).map((to): [string, string] => [from, to]));
     expect(scoreProblem(graphOf(nodes, edges), p).score).toBeLessThan(100);
+  });
+
+  it.each(['ec-three-tier', 'news-read-heavy'])('%s: Webサーバーの代わりにLambdaを描いた人に、設定が無いことと直し方を伝える', (id) => {
+    const p = findProblem(id)!;
+    const nodes = p.modelAnswer.nodes.map((n) => (n.serviceId === 'ec2' ? { ...n, serviceId: 'lambda', options: {} } : n));
+    const failed = scoreProblem({ ...p.modelAnswer, nodes }, p).results.filter((r) => !r.passed);
+    expect(failed.length).toBeGreaterThan(0);
+    for (const r of failed) expect(r.hint).toMatch(/Lambda.*EC2/);
   });
 
   it.each(cases)('%s: 項目と理由に、初心者に伝わりにくい「コンピュート」を使わない', (_, p) => {
