@@ -526,6 +526,7 @@ DynamoDB は今の表を巻き戻せず、別の名前の新しい表を作る�
 **1. 止める**
 
 - Lambda の `SubmissionsFn` と `LeaveFn` の「同時実行の予約」を `0` にする（場所と、断られたときは、上の「急いで止めるとき」と [セキュリティ方針](SECURITY.md#何か起きたとき)）。その間も、ログインと画面での採点はできる。`LeaveFn` も止めるのは、写している間に退会した人のデータを、消したあとに書き戻さないため
+- 断られて API Gateway の流量を0にしたときは、変えた窓口（`$default` ステージと `DELETE /account`）と元の値を控える。5で戻す
 - 公開した変更が原因なら、先に Revert して公開する。直さずに戻すと、また壊れる
 - 表を消さない。作り直しもしない
 
@@ -559,7 +560,7 @@ python3 restore.py "$OLD" "$NOW" "$POOL"           # 見るだけ
 python3 restore.py "$OLD" "$NOW" "$POOL" --write   # 無くなったものを足す
 ```
 
-- 今の表にあるものは変えない（最高点だけは、高いほうにする）。**中身が書き換わった**ものを戻すときは、種類を絞って `--only='CUSTOM#' --overwrite` を付ける。戻す時点よりあとに本人が直した分も、前の中身に戻る
+- 今の表にあるものは変えない。最高点だけは、戻した表と今の履歴のうち、いちばん高いものにする（今の最高点が壊れているときも）。**中身が書き換わった**ものを戻すときは、種類を絞って `--only='CUSTOM#' --overwrite` を付ける。戻す時点よりあとに本人が直した分も、前の中身に戻る。履歴と最高点の両方が書き換わったときは、`SUB#`、`BEST#` の順に戻す
 
   | 種類 | 中身 |
   | --- | --- |
@@ -574,8 +575,8 @@ python3 restore.py "$OLD" "$NOW" "$POOL" --write   # 無くなったものを足
 
 **5. 確かめて、再開する**
 
-1. 4の「見るだけ」をもう一度動かし、「足す」が0件になっている
-2. 2つの関数の同時実行の予約を外す
+1. 4の「見るだけ」をもう一度動かし、「足す」と「直す」が0件になっている
+2. 2つの関数の同時実行の予約を外す。API Gateway の流量を0にしていたら、控えた値に戻す（公開したときの値は `dojo-stack.ts` の `API_THROTTLE` と `LEAVE_THROTTLE`）
 3. 公開中のサイトで、自分のアカウントの履歴・自分のお題・描きかけの図が出て、保存もできる
 4. 新しい `ApiErrors` のメールが届かない
 
@@ -632,48 +633,83 @@ if old == now or (overwrite and not only):
     sys.exit('戻した表と今の表は別の名前に。--overwrite には --only= が要ります')
 cfg = Config(retries={'max_attempts': 20, 'mode': 'adaptive'})
 db, idp = boto3.client('dynamodb', config=cfg), boto3.client('cognito-idp', config=cfg)
+done = Counter()
 
-def rows(table):
-    for page in db.get_paginator('scan').paginate(TableName=table, ConsistentRead=True):
+def get(pk, sk):
+    return db.get_item(TableName=now, Key={'pk': {'S': pk}, 'sk': {'S': sk}}, ConsistentRead=True).get('Item')
+
+def query(table, pk, sk='', **extra):  # 1人分を少しずつ読む。全件をメモリに持たない
+    names = {'KeyConditionExpression': 'pk = :p' + (' AND begins_with(sk, :s)' if sk else '')}
+    values = {':p': {'S': pk}, **({':s': {'S': sk}} if sk else {})}
+    for page in db.get_paginator('query').paginate(TableName=table, ExpressionAttributeValues=values, ConsistentRead=True, **names, **extra):
         yield from page['Items']
 
-def put(item, **condition):
-    r = db.put_item(TableName=now, Item=item, ReturnConsumedCapacity='TOTAL', **condition)
-    time.sleep(r['ConsumedCapacity']['CapacityUnits'] / 10)  # 1秒10まで（表の上限は1秒15）
+def put(what, item):
+    done[what] += 1
+    if write:
+        r = db.put_item(TableName=now, Item=item, ReturnConsumedCapacity='TOTAL')
+        time.sleep(r['ConsumedCapacity']['CapacityUnits'] / 10)  # 1秒10まで（表の上限は1秒15）
+
+def num(item, name):  # 無い・壊れているときは -1
+    try:
+        return float(item[name]['N'])
+    except (KeyError, TypeError, ValueError):
+        return -1
+
+def wanted(kind):  # この種類を --only で選んだか
+    return kind.startswith(only) or only.startswith(kind)
+
+def copy(pk):
+    best, added = {}, 0
+    def see(item):  # 点数の高いほうを覚える
+        problem = item['sk']['S'].split('#')[1]
+        if num(item, 'score') > num(best.get(problem), 'score'):
+            best[problem] = item
+    for item in query(old, pk):
+        sk = item['sk']['S']
+        kind = sk.split('#')[0]
+        # 日ごとの回数は戻さない。お題の件数は、最後に数え直す
+        if 'expiresAt' in item or sk == 'CUSTOM_COUNT':
+            continue
+        if kind in ('SUB', 'BEST'):
+            see(item)
+        if kind == 'BEST' or not sk.startswith(only):
+            continue
+        have = get(pk, sk)
+        if have == item:
+            done[f'{kind} 同じ'] += 1
+        elif have and not overwrite:
+            done[f'{kind} 今のものを残す'] += 1
+        else:
+            added += kind == 'CUSTOM' and not have
+            put(f'{kind} ' + ('上書きする' if have else '足す'), item)
+    if wanted('SUB#') or wanted('BEST#'):
+        # 最高点は、バックアップと、今の履歴の両方から決める
+        for item in query(now, pk, 'SUB#', ProjectionExpression='sk, score, createdAt'):
+            see(item)
+        for problem, top in best.items():
+            sk = f'BEST#{problem}'
+            if only.startswith('BEST#') and not sk.startswith(only):
+                continue
+            have = get(pk, sk)
+            forced = overwrite and only.startswith('BEST#') and num(have, 'score') != num(top, 'score')
+            if forced or num(top, 'score') > num(have, 'score'):
+                put('BEST ' + ('直す' if have else '足す'), {'pk': {'S': pk}, 'sk': {'S': sk}, 'problemId': {'S': problem}, 'score': top['score'], 'createdAt': top['createdAt']})
+            else:
+                done['BEST 今のものを残す'] += 1
+    if wanted('CUSTOM#'):
+        n = sum(1 for _ in query(now, pk, 'CUSTOM#', ProjectionExpression='sk')) + (0 if write else added)
+        have = get(pk, 'CUSTOM_COUNT')
+        if (num(have, 'count') if have else 0) != n:
+            put('お題の件数を直す', {'pk': {'S': pk}, 'sk': {'S': 'CUSTOM_COUNT'}, 'count': {'N': str(n)}})
 
 users = {a['Value'] for p in idp.get_paginator('list_users').paginate(UserPoolId=pool) for u in p['Users'] for a in u['Attributes'] if a['Name'] == 'sub'}
-current = {(i['pk']['S'], i['sk']['S']): i for i in rows(now)}
-leaving = {pk[5:] for pk, _ in current if pk.startswith('LEFT#')}
-done, seen = Counter(), set()
-for item in rows(old):
-    pk, sk = item['pk']['S'], item['sk']['S']
-    # 日ごとの回数と退会の目印は戻さない。お題の件数は、最後に数え直す
-    if not pk.startswith('USER#') or 'expiresAt' in item or sk == 'CUSTOM_COUNT':
-        continue
-    if pk[5:] not in users or pk[5:] in leaving:
-        done['退会した人なので戻さない'] += 1
-        continue
-    seen.add(pk)
-    if not sk.startswith(only):
-        continue
-    kind, have = sk.split('#')[0], current.get((pk, sk))
-    better = have and kind == 'BEST' and float(have['score']['N']) < float(item['score']['N'])
-    if have == item:
-        done[f'{kind} 同じ'] += 1
-    elif have and not overwrite and not better:
-        done[f'{kind} 今のものを残す'] += 1
+people = {i['pk']['S'] for page in db.get_paginator('scan').paginate(TableName=old, ConsistentRead=True, ProjectionExpression='pk') for i in page['Items']}
+for pk in sorted(p for p in people if p.startswith('USER#')):
+    if pk[5:] not in users or get('LEFT#' + pk[5:], 'LEFT'):
+        done['退会した人（戻さない）'] += 1
     else:
-        done[f'{kind} ' + ('上書きする' if have else '足す')] += 1
-        current[pk, sk] = item
-        if write:
-            put(item, **({} if have else {'ConditionExpression': 'attribute_not_exists(pk)'}))
-counts = Counter(pk for pk, sk in current if sk.startswith('CUSTOM#'))
-for pk in seen:
-    have = current.get((pk, 'CUSTOM_COUNT'))
-    if int(have['count']['N'] if have else 0) != counts[pk]:
-        done['お題の件数を直す'] += 1
-        if write:
-            put({'pk': {'S': pk}, 'sk': {'S': 'CUSTOM_COUNT'}, 'count': {'N': str(counts[pk])}})
+        copy(pk)
 print('書き込みました' if write else '見るだけ（まだ何も書いていません）')
 for k, n in sorted(done.items()):
     print(f'{n:6} {k}')
