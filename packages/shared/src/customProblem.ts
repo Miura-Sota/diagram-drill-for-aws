@@ -135,8 +135,8 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
       {
         id: 'dlq',
         label: '失敗したメッセージを退避している',
-        hint: 'デッドレターキューが設定されていないキューがあります（すべてのキューに設定しましょう）',
-        rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: ENTRY, all: true },
+        hint: 'デッドレターキューの無いキューがあります。すべてのキューに、設定で付けるか、専用のキューを別のアイコンで描いてつなぎましょう',
+        rule: { type: 'option', target: { role: 'queue' }, option: 'dlq', from: ENTRY, all: true, asIcon: true },
       },
       {
         id: 'fanout',

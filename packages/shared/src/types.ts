@@ -59,8 +59,10 @@ export type CheckRule =
    * from から到達できる（from 自身を含む）target ノードのいずれかで option が有効。
    * 経路につながっていない飾りのノードにオプションを付けても合格しないようにする。
    * all=true なら、到達できる target ノードすべてで有効であること（1つ以上あること）
+   * asIcon=true なら、設定の代わりに、専用の target ノードを直接つないだものも有効とみなす（デッドレターキューを別のアイコンで描いた図）。
+   * 専用とは、ほかの target からの矢印だけを受けるもの。それ自身の設定は見ない
    */
-  | { type: 'option'; target: NodeSelector; option: string; from: NodeSelector; all?: boolean }
+  | { type: 'option'; target: NodeSelector; option: string; from: NodeSelector; all?: boolean; asIcon?: boolean }
   /** from から to へ矢印をたどって到達できる（via を順に経由）。始点や経由に使ったノードは終点にできない */
   | { type: 'path'; from: NodeSelector; to: NodeSelector; via?: NodeSelector[] }
   /** from から to へ届いていて、そのすべての経路が through を通る（迂回路が無い） */

@@ -88,6 +88,19 @@ describe('ルール', () => {
     expect(evaluateRule(none, rule)).toBe(false); // 対象が無ければ不合格
   });
 
+  it('option の asIcon は、専用のノードを直接つないだものも設定とみなす', () => {
+    const rule = { type: 'option', target: { role: 'queue' }, option: 'dlq', from: { role: 'client' }, all: true, asIcon: true } as const;
+    const nodes: Parameters<typeof graphOf>[0] = [['u', 'user'], ['a', 'sqs'], ['b', 'sqs'], ['fn', 'lambda']];
+    const passes = (edges: [string, string][]) => evaluateRule(graphOf(nodes, edges), rule);
+    expect(passes([['u', 'a'], ['a', 'b']])).toBe(true);
+    expect(passes([['u', 'a'], ['a', 'b'], ['b', 'a']])).toBe(true); // 直したあと元のキューへ戻す矢印
+    expect(passes([['u', 'a'], ['a', 'a']])).toBe(false);
+    expect(passes([['u', 'a'], ['b', 'a']])).toBe(false); // 逆向き
+    expect(passes([['u', 'a'], ['u', 'b'], ['a', 'b']])).toBe(false); // b はふだんも使うキュー
+    expect(passes([['u', 'a'], ['a', 'fn'], ['fn', 'b']])).toBe(false); // b は次の処理のキュー
+    expect(evaluateRule(graphOf(nodes, [['u', 'a'], ['a', 'b']]), { ...rule, asIcon: undefined })).toBe(false);
+  });
+
   it('mustPass は迂回路があると不合格', () => {
     const rule = { type: 'mustPass', from: { role: 'client' }, to: { role: 'compute' }, through: { role: 'waf' } } as const;
     const ok = graphOf([['u', 'user'], ['w', 'waf'], ['alb', 'alb'], ['ec2', 'ec2']], [['u', 'w'], ['w', 'alb'], ['alb', 'ec2']]);

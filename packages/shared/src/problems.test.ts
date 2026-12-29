@@ -208,6 +208,14 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['async'],
     },
     {
+      name: 'サムネイルの処理の先に、次の処理へ渡す別のキューがあるだけ',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs'], ['w', 'lambda'], ['q2', 'sqs'], ['w2', 'lambda']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 's3'], ['fn', 'ddb'], ['fn', 'q'], ['q', 'w'], ['w', 's3'], ['w', 'q2'], ['q2', 'w2']],
+      ),
+      fails: ['dlq'],
+    },
+    {
       name: '孤立したキューにだけDLQ',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs'], ['w', 'lambda'], ['q2', 'sqs', ['dlq']]],
@@ -275,6 +283,22 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
         [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3']],
       ),
       fails: ['dlq'],
+    },
+    {
+      name: '別のアイコンのデッドレターキューが、3つのうち2つのキューにしか無い',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'd1'], ['q2', 'd2']],
+      ),
+      fails: ['dlq'],
+    },
+    {
+      name: '失敗した分を、ほかの後続処理のキューへ送る',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'q2']],
+      ),
+      fails: ['fanout', 'dlq'],
     },
     {
       name: 'SNSから届くキューは1本、もう1本は孤立',
@@ -973,6 +997,13 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
     {
+      name: 'デッドレターキューを、別のSQSとして描く',
+      diagram: graphOf(
+        [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs'], ['w', 'lambda'], ['dead', 'sqs']],
+        [['u', 'auth'], ['u', 'api'], ['api', 'fn'], ['fn', 's3'], ['fn', 'ddb'], ['fn', 'q'], ['q', 'w'], ['w', 's3'], ['q', 'dead']],
+      ),
+    },
+    {
       name: 'S3イベント通知→SQS→Lambda',
       diagram: graphOf(
         [['u', 'user'], ['auth', 'cognito'], ['api', 'apigw'], ['fn', 'lambda'], ['s3', 's3'], ['ddb', 'dynamodb'], ['q', 'sqs', ['dlq']], ['w', 'lambda']],
@@ -1001,6 +1032,27 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       diagram: graphOf(
         [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['t', 'lambda']],
         [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 't'], ['t', 'q1']],
+      ),
+    },
+    {
+      name: 'デッドレターキューを、キューごとに別のSQSとして描く',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3']],
+      ),
+    },
+    {
+      name: '別のSQSとして描いたデッドレターキュー1つを、3つのキューで使う',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs'], ['q2', 'sqs'], ['q3', 'sqs'], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['dead', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'dead'], ['q2', 'dead'], ['q3', 'dead']],
+      ),
+    },
+    {
+      name: 'デッドレターキューを、設定と別のSQSの両方で描く',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['d1', 'sqs'], ['d2', 'sqs'], ['d3', 'sqs']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q1'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['q1', 'd1'], ['q2', 'd2'], ['q3', 'd3']],
       ),
     },
     {
