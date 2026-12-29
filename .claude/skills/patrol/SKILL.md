@@ -69,4 +69,3 @@ gh api "$R/pulls?state=closed&per_page=60" --jq '.[] | select(.merged_at and (.h
 書き足す決まりは `.claude/skills/writeback.md`。10行まで。
 
 - 直したことは、その直しが効く変更がある状態で確かめる。中身が変わっていない試しの実行は、成功しても確かめたことにならない。2026-12
-- `claude-review.yml` を変えるPRでは、自動レビューが動かない。ほかの変更とは分けて出し、レビューを受けていないことを報告する。2026-12

@@ -1,12 +1,12 @@
 name: お題のマージ
 
-# 週1回のお題作り（.claude/skills/weekly-problems）のPRだけを、テスト・画面の確認・自動レビューが
-# すべて通ったあとにマージして、公開まで進める。条件は .github/scripts/merge-problems.mjs。
+# 週1回のお題作り（.claude/skills/weekly-problems）のPRだけを、テストと画面の確認が通り、
+# Codex のレビューに P0・P1 の指摘がないときにマージして、公開まで進める。条件は .github/scripts/merge-problems.mjs。
 # 止めたいときは、Actions の画面でこのワークフローを Disable にする（PRは残り、手でマージできる）
 on:
-  # 3つのうち、最後に終わったもののあとで条件がそろう。動くのは、いつも main にあるこのファイルとスクリプト
+  # 2つとも通ったあと、Codex のレビューが終わるのをスクリプトの中で待つ。動くのは、いつも main にあるこのファイルとスクリプト
   workflow_run:
-    workflows: [CI, 画面の確認, Claude Code Review]
+    workflows: [CI, 画面の確認]
     types: [completed]
 
 concurrency:
@@ -23,10 +23,11 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       startsWith(github.event.workflow_run.head_branch, 'claude/problem-loop-')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     permissions:
       contents: write # マージ
-      pull-requests: write # PRを読んでマージ
+      pull-requests: write # PRとレビューを読んでマージ
+      issues: read # レビューのコメントと、完了の印（👍）を読む
       actions: write # 実行結果を読み、main のテストと公開を始める
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -17,8 +17,10 @@ const DOCS = {
   'docs/GUIDE.md': (l) => /^[+-]- 分かっている抜け: /.test(l),
 };
 const ALLOWED = [PROBLEMS, TESTS, ...Object.keys(DOCS)];
-const WORKFLOWS = ['.github/workflows/ci.yml', '.github/workflows/verify.yml', '.github/workflows/claude-review.yml'];
-const REVIEW = '.github/workflows/claude-review.yml';
+const WORKFLOWS = ['.github/workflows/ci.yml', '.github/workflows/verify.yml'];
+/** 自動レビュー（Codex）のアカウント。設定は GitHub の Codex アプリ側、観点は AGENTS.md */
+const REVIEWER = 'chatgpt-codex-connector[bot]';
+const REVIEW_WAIT_MINUTES = 20;
 
 const api = (path, ...args) => {
   const out = execFileSync('gh', ['api', `repos/${REPO}/${path}`, ...args], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
@@ -145,7 +147,7 @@ for (const text of tests) {
   if (names.join() !== added.join()) hold('足したお題の、崩した図か別解のテストがありません（お題と同じ順に書きます）');
 }
 
-// 3. いまの中身に対する3つの確認が、すべて成功しているか
+// 3. いまの中身に対するテストと画面の確認が、すべて成功しているか
 const { workflow_runs: runs } = api(`actions/runs?head_sha=${sha}&event=pull_request&per_page=100`);
 const latest = (path) => runs.filter((r) => r.path.split('@')[0] === path).sort((a, b) => b.run_number - a.run_number)[0];
 for (const path of WORKFLOWS) {
@@ -155,20 +157,49 @@ for (const path of WORKFLOWS) {
   if (run.conclusion !== 'success') hold(`${run.name} が成功していません（${run.conclusion}）`);
 }
 
-// 4. いまの中身に対する自動レビューの判定。前のプッシュへのコメントは数えない
-// お題を作るセッションのコメントは本人のアカウントで付くので、claude[bot] のものはレビューだけ。
-// 念のため、レビューが動いていた間に付いた1件だけのときに限って読む
-const review = latest(REVIEW);
-const startedAt = Date.parse(review.run_started_at);
-const endedAt = Date.parse(review.updated_at);
-const verdicts = api(`issues/${pr.number}/comments?per_page=100&since=${new Date(startedAt).toISOString()}`).filter(
-  (c) => c.user.login === 'claude[bot]' && c.user.type === 'Bot' && Date.parse(c.created_at) >= startedAt && Date.parse(c.created_at) <= endedAt && c.body.includes('判定'),
-);
-if (verdicts.length !== 1) hold(`自動レビューの判定コメントが${verdicts.length}件あります（1件のときだけ読む）`);
-const [verdict] = verdicts;
-const says = (line) => verdict.body.split('\n').some((l) => l.replace(/[*\s]/g, '') === line);
-if (!says('判定:高・中の指摘なし')) hold('自動レビューの判定が「高・中の指摘なし」ではありません');
-if (!says('マージ区分:AIマージ可')) hold('自動レビューのマージ区分が「AIマージ可」ではありません');
+// 4. いまの中身に対する Codex のレビュー。終わるまで待つ。前のプッシュへのレビューは数えない。
+// 終わり方は3つ: 指摘つきのレビュー、「大きな問題なし」のコメント、PRへの👍だけ
+const pushedAt = Math.min(...runs.map((r) => Date.parse(r.created_at)));
+const byReviewer = (x) => x.user?.login === REVIEWER && x.user.type === 'Bot';
+/** ページをまたいで全部読む。途中までで「指摘なし」としないため */
+const all = (path) => {
+  const items = [];
+  for (let page = 1; ; page++) {
+    const part = api(`${path}?per_page=100&page=${page}`);
+    items.push(...part);
+    if (part.length < 100) return items;
+  }
+};
+/** 指摘の重要度（P0〜P3）。読めないものは null */
+const priorityOf = (body) => body.match(/\bP([0-3])\b/)?.[1] ?? null;
+function readReview() {
+  const reviews = all(`pulls/${pr.number}/reviews`).filter((r) => byReviewer(r) && r.commit_id === sha);
+  if (reviews.length > 0) {
+    const ids = new Set(reviews.map((r) => r.id));
+    const findings = all(`pulls/${pr.number}/comments`).filter((c) => byReviewer(c) && ids.has(c.pull_request_review_id));
+    // 本文にだけ指摘があるときや、重要度が読めないときも、安全な側に倒して止める
+    if (findings.length === 0) return 'レビューの指摘を読み取れません';
+    const serious = findings.filter((c) => !['2', '3'].includes(priorityOf(c.body)));
+    return serious.length > 0 ? `P0・P1（または重要度が読めない）指摘が${serious.length}件あります` : 'ok';
+  }
+  const clean = all(`issues/${pr.number}/comments`).some((c) => {
+    const commit = c.body.match(/Reviewed commit:\W*([0-9a-f]{7,40})/)?.[1];
+    return byReviewer(c) && commit && sha.startsWith(commit) && /Didn't find any major issues/.test(c.body);
+  });
+  if (clean) return 'ok';
+  // 👍にはコミットの番号がないので、いまの中身がプッシュされたあとに付いたものだけを数える。👀（レビュー中）があれば待つ
+  const reactions = all(`issues/${pr.number}/reactions`).filter(byReviewer);
+  if (reactions.some((r) => r.content === 'eyes')) return null;
+  return reactions.some((r) => r.content === '+1' && Date.parse(r.created_at) > pushedAt) ? 'ok' : null;
+}
+const giveUpAt = Date.now() + (dryRun ? 0 : REVIEW_WAIT_MINUTES * 60_000);
+let review = readReview();
+while (review === null && Date.now() < giveUpAt) {
+  await new Promise((done) => setTimeout(done, 30_000));
+  review = readReview();
+}
+if (review === null) hold('いまの中身に対する Codex のレビューが、まだありません（PRに「@codex review」とコメントすると頼めます）');
+if (review !== 'ok') hold(`Codex のレビュー: ${review}`);
 
 if (dryRun) {
   console.log(`PR #${pr.number} は条件を満たしています（試しなので、マージはしていません）`);

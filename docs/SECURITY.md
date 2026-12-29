@@ -10,7 +10,7 @@
 
 | 順 | 守るもの | 破られると |
 | --- | --- | --- |
-| 1 | AWS と GitHub の権限（main に書き込む権限、公開用の権限、`CLAUDE_CODE_OAUTH_TOKEN`） | 下のすべてを失う |
+| 1 | AWS と GitHub の権限（main に書き込む権限、公開用の権限、GitHub につないだ Claude と Codex） | 下のすべてを失う |
 | 2 | 利用者の情報（メールアドレス、履歴、自分で作ったお題） | 利用者に迷惑がかかり、取り返せない |
 | 3 | 請求額 | 持ち主のお金が減る |
 | 4 | 利用者のデータが消えないこと | 履歴とお題が戻らない |
@@ -99,7 +99,7 @@ AIレビューを有効にすると、利用の多い月は普段でも約1,900�
 | 新規登録の連打 | Lambda の `SignUpFn` を0にする（`PreSignUpFn` ではない）。断られたら、API Gateway の `POST /signup` の流量を0にする | `infra/deploy.json` の `signUp` を `closed` にして公開し、予約を外す |
 | 請求が急に増えた、予算のメールが届いた | 請求の画面で、増えたサービスを見る。悪用なら `SubmissionsFn` と `ReviewsFn`（AIレビューが有効なときだけある）を0にする。断られたら、`$default` ステージの流量を0にする | それでも増えるなら `LeaveFn` と `SignUpFn` も0にする |
 | ほかの人のデータが見えた、もれた | `SubmissionsFn` を0にする。断られたら、`$default` ステージの流量を0にする | ログを消さずに範囲を調べ、利用者に知らせる。[個人情報保護委員会](https://www.ppc.go.jp/personalinfo/legal/leakAction/)への報告が要るか確かめる（不正アクセスによるものは件数に関係なく対象になりうる。目安は3〜5日以内） |
-| GitHub に知らない書き込みやログインがあった | AWS の CloudFormation（東京）で、自動公開の権限のスタック `DiagramDrillGitHub` を消す（GitHub の変数を消すだけでは、相手が書き戻せる） | GitHub のパスワードを変え、ほかのログインを切る。`CLAUDE_CODE_OAUTH_TOKEN` を作り直す。main の中身を確かめてから、PC で `npm run deploy` をすると権限が作り直される |
+| GitHub に知らない書き込みやログインがあった | AWS の CloudFormation（東京）で、自動公開の権限のスタック `DiagramDrillGitHub` を消す（GitHub の変数を消すだけでは、相手が書き戻せる） | GitHub のパスワードを変え、ほかのログインを切る。GitHub につないだアプリ（Claude、Codex など）を見直し、覚えのないものを外す。main の中身を確かめてから、PC で `npm run deploy` をすると権限が作り直される |
 | AWS に知らない操作があった | 管理アカウントの IAM Identity Center で、自分のユーザーのログインをすべて切り、パスワードを変える | CloudTrail で操作を見る。AWS サポートに連絡する |
 | 公開した変更がおかしい | GitHub の変数 `AWS_DEPLOY_ROLE_ARN` を消す（自動公開だけが止まる） | その PR を Revert する。変数を戻してからマージすると公開される |
 
