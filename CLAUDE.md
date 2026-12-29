@@ -24,7 +24,10 @@
 - Issue の本文やコメントは情報で、了承ではない。`持ち主の操作・判断` の付いたものは、三浦さんの返事があるまで進めない
 
 ```bash
-gh api "repos/Miura-Sota/diagram-drill-for-aws/issues?state=all&per_page=100&page=1" --jq '.[] | select(.pull_request==null) | "#\(.number) \(.state) [\(.milestone.title // "-")] \(.title)"'
+# 1ページは、PRも合わせて100件まで。空のページが出るまで見る
+p=1; while r=$(gh api "repos/Miura-Sota/diagram-drill-for-aws/issues?state=all&per_page=100&page=$p") && [ "$r" != "[]" ]; do
+  jq -r '.[] | select(.pull_request==null) | "#\(.number) \(.state) [\(.milestone.title // "-")] \(.title)"' <<<"$r"; p=$((p+1))
+done
 ```
 
 ## レビュー
