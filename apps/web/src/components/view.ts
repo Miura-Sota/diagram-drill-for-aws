@@ -1,4 +1,4 @@
-import { framesOf, isFrame, type Diagram, type DiagramNode } from '@dojo/shared';
+import { contentsOf, framesOf, isFrame, type Diagram, type DiagramNode } from '@dojo/shared';
 import { boundaryPoint, center, FRAME_BAR, hit } from './geometry';
 
 // 図の表示範囲（移動・拡大縮小）と、押した場所にあるものを探す計算。画面に触らない関数だけを置く（テストしやすいように）
@@ -109,6 +109,21 @@ export function frameSpot(serviceId: string, frames: DiagramNode[], v: View): Re
 
 /** これより小さくはできない */
 export const FRAME_MIN: Size = { w: 120, h: 80 };
+
+/** 動かすもの（枠なら中のものも）と、その今の場所 */
+export const grab = (nodes: DiagramNode[], n: DiagramNode) =>
+  new Map([n, ...(isFrame(n) ? contentsOf(nodes, n) : [])].map((i): [string, Point] => [i.id, { x: i.x, y: i.y }]));
+
+/** grab したものを、つかんだ時の場所から動かす。端まで来たら全部を止める（中のものの並びが崩れないように） */
+export function moveItems(nodes: DiagramNode[], items: Map<string, Point>, dx: number, dy: number): DiagramNode[] {
+  const from = [...items.values()];
+  const x = Math.max(dx, -Math.min(...from.map((i) => i.x)));
+  const y = Math.max(dy, -Math.min(...from.map((i) => i.y)));
+  return nodes.map((n) => {
+    const at = items.get(n.id);
+    return at ? { ...n, x: at.x + x, y: at.y + y } : n;
+  });
+}
 
 /** 点と線分の距離 */
 function distanceToSegment(p: Point, a: Point, b: Point) {

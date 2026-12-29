@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { accountFlow, fakeBackend, toFakeCognito } from './account.mjs';
 import { checkLayouts, markDiffs, takePictures } from './layout.mjs';
+import { noDragFlow } from './no-drag.mjs';
 import { launchWebKit } from './webkit.mjs';
 
 const { values: args } = parseArgs({
@@ -165,6 +166,9 @@ async function launch(profile, allow) {
 }
 
 /** ページを1つ開き、ブラウザごとに違う操作だけを返す（WebKit の分は webkit.mjs）。send は Chrome だけにある */
+/** 使うキーの番号と、入る文字 */
+const KEYS = { Tab: [9], Enter: [13, '\r'], ' ': [32, ' '], Delete: [46], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40] };
+
 async function chromePage(browser, view) {
   const { browserContextId } = await browser.send('Target.createBrowserContext');
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
@@ -210,6 +214,13 @@ async function chromePage(browser, view) {
       await sleep(100);
       await point('move', to);
       await point('up', to);
+    },
+    /** キーを1回押す */
+    key: async (key, shift = false) => {
+      const [windowsVirtualKeyCode, text] = KEYS[key];
+      const base = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode, modifiers: shift ? 8 : 0 };
+      await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', text, ...base });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     },
     undoKey: async () => {
       for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 2 });
@@ -736,6 +747,14 @@ async function showFlow(shared) {
     const page = await openPage(browser, view, live ? 4 : 1);
     return { title: `${webkit ? 'WebKit・' : ''}${view.name}（${view.width}×${view.height}） お題: ${problem.title}`, out: await flow(page, view, site.url, shared, problem) };
   }));
+  // 押すだけの操作は幅ごとに、キーボードだけの操作は1つの幅で。公開中のサイトでは、上の操作だけにする
+  if (!live) for (const [way, id] of [...ids.map((id) => ['press', id]), ['key', ids[0]]]) jobs.push(async () => {
+    const view = viewOf(id);
+    const page = await openPage(browser, view);
+    const { results, step } = steps({ [`no-drag-${way}-${id}`]: page });
+    await noDragFlow({ page, way, url: site.url, shared, step, Fail });
+    return { title: `${webkit ? 'WebKit・' : ''}${view.name} ドラッグしない操作（${way === 'key' ? 'キーボードだけ' : '押すだけ'}）`, out: results };
+  });
   if (withAccount) jobs.push(async () => ({ title: `${webkit ? 'WebKit・' : ''}ログインした人（PCとスマホの2つの端末）`, out: await account(shared) }));
   for (const { title, out } of await pool(4, jobs)) {
     const ng = out.filter((r) => r.state === 'ng').length;
