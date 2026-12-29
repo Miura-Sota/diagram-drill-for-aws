@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Auth, User } from './auth';
 import { createApi, type Api } from './api';
 import { loadConfig } from './config';
+import { rememberUser } from './storage';
 
 export type Session =
   | { status: 'loading' }
@@ -24,9 +25,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // 認証ライブラリは設定があるときだけ読み込む（ローカル利用では読み込まない）
         const { createAuth } = await import('./auth');
         const auth = createAuth(cfg);
-        const api = createApi(cfg.apiUrl, () => auth.idToken());
+        const api = createApi(cfg.apiUrl, (owner) => auth.idToken(owner));
         const u = await auth.current();
         if (!alive) return;
+        rememberUser(u?.id ?? null);
         setUser(u);
         setBase({ auth, api, aiReview: cfg.aiReview, signUp: cfg.signUp });
       } catch {
@@ -39,7 +41,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (base) setUser(await base.auth.current());
+    if (!base) return;
+    const u = await base.auth.current();
+    rememberUser(u?.id ?? null);
+    setUser(u);
   }, [base]);
 
   const value = useMemo<Session>(() => {

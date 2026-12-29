@@ -210,7 +210,7 @@ describe('API', () => {
   it('新規登録の受付のほかは、どの窓口もログインが必要で、画面が使うメソッドを CORS で許す', () => {
     const t = synth({ aiReview: 'mock' });
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties);
-    expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}', 'DELETE /account']));
+    expect(routes.map((r) => r.RouteKey)).toEqual(expect.arrayContaining(['GET /custom-problems', 'PUT /custom-problems/{id}', 'DELETE /custom-problems/{id}', 'GET /drafts/{id}', 'PUT /drafts/{id}', 'DELETE /account']));
     expect(routes.filter((r) => r.AuthorizationType !== 'JWT').map((r) => r.RouteKey)).toEqual(['POST /signup']);
     const [api] = Object.values(t.findResources('AWS::ApiGatewayV2::Api'));
     const methods = new Set(routes.map((r) => r.RouteKey.split(' ')[0]));

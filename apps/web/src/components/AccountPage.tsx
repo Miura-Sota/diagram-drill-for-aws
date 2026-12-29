@@ -44,7 +44,7 @@ export function AccountPage() {
     setError('');
     try {
       await auth.leave(user.email);
-      clearBrowserData();
+      clearBrowserData(user.id);
       markJustLeft();
       // 読み込み直して、前の人の情報を画面のどこにも残さずに「退会しました」を出す
       window.scrollTo(0, 0);
@@ -64,6 +64,7 @@ export function AccountPage() {
       <p>アカウントと、次のデータを消します。消したものは元に戻せません。</p>
       <ul>
         <li>採点の履歴と最高点</li>
+        <li>描きかけの図</li>
         <li>自分で作ったお題</li>
         <li>メールアドレスとパスワード</li>
         <li>このブラウザに残っている図と点数、「構成の理由を答える」で書いた答え</li>

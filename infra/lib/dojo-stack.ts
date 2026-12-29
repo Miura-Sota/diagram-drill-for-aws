@@ -368,6 +368,13 @@ export class DojoStack extends Stack {
       integration: submissionsIntegration,
       authorizer,
     });
+    // 描きかけの図
+    httpApi.addRoutes({
+      path: '/drafts/{id}',
+      methods: [apigw.HttpMethod.GET, apigw.HttpMethod.PUT],
+      integration: submissionsIntegration,
+      authorizer,
+    });
     const [leaveRoute] = httpApi.addRoutes({
       path: '/account',
       methods: [apigw.HttpMethod.DELETE],

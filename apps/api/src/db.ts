@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { PutCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { TransactWriteCommand, type PutCommand, type QueryCommand } from '@aws-sdk/lib-dynamodb';
 
 /** DynamoDB への呼び出し。テストで差し替えられるようにする */
 export type Send = (cmd: PutCommand | QueryCommand | TransactWriteCommand) => Promise<{ Items?: Record<string, unknown>[]; LastEvaluatedKey?: Record<string, unknown> }>;
+
+/** 自分で作ったお題と、描きかけの図のキー */
+export const customKey = (userPk: string, id: string) => ({ pk: userPk, sk: `CUSTOM#${id}` });
+export const draftKey = (userPk: string, id: string) => ({ pk: userPk, sk: `DRAFT#${id}` });
 
 /** 退会の目印のキー。退会を始めた人にだけある（leave.ts） */
 export const leftKey = (userPk: string) => ({ pk: userPk.replace(/^USER#/, 'LEFT#'), sk: 'LEFT' });
@@ -23,4 +27,24 @@ export function cancelCodes(e: unknown): (string | undefined)[] {
   const err = e as { name?: unknown; CancellationReasons?: { Code?: string }[] };
   if (err?.name !== 'TransactionCanceledException' || !Array.isArray(err.CancellationReasons)) return [];
   return err.CancellationReasons.map((r) => r?.Code);
+}
+
+export const conditionFailed = (e: unknown) => (e as { name?: unknown })?.name === 'ConditionalCheckFailedException';
+
+const MAX_ATTEMPTS = 4;
+
+/** まとめて書く。ほかの保存とぶつかったら少し待ってやり直す。条件に合わなければ、合わなかったものを items の順に返す */
+export async function transact(send: Send, items: NonNullable<TransactWriteCommand['input']['TransactItems']>): Promise<boolean[]> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send(new TransactWriteCommand({ TransactItems: items }));
+      return [];
+    } catch (e) {
+      const codes = cancelCodes(e);
+      const failed = codes.map((c) => c === 'ConditionalCheckFailed');
+      if (failed.includes(true)) return failed;
+      if (!codes.includes('TransactionConflict') || attempt >= MAX_ATTEMPTS) throw e;
+      await new Promise((r) => setTimeout(r, 50 * attempt + Math.random() * 50));
+    }
+  }
 }

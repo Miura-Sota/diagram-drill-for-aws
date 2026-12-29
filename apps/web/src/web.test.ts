@@ -167,6 +167,30 @@ describe('自分のお題のAPI', () => {
   });
 });
 
+describe('描きかけの図のAPI', () => {
+  const setup = (body: unknown, status = 200) => {
+    const f = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+    const token = vi.fn(async (owner?: string) => (owner === 'me' ? 't' : null));
+    return { f, api: createApi('https://api.example.com', token, f as typeof fetch) };
+  };
+  const draft = { rev: 'a-1', past: [], graded: false, diagram: findProblem('static-site')!.modelAnswer };
+
+  it('無いときだけ null。壊れた図は「まだ無い」とみなさず、失敗にする', async () => {
+    expect(await setup({ draft: null }).api.draft('static-site', 'me')).toBeNull();
+    expect(await setup({ draft }).api.draft('static-site', 'me')).toMatchObject({ rev: 'a-1', graded: false });
+    for (const bad of [{}, { draft: { ...draft, rev: 1 } }, { draft: { ...draft, diagram: {} } }]) await expect(setup(bad).api.draft('static-site', 'me')).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('別のタブでほかの人に入れ替わっていたら、送らない', async () => {
+    const { f, api } = setup({});
+    await api.saveDraft('static-site', draft, null, 'me');
+    expect(f.mock.calls[0][1]).toMatchObject({ method: 'PUT', keepalive: true });
+    expect(JSON.parse(f.mock.calls[0][1]!.body as string)).toEqual({ ...draft, base: null });
+    await expect(api.saveDraft('static-site', draft, null, 'other')).rejects.toMatchObject({ status: 401 });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('CustomStatus', () => {
   const html = (over: object) => renderToStaticMarkup(createElement(CustomStatus, { custom: { loading: false, failed: false, moved: 0, left: null, retry: () => {}, ...over } }));
   it('移した数と、残っている理由を伝える。何もなければ出さない', () => {

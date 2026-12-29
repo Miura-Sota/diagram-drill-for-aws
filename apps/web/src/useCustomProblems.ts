@@ -38,6 +38,7 @@ export interface CustomProblems {
 export function useCustomProblems(path: string, onList: boolean): CustomProblems {
   const session = useSession();
   const api = session.status === 'ready' && session.user ? session.api : null;
+  const userId = session.status === 'ready' ? (session.user?.id ?? null) : null;
   const email = session.status === 'ready' ? (session.user?.email ?? null) : null;
 
   // 別のタブで作ったお題も出るように、画面が移るたびに読み直す
@@ -161,7 +162,7 @@ export function useCustomProblems(path: string, onList: boolean): CustomProblems
     async remove(id) {
       if (api) {
         const ok = (await change(id, () => api.deleteCustomProblem(id), (all) => all.filter((p) => p.id !== id))) === 'ok';
-        if (ok) removeDiagrams(id);
+        if (ok) for (const who of [null, userId]) removeDiagrams(id, who);
         return ok;
       }
       const ok = deleteCustomProblem(id);

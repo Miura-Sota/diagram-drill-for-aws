@@ -14,6 +14,8 @@ import { requestLeave, requestSignUp } from './api';
 import type { AppConfig } from './config';
 
 export interface User {
+  /** 利用者の番号（Cognito の sub）。メールアドレスと違い、変わらない */
+  id: string;
   email: string;
 }
 
@@ -39,7 +41,8 @@ export interface Auth {
    * email は画面に出ている人。別のタブでほかの人に入れ替わっていたら、消さずに name が UserChanged のエラー
    */
   leave(email: string): Promise<void>;
-  idToken(): Promise<string | null>;
+  /** owner を渡すと、別のタブでほかの人に入れ替わっていたときは null */
+  idToken(owner?: string): Promise<string | null>;
 }
 
 const NEW_PASSWORD = 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED';
@@ -53,7 +56,7 @@ export function createAuth(cfg: AppConfig): Auth {
     async current() {
       try {
         const u = await getCurrentUser();
-        return { email: u.signInDetails?.loginId ?? u.username };
+        return { id: u.userId, email: u.signInDetails?.loginId ?? u.username };
       } catch {
         return null;
       }
@@ -103,9 +106,10 @@ export function createAuth(cfg: AppConfig): Auth {
       // もうアカウントは無い。端末に残ったログインの情報だけを消す
       await signOut().catch(() => undefined);
     },
-    async idToken() {
-      const s = await fetchAuthSession();
-      return s.tokens?.idToken?.toString() ?? null;
+    async idToken(owner) {
+      const token = (await fetchAuthSession()).tokens?.idToken;
+      if (!token || (owner && token.payload.sub !== owner)) return null;
+      return token.toString();
     },
   };
 }

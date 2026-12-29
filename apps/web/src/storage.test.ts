@@ -26,6 +26,12 @@ describe('clearBrowserData', () => {
     clearBrowserData();
     expect([...store.keys()]).toEqual(['CognitoIdentityServiceProvider.x']);
   });
+  it('ほかの人の、まだアカウントに保存できていない図は消さない', () => {
+    for (const k of ['dojo:draft:p', 'dojo:@me:draft:p', 'dojo:@other:draft:p']) store.set(k, '{}');
+    vi.stubGlobal('localStorage', { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, removeItem: (k: string) => store.delete(k) });
+    clearBrowserData('me');
+    expect([...store.keys()]).toEqual(['dojo:@other:draft:p']);
+  });
   it('保存が止められているブラウザでも落ちない', () => {
     vi.stubGlobal('localStorage', undefined);
     expect(clearBrowserData).not.toThrow();

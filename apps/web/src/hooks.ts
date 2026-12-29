@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { ReviewUsage } from '@dojo/shared';
 import { ApiError, type Api, type Reviewed, type Submission } from './api';
 import { useSession } from './session';
-import { mayBeSignedIn } from './storage';
+import { canOpenAs } from './drafts';
+import { lastUser, mayBeSignedIn } from './storage';
 
 /** 図の横に欄を置ける幅か。styles.css の並びの切り替え（860px）とそろえる */
 const WIDE = '(min-width: 861px)';
@@ -18,6 +19,19 @@ export function useLikelySignedIn(): boolean {
   const session = useSession();
   const [before] = useState(mayBeSignedIn);
   return session.status === 'loading' ? before : session.status === 'ready' && Boolean(session.user);
+}
+
+/**
+ * だれの図を出すか（利用者の番号。ログインしていなければ null）。
+ * まだ確かめている間と、確かめられなかったときは、最後にログインしていた人とみなす（図をすぐ出すため）
+ */
+export function useOwner(problemId?: string): string | null {
+  const session = useSession();
+  const [before] = useState(() => {
+    const last = mayBeSignedIn() ? lastUser() : null;
+    return last && (problemId === undefined || canOpenAs(problemId, last)) ? last : null;
+  });
+  return session.status === 'ready' ? (session.user?.id ?? null) : before;
 }
 
 /**

@@ -81,6 +81,8 @@ function setup({ capacity = 1 } = {}) {
     leave: (sub: string | null = 'user-1', over?: Record<string, unknown>) => reply(leaveHandler(event('DELETE /account', sub, over))),
     submit: (sub = 'user-1') => reply(submissions(event('POST /submissions', sub, { body: JSON.stringify({ problemId: 'static-site', diagram: model }) }))),
     saveProblem: (sub = 'user-1') => reply(submissions(event('PUT /custom-problems/{id}', sub, { pathParameters: { id: mine.id }, body: JSON.stringify(mine) }))),
+    saveDraft: (sub = 'user-1') =>
+      reply(submissions(event('PUT /drafts/{id}', sub, { pathParameters: { id: 'static-site' }, body: JSON.stringify({ base: null, rev: 'a-1', past: [], graded: false, diagram: model }) }))),
     left: (sub: string) => [...rows.values()].filter((r) => r.pk === `USER#${sub}`).map((r) => r.sk),
   };
 }
@@ -98,13 +100,14 @@ describe('退会', () => {
     for (const sub of ['user-1', 'user-2']) {
       await t.submit(sub);
       await t.saveProblem(sub);
+      await t.saveDraft(sub);
       t.rows.set(`USER#${sub}|REVIEW#2026-12-24`, { pk: `USER#${sub}`, sk: 'REVIEW#2026-12-24' });
     }
     // 登録とAIレビューの回数。退会と登録を繰り返しても、上限は戻らない
     const counters = ['SIGNUP_TOTAL', 'SIGNUP_IP#x', 'SIGNUP_EMAIL#x', 'REVIEW_TOTAL', 'REVIEW_EMAIL#x'].map((pk) => `${pk}|day`);
     for (const key of counters) t.rows.set(key, { pk: key.split('|')[0], sk: 'day' });
     const others = t.left('user-2');
-    expect(t.left('user-1')).toHaveLength(5);
+    expect(t.left('user-1')).toHaveLength(6);
 
     expect(await t.leave()).toEqual({ status: 200, body: { done: true } });
     expect(t.left('user-1')).toEqual([]);
@@ -115,11 +118,12 @@ describe('退会', () => {
     expect(t.s.steps.at(-1)).toBe('delete user');
   });
 
-  it('退会したあとも残っているログインで、提出もお題も保存できない。目印は1時間より長く残り、自動で消える', async () => {
+  it('退会したあとも残っているログインで、提出もお題も描きかけの図も保存できない。目印は1時間より長く残り、自動で消える', async () => {
     const t = setup();
     await t.leave();
     expect(await t.submit()).toMatchObject({ status: 409, body: { code: 'account_leaving' } });
     expect(await t.saveProblem()).toMatchObject({ status: 409, body: { code: 'account_leaving' } });
+    expect(await t.saveDraft()).toMatchObject({ status: 409, body: { code: 'account_leaving' } });
     expect(t.left('user-1')).toEqual([]);
     const { expiresAt } = t.rows.get('LEFT#user-1|LEFT')!;
     expect(Number(expiresAt) * 1000 - t.s.at).toBeGreaterThan(60 * 60 * 1000);
@@ -130,7 +134,7 @@ describe('退会', () => {
     const t = setup();
     await t.submit();
     const during: Promise<unknown>[] = [];
-    t.s.onQuery = () => void during.push(t.submit());
+    t.s.onQuery = () => void during.push(t.submit(), t.saveDraft());
     await t.leave();
     await Promise.all(during);
     expect(during.length).toBeGreaterThan(0);
