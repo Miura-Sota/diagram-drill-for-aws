@@ -6,7 +6,7 @@
 | --- | --- |
 | 確認 | [画面を操作して確かめる](#画面を操作して確かめる)、[週1回の見回り](#週1回の見回り) |
 | 機能 | [お題の一覧](#お題の一覧)、[自分でお題を作る](#自分でお題を作る)、[図の描き方](#図の描き方)、[描きかけの図の保存](#描きかけの図の保存)、[構成の理由を答える練習](#構成の理由を答える練習)、[見た目の決まり](#見た目の決まり)、[利用者への案内](#利用者への案内)、[共有したときの見え方と検索](#共有したときの見え方と検索)、[退会](#退会)、[AIレビュー](#aiレビュー) |
-| 公開と運用 | [バックエンドにつなぐ](#バックエンドにつなぐログイン結果の保存)、[AWSに公開する](#awsに公開する)、[自動で公開する](#自動で公開する)、[新規登録を開ける・閉じる](#新規登録を開ける閉じる)、[費用の目安](#費用の目安)、[請求の歯止め](#請求の歯止め)、[失敗に気づくメール](#失敗に気づくメール) |
+| 公開と運用 | [バックエンドにつなぐ](#バックエンドにつなぐログイン結果の保存)、[AWSに公開する](#awsに公開する)、[自動で公開する](#自動で公開する)、[新規登録を開ける・閉じる](#新規登録を開ける閉じる)、[費用の目安](#費用の目安)、[請求の歯止め](#請求の歯止め)、[失敗に気づくメール](#失敗に気づくメール)、[データをバックアップから戻す](#データをバックアップから戻す) |
 | 採点とお題 | [アイコン](#アイコン)、[採点の考え方](#採点の考え方)、[問題の追加](#問題の追加) |
 | README | [README の画像](#readme-の画像) |
 
@@ -216,7 +216,7 @@ PCのマウスでも、スマホの指でも同じ操作で描ける。
 | ほかの端末のブラウザの中の図・点数・答え | サーバーから消せない | その端末でサイトのデータを消すまで |
 
 - 退会した端末のブラウザの中の図・点数・答え・お題は、退会と一緒に消す。同じブラウザに残っている、ほかの人の保存できていない図と、ほかの人の答えは消さない
-- バックアップから戻すと、退会した人のデータも戻る。Cognito にいない利用者の `USER#<sub>` を消し直す
+- バックアップから作った表には、退会した人のデータも入っている。今の表へは写さず、作った表ごと消す（下の「データをバックアップから戻す」）
 - ログインできない人から頼まれたときは、Cognito のコンソールでメールアドレスから利用者を探し、`sub` を控える。DynamoDB で `pk` が `USER#<sub>` の項目を消してから、利用者を消す
 
 ## バックエンドにつなぐ（ログイン・結果の保存）
@@ -514,6 +514,174 @@ main に入った変更は、テストが通ったあと GitHub Actions（`.gith
    ```
 
 知らせのメールの最後には、受け取りをやめるリンクが付く。押すと届かなくなるので、人に転送しない。宛先を変えると「置き換え」になり、自動公開は確認のために止まる（「自動で公開する」の `allow_destructive`）。変えたあとは、1からやり直す。
+
+### データをバックアップから戻す
+
+DynamoDB のデータを誤って消した・書き換えたときの手順。**持ち主の了承を得てから始める。** 本番ではまだ試していない（写すプログラムは、手元のまねた DynamoDB と Cognito で動かした）。
+
+DynamoDB は今の表を巻き戻せず、別の名前の新しい表を作る。このアプリでは、**新しい表から、今の表へ写す**。アプリの向き先を変えないので、権限・期限切れの自動削除・バックアップの設定を付け直さずに済み、壊れていないデータと、そのあとに増えたデータも残る。
+
+戻せるのは、35日前から約5分前まで。Cognito の利用者は戻せない（過去の時点へ戻す機能は、今の Lite プランでは使えない）。登録し直した人は番号（`sub`）が変わるので、前のデータは自動ではつながらない。
+
+**1. 止める**
+
+- Lambda の `SubmissionsFn` と `LeaveFn` の「同時実行の予約」を `0` にする（場所と、断られたときは、上の「急いで止めるとき」と [セキュリティ方針](SECURITY.md#何か起きたとき)）。その間も、ログインと画面での採点はできる。`LeaveFn` も止めるのは、写している間に退会した人のデータを、消したあとに書き戻さないため
+- 公開した変更が原因なら、先に Revert して公開する。直さずに戻すと、また壊れる
+- 表を消さない。作り直しもしない
+
+**2. 戻す時点を決める**
+
+- 壊れ始める直前にする。手がかりは、GitHub Actions の公開の時刻、`ApiErrors` のメール、`SubmissionsLogs` のログ、利用者の知らせ。1件ごとの書き込みと削除は CloudTrail に残らない（別に設定がいる）
+- 分からなければ、確かに正しかった時刻を選ぶ。写すときは今のデータを残すので、少し古くても失うものは少ない
+
+**3. 新しい表を作る**
+
+AWS のコンソールを東京リージョンにし、CloudShell（画面の下の `>_`）で動かす。今の表の名前は、CloudFormation のスタック `DiagramDrill` の「リソース」で `AWS::DynamoDB::GlobalTable` の物理ID、ユーザープールのIDは「出力」の `UserPoolId`。CloudShell は20〜30分触らないと切れるので、`NOW` などは切れたら入れ直す。
+
+```bash
+NOW=今の表の名前
+POOL=ユーザープールのID
+OLD=restore-$(date +%Y%m%d%H%M)
+aws dynamodb describe-continuous-backups --table-name "$NOW"   # 戻せる範囲（Earliest と Latest）
+aws dynamodb restore-table-to-point-in-time --source-table-name "$NOW" --target-table-name "$OLD" \
+  --restore-date-time 2026-01-31T12:34:00+09:00                # 2で決めた時刻（日本時間）
+aws dynamodb describe-table --table-name "$OLD" --query Table.TableStatus   # ACTIVE になるまで待つ
+```
+
+かかる時間は、AWS の文書でも決まっていない。
+
+**4. 今の表へ写す**
+
+下の「写すプログラム」を CloudShell に `restore.py` として保存し、まず何も付けずに動かす。書かずに、件数だけを出す。
+
+```bash
+python3 restore.py "$OLD" "$NOW" "$POOL"           # 見るだけ
+python3 restore.py "$OLD" "$NOW" "$POOL" --write   # 無くなったものを足す
+```
+
+- 今の表にあるものは変えない（最高点だけは、高いほうにする）。**中身が書き換わった**ものを戻すときは、種類を絞って `--only='CUSTOM#' --overwrite` を付ける。戻す時点よりあとに本人が直した分も、前の中身に戻る
+
+  | 種類 | 中身 |
+  | --- | --- |
+  | `SUB#`・`BEST#` | 採点の履歴・最高点 |
+  | `CUSTOM#` | 自分で作ったお題 |
+  | `DRAFT#` | 描きかけの図 |
+
+- **退会した人のデータは写さない**。Cognito にいない人と、退会の途中の人を飛ばす
+- 日ごとの回数と退会の目印は写さない。お題の件数は数え直す
+- 戻す時点よりあとに、本人が自分で消したお題と図も戻る。見分けられないので、必要なら利用者に知らせる
+- 途中で止まっても、同じものをもう一度動かせばよい
+
+**5. 確かめて、再開する**
+
+1. 4の「見るだけ」をもう一度動かし、「足す」が0件になっている
+2. 2つの関数の同時実行の予約を外す
+3. 公開中のサイトで、自分のアカウントの履歴・自分のお題・描きかけの図が出て、保存もできる
+4. 新しい `ApiErrors` のメールが届かない
+
+**6. 片付ける**
+
+作った表には、退会した人のデータが入っている。確かめ終えたら、その日のうちに消す。作った表は、削除保護もバックアップも付いていないので、消すと残らない。
+
+```bash
+echo "$OLD"                                  # restore- で始まる名前か、必ず見る
+aws dynamodb delete-table --table-name "$OLD"
+rm restore.py
+```
+
+**表ごと消えたとき**
+
+削除保護があるので起きにくいが、消えたときは、消える直前の写しが35日残る。この場合だけは**同じ名前**で作り直す。Lambda の向き先と権限は名前で決まるので、そのままつながる。1で止めたあと、次を動かす。
+
+```bash
+aws dynamodb list-backups --backup-type SYSTEM   # 名前が $DeletedTableBackup で終わるものの BackupArn
+aws dynamodb restore-table-from-backup --backup-arn 上のBackupArn --target-table-name "$NOW" \
+  --on-demand-throughput-override MaxReadRequestUnits=30,MaxWriteRequestUnits=15
+# ACTIVE になったら、引き継がれない設定を付け直す
+aws dynamodb update-time-to-live --table-name "$NOW" --time-to-live-specification Enabled=true,AttributeName=expiresAt
+aws dynamodb update-continuous-backups --table-name "$NOW" --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true
+aws dynamodb update-table --table-name "$NOW" --deletion-protection-enabled
+```
+
+- 読み書きの上限は `dojo-stack.ts` の `TABLE_MAX` と同じ数字にする
+- 消える前の時点には戻せない。バックアップの35日も、ここから数え直しになる
+- 済んだら5へ進む。CloudFormation の「ドリフトの検出」で、表の設定がコードと同じかも見る
+
+**費用の目安**（2026年12月に AWS の価格表〔東京〕で確認。1ドル160円、税別）
+
+| かかるもの | 単価 | 目安 |
+| --- | --- | --- |
+| 新しい表を作る | 1GBあたり0.171ドル | 1GBで約30円。悪用でいっぱいまでたまった20GBでも約550円 |
+| 作った表を置いておく | 月に1GBあたり0.285ドル。今の表と合わせて25GBまで無料 | 当日に消せばほぼ0円 |
+| 読む・写す | 書き込み100万回分で0.715ドル、読み取りは0.1425ドル | 1万件の書き込みで1〜数円 |
+
+<details>
+<summary>写すプログラム（restore.py）</summary>
+
+```python
+import sys, time
+from collections import Counter
+import boto3
+from botocore.config import Config
+
+args = sys.argv[1:]
+write, overwrite = '--write' in args, '--overwrite' in args
+only = next((a[7:] for a in args if a.startswith('--only=')), '')
+old, now, pool = [a for a in args if not a.startswith('--')]
+if old == now or (overwrite and not only):
+    sys.exit('戻した表と今の表は別の名前に。--overwrite には --only= が要ります')
+cfg = Config(retries={'max_attempts': 20, 'mode': 'adaptive'})
+db, idp = boto3.client('dynamodb', config=cfg), boto3.client('cognito-idp', config=cfg)
+
+def rows(table):
+    for page in db.get_paginator('scan').paginate(TableName=table, ConsistentRead=True):
+        yield from page['Items']
+
+def put(item, **condition):
+    r = db.put_item(TableName=now, Item=item, ReturnConsumedCapacity='TOTAL', **condition)
+    time.sleep(r['ConsumedCapacity']['CapacityUnits'] / 10)  # 1秒10まで（表の上限は1秒15）
+
+users = {a['Value'] for p in idp.get_paginator('list_users').paginate(UserPoolId=pool) for u in p['Users'] for a in u['Attributes'] if a['Name'] == 'sub'}
+current = {(i['pk']['S'], i['sk']['S']): i for i in rows(now)}
+leaving = {pk[5:] for pk, _ in current if pk.startswith('LEFT#')}
+done, seen = Counter(), set()
+for item in rows(old):
+    pk, sk = item['pk']['S'], item['sk']['S']
+    # 日ごとの回数と退会の目印は戻さない。お題の件数は、最後に数え直す
+    if not pk.startswith('USER#') or 'expiresAt' in item or sk == 'CUSTOM_COUNT':
+        continue
+    if pk[5:] not in users or pk[5:] in leaving:
+        done['退会した人なので戻さない'] += 1
+        continue
+    seen.add(pk)
+    if not sk.startswith(only):
+        continue
+    kind, have = sk.split('#')[0], current.get((pk, sk))
+    better = have and kind == 'BEST' and float(have['score']['N']) < float(item['score']['N'])
+    if have == item:
+        done[f'{kind} 同じ'] += 1
+    elif have and not overwrite and not better:
+        done[f'{kind} 今のものを残す'] += 1
+    else:
+        done[f'{kind} ' + ('上書きする' if have else '足す')] += 1
+        current[pk, sk] = item
+        if write:
+            put(item, **({} if have else {'ConditionExpression': 'attribute_not_exists(pk)'}))
+counts = Counter(pk for pk, sk in current if sk.startswith('CUSTOM#'))
+for pk in seen:
+    have = current.get((pk, 'CUSTOM_COUNT'))
+    if int(have['count']['N'] if have else 0) != counts[pk]:
+        done['お題の件数を直す'] += 1
+        if write:
+            put({'pk': {'S': pk}, 'sk': {'S': 'CUSTOM_COUNT'}, 'count': {'N': str(counts[pk])}})
+print('書き込みました' if write else '見るだけ（まだ何も書いていません）')
+for k, n in sorted(done.items()):
+    print(f'{n:6} {k}')
+```
+
+</details>
+
+キーの形（`USER#`、`LEFT#`、`CUSTOM_COUNT`、`expiresAt` など）を変えたら、このプログラムも直す。
 
 ## AIレビュー
 
