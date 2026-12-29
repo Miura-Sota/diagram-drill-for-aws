@@ -8,6 +8,7 @@ import { authErrorMessage, leaveErrorMessage } from './authErrors';
 import { bestOf, CustomStatus } from './App';
 import { Editor } from './components/Editor';
 import { About } from './components/About';
+import { AccountPage } from './components/AccountPage';
 import { AiReview, ReviewBody } from './components/AiReview';
 import { nodeLayout } from './components/geometry';
 import { ReasonReviewBody, Reasons } from './components/Reasons';
@@ -19,11 +20,26 @@ import { parseConfig } from './config';
 import { AuthDialog } from './components/AuthDialog';
 import { Terms } from './components/Terms';
 import { serviceIcon } from './serviceIcons';
+import { clearJustLeft, markJustLeft } from './storage';
 import css from './styles.css?raw';
 import indexHtml from '../index.html?raw';
 import readme from '../../../README.md?raw';
 
 const valid = { apiUrl: 'https://abc.execute-api.ap-northeast-1.amazonaws.com/', userPoolId: 'ap-northeast-1_AbC123', userPoolClientId: 'abc123def' };
+
+describe('退会したあとの画面', () => {
+  it('退会して読み込み直した直後だけ、「退会しました」を出す', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+    const html = () => renderToStaticMarkup(createElement(AccountPage));
+    expect(html()).not.toContain('退会しました');
+    markJustLeft();
+    expect(html()).toContain('<h1>退会しました</h1>');
+    clearJustLeft();
+    expect(html()).not.toContain('退会しました');
+    vi.unstubAllGlobals();
+  });
+});
 
 describe('parseConfig', () => {
   it('正しい設定を受け付け、末尾のスラッシュを落とす', () => {

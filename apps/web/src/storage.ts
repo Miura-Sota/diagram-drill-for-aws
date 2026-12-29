@@ -106,6 +106,30 @@ export function clearBrowserData() {
   }
 }
 
+/** 退会した直後の目印。読み込み直したあとに「退会しました」を1回だけ出すため、このタブの中だけに置く */
+const JUST_LEFT = 'dojo:just-left';
+export function markJustLeft() {
+  try {
+    sessionStorage.setItem(JUST_LEFT, '1');
+  } catch {
+    /* 知らせが「ログインしていません」になるだけ */
+  }
+}
+export function justLeft(): boolean {
+  try {
+    return sessionStorage.getItem(JUST_LEFT) !== null;
+  } catch {
+    return false;
+  }
+}
+export function clearJustLeft() {
+  try {
+    sessionStorage.removeItem(JUST_LEFT);
+  } catch {
+    /* 目印も残っていない */
+  }
+}
+
 /**
  * 前にログインしたままか。ログインの確認が終わるまでの間に、あとから出るものの場所を空けておくためだけに使う。
  * 新しく何かを保存せず、ログインの部品（Amplify）が残す名前があるかだけを見る
