@@ -13,6 +13,13 @@ function modelPlus(id: string, from: string, to: string): Diagram {
   return { nodes, edges: [...edges, { id: 'wrong', from, to }] };
 }
 
+/** 模範解答のアイコンを1つ、別のサービスに置き換えた図 */
+function modelSwap(id: string, node: string, serviceId: string): Diagram {
+  const { nodes, edges } = findProblem(id)!.modelAnswer;
+  if (!nodes.some((n) => n.id === node)) throw new Error(`模範解答に無い: ${id} の ${node}`);
+  return { nodes: nodes.map((n) => (n.id === node ? { ...n, serviceId, options: {} } : n)), edges };
+}
+
 /**
  * 各問題の「崩した図」: 指定したチェックだけが不合格になること。
  * 抜け道（迂回路・飾りのノード・自己ループなど）を塞げているかの確認。
@@ -166,6 +173,8 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
   ],
   'serverless-image-api': [
     { name: 'CognitoからDynamoDBへ直接つなぐ', diagram: modelPlus('serverless-image-api', 'auth', 'ddb'), fails: ['nosql'] },
+    { name: 'APIの処理を、管理の要るEC2で動かす', diagram: modelSwap('serverless-image-api', 'fn', 'ec2'), fails: ['api'] },
+    { name: 'サムネイルを、管理の要るEC2で作る', diagram: modelSwap('serverless-image-api', 'worker', 'ec2'), fails: ['api'] },
     {
       name: '直接アップロードした画像のサムネイルをAPIと同じ処理で作り、つながっていないS3・キュー・処理を飾りに置く',
       diagram: graphOf(
@@ -477,6 +486,7 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
     },
   ],
   'iot-sensor-pipeline': [
+    { name: '生データの保管だけを、管理の要るEC2で動かす', diagram: modelSwap('iot-sensor-pipeline', 'fh', 'ec2'), fails: ['process'] },
     {
       name: 'ストリームのデータを、管理の要るEC2で処理する',
       diagram: graphOf(
@@ -986,6 +996,13 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
     },
   ],
   'order-fanout': [
+    {
+      name: '1つのキューの手前に、データの形を変えるLambdaを挟む',
+      diagram: graphOf(
+        [['u', 'user'], ['api', 'apigw'], ['o', 'lambda'], ['ddb', 'dynamodb'], ['sns', 'sns'], ['q1', 'sqs', ['dlq']], ['q2', 'sqs', ['dlq']], ['q3', 'sqs', ['dlq']], ['w1', 'lambda'], ['w2', 'lambda'], ['w3', 'lambda'], ['t', 'lambda']],
+        [['u', 'api'], ['api', 'o'], ['o', 'ddb'], ['o', 'sns'], ['sns', 'q2'], ['sns', 'q3'], ['q1', 'w1'], ['q2', 'w2'], ['q3', 'w3'], ['sns', 't'], ['t', 'q1']],
+      ),
+    },
     {
       name: 'EventBridgeのルールで各キューへ振り分け',
       diagram: graphOf(

@@ -36,6 +36,16 @@ const NO_LB_BYPASS: CheckRule = {
   to: SERVERS,
 };
 
+/**
+ * EC2へつながる矢印が1本も無い（EC2を動かしていない）。どことも矢印でつながっていないEC2は見ない。
+ * 白紙でも成立するので、allOf で path と組み合わせる
+ */
+const NO_EC2: CheckRule = {
+  type: 'noDirectEdge',
+  from: { anyOf: [BEFORE_APP, DATA, { role: 'api' }, { role: 'compute' }, { role: 'queue' }, { role: 'pubsub' }, { role: 'event-bus' }, { role: 'stream' }, { role: 'stream-delivery' }, { role: 'monitoring' }] },
+  to: { service: 'ec2' },
+};
+
 /** 「なぜ？」の練習で使う用語。同じ言葉は、どのお題でも同じ説明を出す */
 const TERMS = {
   SPA: '画面を最初に1回だけ読み込み、あとはJavaScriptが中身を入れ替えていくWebアプリ（Single Page Application）',
@@ -400,7 +410,7 @@ export const PROBLEMS: Problem[] = [
     palette: ['user', 'cognito', 'apigw', 'alb', 'lambda', 'ec2', 'dynamodb', 'rds', 's3', 'sqs', 'sns', 'cloudwatch'],
     checks: [
       { id: 'auth', label: '認証サービスでログインしている', hint: 'ユーザーから認証サービスへの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'auth' } } },
-      { id: 'api', label: 'APIの入口をマネージドなAPIサービスにしている', hint: 'ユーザー→APIサービス→サーバーレスの経路がありません', rule: { type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ role: 'api' }] } },
+      { id: 'api', label: 'APIの入口をマネージドなAPIサービスにし、処理をサーバーレスで動かしている', hint: 'ユーザー→APIサービス→サーバーレスの経路がないか、管理の要るEC2を使っています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'client' }, to: { role: 'serverless' }, via: [{ role: 'api' }] }, NO_EC2] } },
       { id: 'storage', label: '画像をオブジェクトストレージに保存している', hint: 'ユーザーからオブジェクトストレージへ、画像が届く経路がありません。APIの処理から保存するか、署名付きURLを使ってユーザーから直接アップロードしましょう', rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' } } },
       {
         id: 'async',
@@ -620,8 +630,8 @@ export const PROBLEMS: Problem[] = [
           rules: [
             // ユーザーから、通知サービスを通ってだけ届くキューを数える。注文とつながっていない飾りは数えない
             { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'client' }, avoiding: PUBLISHER } },
-            // 処理の先にあるキュー（後続処理を数珠つなぎにしたもの）は数えない
-            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'compute' }, avoiding: PUBLISHER } },
+            // 別のキューの先にあるキュー（後続処理を数珠つなぎにしたもの）は数えない。キューの手前でデータの形を変える処理は、挟んでもよい
+            { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 3, notReachableFrom: { from: { role: 'queue' }, avoiding: PUBLISHER } },
             {
               type: 'anyOf',
               rules: [
@@ -1069,7 +1079,7 @@ export const PROBLEMS: Problem[] = [
     palette: ['device', 'user', 'apigw', 'kinesis', 'firehose', 'lambda', 'ec2', 'dynamodb', 'rds', 's3', 'sns', 'sqs'],
     checks: [
       { id: 'ingest', label: 'ストリーミングサービスでデータを受け付けている', hint: 'デバイスからストリーミングサービスへの経路がありません', rule: { type: 'path', from: { role: 'device' }, to: { role: 'stream' } } },
-      { id: 'process', label: 'サーバーを管理せずに、ストリームのデータをすぐ処理している', hint: 'ストリーミングサービスからサーバーレスの処理（Lambda）への経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'serverless' } } },
+      { id: 'process', label: 'サーバーを管理せずに、ストリームのデータをすぐ処理している', hint: 'ストリーミングサービスからサーバーレスの処理（Lambda）への経路がないか、保管などの処理に、管理の要るEC2を使っています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'stream' }, to: { role: 'serverless' } }, NO_EC2] } },
       { id: 'latest', label: '処理を通して、最新値をNoSQLに保存している', hint: 'ストリーム→処理→NoSQLデータベースの経路がないか、デバイスかユーザーがDBへ直接つながっています', rule: { type: 'allOf', rules: [{ type: 'path', from: { role: 'stream' }, to: { role: 'nosql' }, via: [{ role: 'compute' }] }, NO_DIRECT_DATA] } },
       { id: 'alert', label: '異常値を担当者へ通知している', hint: 'ストリーム→処理→通知サービス→担当者の経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'client' }, via: [{ role: 'compute' }, { role: 'pubsub' }] } },
       { id: 'archive', label: '生データをオブジェクトストレージに保管している', hint: 'ストリーミングサービスからオブジェクトストレージへの経路がありません', rule: { type: 'path', from: { role: 'stream' }, to: { role: 'object-storage' } } },
