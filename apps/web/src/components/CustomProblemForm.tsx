@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, CUSTOM_MAX, parseCustomProblem, SERVICES, splitRequirements, type CustomProblem } from '@dojo/shared';
+import { canCheck, CUSTOM_CHECKS, CUSTOM_LIMITS, CUSTOM_MAX, parseCustomProblem, SERVICES, servicesToAdd, splitRequirements, type CustomProblem } from '@dojo/shared';
 import { newCustomId } from '../customProblems';
 import { navigate } from '../router';
 import { serviceIcon } from '../serviceIcons';
@@ -103,7 +103,7 @@ export function CustomProblemForm({ problem, store }: { problem?: CustomProblem;
         <fieldset>
           <legend>採点する項目（{chosen}）</legend>
           <p className="muted small">選んだサービスで確かめられる項目です。サービスを足すと増えます。</p>
-          {groups.length === 0 && <p>まだありません。サービスを2つ以上選ぶと出てきます。</p>}
+          {groups.length === 0 && <p>まだありません。採点では、サービスどうしのつながりや置き場所を見ます。{palette.includes('user') ? '' : '「ユーザー」と、'}{servicesToAdd(palette).slice(0, 3).map((s) => s.short).join('・')}のどれかを足すと、項目が出てきます。</p>}
           {groups.map((g) => (
             <div key={g.group} className="check-group">
               <h3>{g.group}</h3>

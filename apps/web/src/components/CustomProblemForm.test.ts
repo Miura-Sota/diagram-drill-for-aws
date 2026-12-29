@@ -15,7 +15,9 @@ describe('CustomProblemForm', () => {
     expect(html(undefined, 'account')).not.toContain('ブラウザの中だけ');
   });
   it('選んだサービスで確かめられる項目だけを出す', () => {
-    expect(html()).toContain('サービスを2つ以上選ぶと出てきます');
+    expect(html()).toContain('ECS・RDS・S3のどれかを足すと、項目が出てきます');
+    expect(html()).not.toContain('「ユーザー」と、');
+    expect(html({ id: 'my-1', title: '題', scenario: '', requirements: ['あ'], palette: ['vpc'], checks: [] })).toContain('「ユーザー」と、');
     const mine = html({ id: 'my-1', title: '題', scenario: '', requirements: ['あ', 'い'], palette: ['user', 'route53'], checks: ['dns'] });
     expect(mine).toContain('利用者がDNSで行き先を調べている');
     expect(mine).not.toContain('CDN経由で配信している');
