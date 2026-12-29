@@ -205,6 +205,10 @@ describe('canCheck', () => {
 
   it('そのオプションを持つサービスがあるときだけ選べる', () => {
     expect(canCheck(check('autoscaling').rule, ['user', 'lambda'])).toBe(false);
+    // 禁止する矢印の始点（VPNなど）がなくても、通る経路を描ければ選べる
+    expect(canCheck(check('transit').rule, ['user', 'ec2', 'tgw', 'rds'])).toBe(true);
+    expect(passes(graphOf([['u', 'user'], ['app', 'ec2'], ['tgw', 'tgw'], ['db', 'rds']], [['u', 'app'], ['app', 'tgw'], ['tgw', 'db']]), 'transit')).toBe(true);
+    expect(canCheck(check('transit').rule, ['user', 'ec2', 'rds'])).toBe(false);
     expect(canCheck(check('autoscaling').rule, ['user', 'lambda', 'ec2'])).toBe(true);
     expect(canCheck(check('db-backup').rule, ['user', 'dynamodb'])).toBe(true);
   });

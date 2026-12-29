@@ -245,8 +245,7 @@ export const CUSTOM_CHECKS: { group: string; checks: Check[] }[] = [
           type: 'allOf',
           rules: [
             { type: 'anyOf', rules: [path(OFFICE, SITE_LINK, { role: 'transit-gateway' }, INSIDE), path(START, COMPUTE, { role: 'transit-gateway' }, INSIDE)] },
-            // VPC（枠）には矢印がつながらない。VPNや専用線を選ばず、VPCどうしだけをつなぐお題でも、この項目を選べるように書く
-            { type: 'noDirectEdge', from: { anyOf: [SITE_LINK, VPC] }, to: INSIDE },
+            { type: 'noDirectEdge', from: SITE_LINK, to: INSIDE },
             { type: 'noBypass', from: { anyOf: [COMPUTE, { role: 'load-balancer' }] }, to: INSIDE, through: { role: 'transit-gateway' } },
           ],
         },
@@ -311,10 +310,10 @@ export function canCheck(rule: CheckRule, palette: string[]): boolean {
       return has(rule.from, rule.to, rule.through);
     case 'reachableCount':
       return has(rule.from, rule.target);
+    // 禁止する矢印の始点は、無くてもよい（描けないだけで、守れるため）
     case 'noDirectEdge':
-      return has(rule.from, rule.to);
+      return has(rule.to);
     case 'noBypass':
-      // from は無くてもよい（VPNと専用線だけをつなぐお題でも、項目を選べるように）
       return has(rule.to, rule.through);
     case 'sameVpc':
       return has(VPC, rule.from, rule.target, ...rule.with);
