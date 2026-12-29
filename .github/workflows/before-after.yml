@@ -69,8 +69,9 @@ jobs:
   # コメントを書く権限は、PRのコードを動かさないこのジョブだけに渡す
   comment:
     needs: pictures
+    # 写真を撮れなかったときも動かし、前のプッシュのリンクが最新に見えないようにする。新しいプッシュで止められたときは動かさない。
     # Dependabot のPRでは、書き込みの権限が渡らない
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -85,20 +86,28 @@ jobs:
           TOTAL: ${{ needs.pictures.outputs.total }}
           UNKNOWN: ${{ needs.pictures.outputs.unknown }}
           URL: ${{ needs.pictures.outputs.url }}
+          RESULT: ${{ needs.pictures.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # 前のジョブはPRのコードを動かすので、受け取る値は形を確かめてから使う
-          [[ "$CHANGED/$TOTAL/$UNKNOWN" =~ ^[0-9]+/[0-9]+/[0-9]+$ ]]
-          [[ "$URL" =~ ^https://github\.com/[A-Za-z0-9_./-]+$ ]]
           mark='<!-- before-after -->'
-          if [ "$CHANGED" = 0 ]; then
+          failed=
+          # 前のジョブはPRのコードを動かすので、受け取る値は形を確かめてから使う。リンクは、この実行の成果物だけを載せる
+          if [ "$RESULT" != success ] ||
+            ! [[ "$CHANGED/$TOTAL/$UNKNOWN" =~ ^[0-9]+/[0-9]+/[0-9]+$ ]] ||
+            ! [[ "$URL" == "$RUN_URL/artifacts/"* && "${URL#"$RUN_URL/artifacts/"}" =~ ^[0-9]+$ ]]; then
+            failed=1
+            text="最新のコミットでは、前と後を見比べられませんでした。理由は[実行の記録]($RUN_URL)にあります。"
+          elif [ "$CHANGED" = 0 ]; then
             text="見た目が変わった画面はありません（${TOTAL}枚を比較）。"
           else
             text="見た目が変わった画面が${CHANGED}枚あります（${TOTAL}枚を比較）。**[前と後を見比べる]($URL)**"$'\n\n'"GitHub にログインしたブラウザで開きます。14日で消えます。"
           fi
-          if [ "$UNKNOWN" != 0 ]; then text+=$'\n\n'"撮れなかった画面が${UNKNOWN}枚あります。"; fi
+          if [ -z "$failed" ] && [ "$UNKNOWN" != 0 ]; then text+=$'\n\n'"撮れなかった画面が${UNKNOWN}枚あります。"; fi
           id=$(gh api "$COMMENTS?per_page=100" --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\")))][0].id // empty")
           if [ -n "$id" ]; then
             gh api -X PATCH "$REPO/issues/comments/$id" -f body="$mark"$'\n'"$text" --silent
-          elif [ "$CHANGED" != 0 ] || [ "$UNKNOWN" != 0 ]; then
+          elif [ -n "$failed" ] || [ "$CHANGED" != 0 ] || [ "$UNKNOWN" != 0 ]; then
             gh api "$COMMENTS" -f body="$mark"$'\n'"$text" --silent
           fi
+          # 写真は撮れたのに値の形がおかしいときは、気づけるように失敗にする
+          if [ -n "$failed" ] && [ "$RESULT" = success ]; then exit 1; fi
