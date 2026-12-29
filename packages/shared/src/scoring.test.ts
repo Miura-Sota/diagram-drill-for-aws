@@ -148,6 +148,14 @@ describe('ルール', () => {
     expect(evaluateRule(back, { ...rule, notReachableFrom: { from: { role: 'compute' }, avoiding: { role: 'cdn' } } })).toBe(true);
   });
 
+  it('reachableCount の notReachableFrom は、自分から出て自分へ戻る矢印を、別の所から届いたことにしない', () => {
+    const rule: CheckRule = { type: 'reachableCount', from: { role: 'client' }, target: { role: 'queue' }, min: 1, notReachableFrom: { from: { role: 'queue' } } };
+    const nodes: [string, string][] = [['u', 'user'], ['a', 'sqs'], ['b', 'sqs'], ['fa', 'lambda'], ['fb', 'lambda']];
+    expect(evaluateRule(graphOf(nodes, [['u', 'a'], ['a', 'fa'], ['fa', 'a']]), rule)).toBe(true);
+    // 2つのキューを回る輪は、どちらも別のキューから届く
+    expect(evaluateRule(graphOf(nodes, [['u', 'a'], ['a', 'fa'], ['fa', 'b'], ['b', 'fb'], ['fb', 'a']]), rule)).toBe(false);
+  });
+
   it('allOf はすべてのルールを満たすときだけ合格', () => {
     const d = graphOf([['u', 'user'], ['s3', 's3']], [['u', 's3']]);
     const user = { type: 'exists', target: { role: 'client' } } as const;

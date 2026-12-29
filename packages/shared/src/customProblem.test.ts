@@ -214,6 +214,22 @@ describe('自分のお題の採点項目', () => {
     for (const [name, d] of bad) expect(passes(d, 'fanout'), name).toBe(false);
   });
 
+  it('途中からは描けていて、入口からの矢印だけがないときは、そのことを理由に出す', () => {
+    const hint = (id: string, nodes: [string, string, string[]?][], edges: [string, string][]) => scoreDiagram(graphOf(nodes, edges), [check(id)]).results[0]!.hint;
+    const loose = (name: string) => `「${name}」から先は描けていますが、入口（ユーザーなど）から矢印がつながっていません`;
+    const two: [string, string][] = [['u', 'user'], ['t', 'sns'], ['q1', 'sqs'], ['q2', 'sqs']];
+    expect(hint('fanout', two, [['t', 'q1'], ['t', 'q2']])).toBe(loose('Amazon SNS'));
+    // ユーザーを置いていないとき
+    expect(hint('fanout', two.slice(1), [['t', 'q1'], ['t', 'q2']])).toBe(loose('Amazon SNS'));
+    expect(hint('notify', [['t', 'sns'], ['staff', 'user']], [['t', 'staff']])).toBe(loose('Amazon SNS'));
+    expect(hint('dlq', [['f', 'lambda'], ['q', 'sqs'], ['dead', 'sqs']], [['f', 'q'], ['q', 'dead']])).toBe(loose('AWS Lambda'));
+    expect(hint('db-backup', [['f', 'lambda'], ['db', 'rds', ['backup']]], [['f', 'db']])).toBe(loose('AWS Lambda'));
+    // 入口からつないでも合格しない図には、その項目の理由を出す
+    expect(hint('fanout', two, [['t', 'q1']])).toBe(check('fanout').hint);
+    expect(hint('fanout', two, [['u', 't'], ['t', 'q1']])).toBe(check('fanout').hint);
+    expect(hint('fanout', two, [])).toBe(check('fanout').hint);
+  });
+
   it('すべてのキューに退避先があり、通知先が利用者と別でないと合格しない', () => {
     expect(passes(graphOf([['u', 'user'], ['a', 'sqs', ['dlq']], ['b', 'sqs']], [['u', 'a'], ['u', 'b']]), 'dlq')).toBe(false);
     expect(passes(graphOf([['u', 'user'], ['a', 'sqs'], ['dead', 'sqs']], [['u', 'a'], ['a', 'dead']]), 'dlq')).toBe(true);
