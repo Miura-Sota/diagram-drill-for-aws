@@ -26,7 +26,7 @@
   <!-- 知らせと公開 -->
   <g fill="none" stroke="#55606a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#g)">
     <path d="M846 627H898"/>
-    <path d="M488 636V732H636"/>
+    <path d="M488 654V732H636"/>
     <path d="M674 662V696"/>
     <path d="M712 732H826"/>
     <path d="M902 732H1148"/>
@@ -61,6 +61,7 @@
   <text x="488" y="566" text-anchor="middle" font-weight="600">API Gateway</text>
   <text x="488" y="593" text-anchor="middle" font-size="17" fill="#55606a">JWT の検証</text>
   <text x="488" y="617" text-anchor="middle" font-size="17" fill="#55606a">スロットリング</text>
+  <text x="488" y="641" text-anchor="middle" font-size="17" fill="#55606a">過大な通信で停止</text>
 
   <!-- 処理 -->
   <rect x="584" y="406" width="262" height="256" rx="6" fill="#fff" stroke="#0b5d73" stroke-width="2"/>
@@ -82,7 +83,7 @@
   <!-- 知らせ -->
   <image x="644" y="702" width="60" height="60" xlink:href="../../apps/web/src/assets/aws-icons/cloudwatch.png"/>
   <text x="674" y="786" text-anchor="middle" font-weight="600">CloudWatch</text>
-  <text x="502" y="720" font-size="17">API の 5xx</text>
+  <text x="502" y="720" font-size="17">5xx・通信量</text>
   <text x="688" y="688" font-size="17">登録数の上限到達</text>
   <image x="834" y="702" width="60" height="60" xlink:href="../../apps/web/src/assets/aws-icons/sns.png"/>
   <text x="864" y="786" text-anchor="middle" font-weight="600">SNS</text>

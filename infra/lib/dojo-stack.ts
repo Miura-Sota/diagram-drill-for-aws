@@ -5,11 +5,12 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { SnsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
 import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
-import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { LambdaAction, SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as pricingplanmanager from 'aws-cdk-lib/aws-pricingplanmanager';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
@@ -74,6 +75,13 @@ const TABLE_MAX = { maxReadRequestUnits: 30, maxWriteRequestUnits: 15 };
  * アラームは月10個、自分で作る指標も10個まで無料。増やすときは、管理アカウントの中の合計がこれに収まるか確かめる
  */
 const ERROR_ALARM = { count: 3, period: Duration.minutes(15) };
+
+/**
+ * API を自動で止める通信量。流量の上限は回数しか見ないが、API の料金は通信量でも増えるため。
+ * ほかの上限いっぱいに使われても5分で約60MB（お題の一覧 1秒約120KB、図の保存 1秒5回 × 16KB）なので、アプリの使い方では届かない。
+ * API_THROTTLE・TABLE_MAX・DRAFT_MAX_BYTES を上げるときは、ここも計算し直す（docs/GUIDE.md の「API の自動停止」）
+ */
+const API_STOP = { bytes: 100_000_000, period: Duration.minutes(5) };
 
 export interface DojoStackProps extends StackProps, DeploySettings {
   /** CloudFront に付ける WAF（us-east-1 の EdgeStack）。cloudFrontPlan が free のとき必須 */
@@ -440,24 +448,53 @@ export class DojoStack extends Stack {
     }
 
     // --- 失敗を知らせるメール ---
-    if (alertEmail) {
-      const topic = new sns.Topic(this, 'AlertTopic', { displayName: 'DiagramDrill' });
-      // EmailSubscription を使うと、部品の名前（公開の記録に出る）に宛先が入るので、名前を決めて作る
-      new sns.Subscription(this, 'AlertEmail', { topic, protocol: sns.SubscriptionProtocol.EMAIL, endpoint: alertEmail });
+    const topic = alertEmail ? new sns.Topic(this, 'AlertTopic', { displayName: 'DiagramDrill' }) : undefined;
+    // EmailSubscription を使うと、部品の名前（公開の記録に出る）に宛先が入るので、名前を決めて作る
+    if (topic && alertEmail) new sns.Subscription(this, 'AlertEmail', { topic, protocol: sns.SubscriptionProtocol.EMAIL, endpoint: alertEmail });
 
-      /** 名前はメールの件名に入る。件名に日本語は使えないので、説明のほうに書く */
-      const alarm = (name: string, metric: cloudwatch.IMetric, threshold: number, alarmDescription: string) =>
-        new cloudwatch.Alarm(this, `${name}Alarm`, {
-          alarmName: `${this.stackName}-${name}`,
-          alarmDescription,
-          metric,
-          threshold,
-          evaluationPeriods: 1,
-          comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-          // だれも使っていない間は記録がない。失敗とは数えない
-          treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-        }).addAlarmAction(new SnsAction(topic));
+    /** 名前はメールの件名に入る。件名に日本語は使えないので、説明のほうに書く */
+    const alarm = (name: string, metric: cloudwatch.IMetric, threshold: number, alarmDescription: string) => {
+      const a = new cloudwatch.Alarm(this, `${name}Alarm`, {
+        alarmName: `${this.stackName}-${name}`,
+        alarmDescription,
+        metric,
+        threshold,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        // だれも使っていない間は記録がない。失敗とは数えない
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      if (topic) a.addAlarmAction(new SnsAction(topic));
+      return a;
+    };
 
+    // --- API の自動停止 ---
+    // メールの宛先が無くても、止めるほうは必ず動かす
+    const stopApiFn = new NodejsFunction(this, 'StopApiFn', {
+      entry: path.join(root, 'apps/api/src/stopApi.ts'),
+      runtime: NODE,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(30),
+      environment: { API_ID: httpApi.apiId },
+      logGroup: logGroup('StopApiLogs'),
+      // やり直しても止められなかったときは、別のメールで知らせる
+      onFailure: topic && new SnsDestination(topic),
+      bundling: { format: OutputFormat.ESM, minify: true, sourceMap: true },
+      depsLockFilePath: path.join(root, 'package-lock.json'),
+    });
+    // できるのは、この API の設定を変えることだけ
+    stopApiFn.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ['apigateway:PATCH'], resources: [this.formatArn({ service: 'apigateway', account: '', resource: '/apis', resourceName: httpApi.apiId })] }),
+    );
+    alarm(
+      'ApiStopped',
+      httpApi.metricDataProcessed({ statistic: 'Sum', period: API_STOP.period }),
+      API_STOP.bytes,
+      `API の通信量が${API_STOP.period.toMinutes()}分で${API_STOP.bytes / 1_000_000}MBを超えたので、請求を抑えるために API を自動で止めます。止まったかの確かめ方と戻し方は docs/GUIDE.md の「API の自動停止」にあります。`,
+    ).addAlarmAction(new LambdaAction(stopApiFn));
+
+    if (topic) {
       // API が返した 5xx。Lambda が落ちたとき、時間切れ、同時実行の不足も、ここに入る
       alarm(
         'ApiErrors',
