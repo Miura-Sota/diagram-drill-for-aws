@@ -70,7 +70,9 @@ export type CheckRule =
   /**
    * from から到達できる target ノードが min 個以上ある。数えるノードは次の条件で絞れる
    * - reaches: その1つのノードから、並べた相手のすべてへ到達できる（同じ入口から両方へ届く、など）
-   * - notReachableFrom: 別の所（from）からは到達できない。avoiding を書くと、そのノードを通る経路は見ない
+   * - notReachableFrom: 別の所（from）からは到達できない。avoiding を書くと、そのノードを通る経路は見ない。
+   *   ownIcons=true なら、数えるノードが自分から直接つないだ専用のノード（option の asIcon と同じもの）を通る経路も見ない（デッドレターキューから元のキューへ戻す矢印）。
+   *   その専用のノードを通らないと from から届かないものは、数えない
    */
   | {
       type: 'reachableCount';
@@ -78,7 +80,7 @@ export type CheckRule =
       target: NodeSelector;
       min: number;
       reaches?: NodeSelector[];
-      notReachableFrom?: { from: NodeSelector; avoiding?: NodeSelector };
+      notReachableFrom?: { from: NodeSelector; avoiding?: NodeSelector; ownIcons?: boolean };
     }
   /** from から to への直接の矢印が無い（途中に何か挟むべき）。白紙でも成立するので、allOf で path などと組み合わせる */
   | { type: 'noDirectEdge'; from: NodeSelector; to: NodeSelector }
