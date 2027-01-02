@@ -972,6 +972,113 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['record', 'smooth', 'dlq', 'db-private'],
     },
   ],
+  'sales-log-sql': [
+    {
+      name: 'Redshiftに読み込んで集計する',
+      diagram: graphOf([['u', 'user'], ['rs', 'redshift'], ['glue', 'glue'], ['s3', 's3']], [['u', 'rs'], ['rs', 'glue'], ['rs', 's3'], ['glue', 's3']]),
+      fails: ['no-server'],
+    },
+    {
+      name: 'Lambdaがファイルを読んで、RDSに入れる',
+      diagram: graphOf([['u', 'user'], ['fn', 'lambda'], ['s3', 's3'], ['db', 'rds']], [['u', 'fn'], ['fn', 's3'], ['fn', 'db']]),
+      fails: ['query', 'no-server', 'catalog'],
+    },
+    {
+      name: 'Glueから集計サービスへ、逆向きに矢印を引く',
+      diagram: graphOf([['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['s3', 's3']], [['u', 'athena'], ['athena', 's3'], ['glue', 'athena'], ['glue', 's3']]),
+      fails: ['catalog'],
+    },
+    {
+      name: 'S3からGlueへ矢印を引く',
+      diagram: graphOf([['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['s3', 's3']], [['u', 'athena'], ['athena', 's3'], ['athena', 'glue'], ['s3', 'glue']]),
+      fails: ['catalog'],
+    },
+    {
+      name: '集計サービスが、ユーザーとつながっていない',
+      diagram: graphOf([['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['s3', 's3']], [['u', 's3'], ['athena', 'glue'], ['athena', 's3'], ['glue', 's3']]),
+      fails: ['query', 'catalog'],
+    },
+    {
+      name: 'RedshiftからS3を読み込む矢印だけを描く',
+      diagram: graphOf(
+        [['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['rs', 'redshift'], ['s3', 's3']],
+        [['u', 'athena'], ['athena', 'glue'], ['athena', 's3'], ['glue', 's3'], ['rs', 's3']],
+      ),
+      fails: ['no-server'],
+    },
+    {
+      name: 'Athenaのほかに、EC2でも集計する',
+      diagram: graphOf(
+        [['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['ec2', 'ec2'], ['s3', 's3']],
+        [['u', 'athena'], ['athena', 'glue'], ['athena', 's3'], ['glue', 's3'], ['u', 'ec2'], ['ec2', 's3']],
+      ),
+      fails: ['no-server'],
+    },
+  ],
+  'spot-video-convert': [
+    {
+      name: '通常のEC2で変換する',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['ec2', 'ec2']], [['u', 's3'], ['s3', 'q'], ['q', 'ec2'], ['ec2', 's3']]),
+      fails: ['spot'],
+    },
+    {
+      name: 'Lambdaで変換する',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['fn', 'lambda']], [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 's3']]),
+      fails: ['spot'],
+    },
+    {
+      name: 'キューの依頼をLambdaが受け取り、スポットインスタンスを動かす',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['fn', 'lambda'], ['spot', 'spot']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'fn'], ['fn', 'spot'], ['spot', 's3']],
+      ),
+      fails: ['spot'],
+    },
+    {
+      name: 'キューの先にSNSを置き、スポットインスタンスへ送る',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['sns', 'sns'], ['spot', 'spot']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'sns'], ['sns', 'spot'], ['spot', 's3']],
+      ),
+      fails: ['spot'],
+    },
+    {
+      name: '通常のEC2が変換して保存し、スポットインスタンスは行き止まり',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['ec2', 'ec2'], ['spot', 'spot']],
+        [['u', 's3'], ['s3', 'q'], ['q', 'ec2'], ['ec2', 's3'], ['q', 'spot']],
+      ),
+      fails: ['spot'],
+    },
+    {
+      name: 'S3のイベントでLambdaが変換し、キューの先のスポットインスタンスは行き止まり',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3'], ['fn', 'lambda'], ['q', 'sqs'], ['spot', 'spot']],
+        [['u', 's3'], ['s3', 'fn'], ['fn', 's3'], ['s3', 'q'], ['q', 'spot']],
+      ),
+      fails: ['save'],
+    },
+    {
+      name: 'キューが無い',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['spot', 'spot']], [['u', 's3'], ['s3', 'spot'], ['spot', 's3']]),
+      fails: ['queue', 'spot'],
+    },
+    {
+      name: 'S3を通らずに、ユーザーからキューへ入れる',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['spot', 'spot']], [['u', 'q'], ['q', 'spot'], ['spot', 's3']]),
+      fails: ['queue'],
+    },
+    {
+      name: '変換した動画を保存しない',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['spot', 'spot']], [['u', 's3'], ['s3', 'q'], ['q', 'spot']]),
+      fails: ['save'],
+    },
+    {
+      name: 'ユーザーからスポットインスタンスへも直接つなぐ',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['spot', 'spot']], [['u', 's3'], ['s3', 'q'], ['q', 'spot'], ['spot', 's3'], ['u', 'spot']]),
+      fails: ['spot'],
+    },
+  ],
 };
 
 /** 模範解答の補足（modelAnswerNote）で挙げた別解。満点になること */
@@ -1372,13 +1479,46 @@ const ALTERNATIVES: Record<string, { name: string; diagram: Diagram }[]> = {
       ),
     },
   ],
+  'sales-log-sql': [
+    {
+      name: 'CSVをParquetに変えるGlueのジョブを足し、変えたファイルを別のS3に置く',
+      diagram: graphOf(
+        [['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['raw', 's3'], ['pq', 's3']],
+        [['u', 'athena'], ['athena', 'glue'], ['athena', 'pq'], ['glue', 'raw'], ['glue', 'pq']],
+      ),
+    },
+    {
+      name: '集計サービスからGlueを通してS3へ、の1本だけで描く',
+      diagram: graphOf([['u', 'user'], ['athena', 'athena'], ['glue', 'glue'], ['s3', 's3']], [['u', 'athena'], ['athena', 'glue'], ['glue', 's3']]),
+    },
+  ],
+  'spot-video-convert': [
+    {
+      name: '1つのバケットで、通知を受け付け用のフォルダに絞る',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['spot', 'spot']], [['u', 's3'], ['s3', 'q'], ['q', 'spot'], ['spot', 's3']]),
+    },
+    {
+      name: '元の動画を読む矢印を、S3からスポットインスタンスへ向けて描く',
+      diagram: graphOf(
+        [['u', 'user'], ['in', 's3'], ['q', 'sqs'], ['spot', 'spot'], ['out', 's3']],
+        [['u', 'in'], ['in', 'q'], ['q', 'spot'], ['in', 'spot'], ['spot', 'out']],
+      ),
+    },
+    {
+      name: 'S3のイベントでLambdaを動かし、Lambdaがキューに入れる',
+      diagram: graphOf(
+        [['u', 'user'], ['s3', 's3'], ['fn', 'lambda'], ['q', 'sqs'], ['spot', 'spot']],
+        [['u', 's3'], ['s3', 'fn'], ['fn', 'q'], ['q', 'spot'], ['spot', 's3']],
+      ),
+    },
+  ],
 };
 
 const cases = PROBLEMS.map((p) => [p.id, p] as const);
 
 describe('問題データ', () => {
-  it('問題は19問以上', () => {
-    expect(PROBLEMS.length).toBeGreaterThanOrEqual(19);
+  it('問題は21問以上', () => {
+    expect(PROBLEMS.length).toBeGreaterThanOrEqual(21);
   });
 
   it('IDが重複しない', () => {
