@@ -1074,6 +1074,19 @@ const BROKEN: Record<string, { name: string; diagram: Diagram; fails: string[] }
       fails: ['save'],
     },
     {
+      name: 'ユーザーからキューへ直接入れ、変換後のS3からキューへ戻る道だけがある',
+      diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['spot', 'spot']], [['u', 'q'], ['q', 'spot'], ['spot', 's3'], ['s3', 'q']]),
+      fails: ['queue'],
+    },
+    {
+      name: 'キューから保存先のS3へ直接つなぎ、スポットインスタンスは行き止まり',
+      diagram: graphOf(
+        [['u', 'user'], ['in', 's3'], ['q', 'sqs'], ['spot', 'spot'], ['out', 's3']],
+        [['u', 'in'], ['in', 'q'], ['q', 'out'], ['q', 'spot']],
+      ),
+      fails: ['save'],
+    },
+    {
       name: 'ユーザーからスポットインスタンスへも直接つなぐ',
       diagram: graphOf([['u', 'user'], ['s3', 's3'], ['q', 'sqs'], ['spot', 'spot']], [['u', 's3'], ['s3', 'q'], ['q', 'spot'], ['spot', 's3'], ['u', 'spot']]),
       fails: ['spot'],

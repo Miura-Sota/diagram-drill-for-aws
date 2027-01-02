@@ -1932,8 +1932,15 @@ export const PROBLEMS: Problem[] = [
       {
         id: 'queue',
         label: '動画が置かれたら、変換の依頼をキューに入れている',
-        hint: '動画を置くS3から、キュー（SQS）へ依頼が届く経路がありません。S3のイベント通知で、SQSへ送れます。矢印は、ユーザー→S3→SQSの向きに引きます',
-        rule: { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }] },
+        hint: '動画を置くS3から、キュー（SQS）へ依頼が届く経路がないか、S3を通らずにキューへ届く経路があります。S3のイベント通知で、SQSへ送れます。矢印は、ユーザー→S3→SQSの向きに引きます',
+        rule: {
+          type: 'allOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'queue' }, via: [{ role: 'object-storage' }] },
+            // 変換後の動画を置いたS3から戻る道だけでは、動画が置かれたことにならない。キューへは、かならずS3を通って届く
+            { type: 'mustPass', from: { role: 'client' }, to: { role: 'queue' }, through: { role: 'object-storage' } },
+          ],
+        },
       },
       {
         id: 'spot',
@@ -1954,7 +1961,14 @@ export const PROBLEMS: Problem[] = [
         id: 'save',
         label: '変換した動画をS3に保存している',
         hint: '変換する処理（スポットインスタンスなど）から、S3へ届く経路がありません。変換した動画を保存する向きに、処理からS3へ矢印を引きます',
-        rule: { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ anyOf: [{ role: 'queue' }, { role: 'spot' }] }] },
+        // キューからS3へ直接つないだだけでは、変換していない
+        rule: {
+          type: 'anyOf',
+          rules: [
+            { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'queue' }, { role: 'compute' }] },
+            { type: 'path', from: { role: 'client' }, to: { role: 'object-storage' }, via: [{ role: 'spot' }] },
+          ],
+        },
       },
     ],
     modelAnswer: diagram(
